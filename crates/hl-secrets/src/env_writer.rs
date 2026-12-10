@@ -17,9 +17,12 @@ pub fn materialize_stack_env(
     data: &VaultData,
     keys: &[String],
 ) -> SecretsResult<PathBuf> {
-    let values = data
-        .stack_values(stack)
-        .ok_or_else(|| SecretsError::MissingKey(format!("stacks.{stack}")))?;
+    let empty = std::collections::BTreeMap::new();
+    let values = match data.stack_values(stack) {
+        Some(values) => values,
+        None if keys.is_empty() => &empty,
+        None => return Err(SecretsError::MissingKey(format!("stacks.{stack}"))),
+    };
 
     let mut entries = Vec::with_capacity(keys.len());
     let mut seen = BTreeSet::new();

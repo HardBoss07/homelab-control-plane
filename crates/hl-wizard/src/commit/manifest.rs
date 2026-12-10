@@ -57,7 +57,14 @@ pub fn build_stack_config(data: &AddStackData) -> WizardResult<StackConfig> {
 
     let (repo, preset, image) = match source_type {
         SourceType::Git => (Some(location), None, None),
-        SourceType::Preset => (None, Some(location), None),
+        SourceType::Preset => {
+            let image = data
+                .inspected
+                .as_ref()
+                .and_then(|inspected| inspected.services.first())
+                .and_then(|service| service.image.clone());
+            (None, Some(location), image)
+        }
         SourceType::Image => (None, None, Some(location)),
     };
 
