@@ -10,4 +10,7 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+clap.workspace = true
+regex.workspace = true
+thiserror.workspace = true
 hl-core.workspace = true
