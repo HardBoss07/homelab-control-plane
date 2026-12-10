@@ -1,0 +1,12 @@
+//! Daemon JSON state, append-only audit log, webhook HMAC, and local IPC behavior.
+
+#[path = "daemon_workflow/common.rs"]
+mod common;
+#[path = "daemon_workflow/deploy.rs"]
+mod deploy;
+#[path = "daemon_workflow/ipc.rs"]
+mod ipc;
+#[path = "daemon_workflow/state.rs"]
+mod state;
+#[path = "daemon_workflow/webhook.rs"]
+mod webhook;
