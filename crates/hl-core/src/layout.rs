@@ -98,8 +98,13 @@ impl PathLayout {
     }
 
     #[must_use]
-    pub fn state_db_path(&self) -> PathBuf {
-        self.runtime_dir().join("state.db")
+    pub fn state_path(&self) -> PathBuf {
+        self.runtime_dir().join("state.json")
+    }
+
+    #[must_use]
+    pub fn audit_log_path(&self) -> PathBuf {
+        self.runtime_dir().join("audit.jsonl")
     }
 
     #[must_use]
