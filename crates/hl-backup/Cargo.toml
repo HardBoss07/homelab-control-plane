@@ -10,4 +10,7 @@ workspace = true
 
 [dependencies]
 thiserror.workspace = true
-serde.workspace = true
+hl-core.workspace = true
+hl-secrets.workspace = true
+hl-ingress.workspace = true
+zeroize.workspace = true
