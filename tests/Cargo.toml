@@ -16,3 +16,7 @@ path = "lib.rs"
 anyhow.workspace = true
 hl-core.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+hl-secrets.workspace = true
+zeroize.workspace = true

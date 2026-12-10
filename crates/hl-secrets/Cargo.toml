@@ -11,3 +11,10 @@ workspace = true
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
+toml.workspace = true
+hl-core.workspace = true
+age.workspace = true
+totp-rs.workspace = true
+zeroize.workspace = true
+rand.workspace = true
+sha2.workspace = true
