@@ -11,3 +11,9 @@ workspace = true
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+bollard.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+hl-core.workspace = true

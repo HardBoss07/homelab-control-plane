@@ -1,0 +1,48 @@
+use hl_core::{PathLayout, StackConfig};
+use serde_json::{Map, Value, json};
+
+use super::yaml::{
+    PROXY_NETWORK, proxy_network_mapping, referenced_services, routed_services, service_env_file,
+    service_volumes,
+};
+
+/// Renders a thin `compose.override.yml` for an upstream Compose repository.
+///
+/// The override never mutates the upstream file. It attaches routed services to
+/// the shared proxy network, injects the scoped `.env`, and binds host data paths.
+#[must_use]
+pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfig) -> Value {
+    let routed = routed_services(stack);
+    let mut services = Map::new();
+
+    for service in referenced_services(stack) {
+        let mut body = Map::new();
+        body.insert("env_file".to_owned(), service_env_file(layout, stack_name));
+
+        let volumes = service_volumes(layout, stack_name, stack, &service);
+        if !volumes.is_empty() {
+            body.insert("volumes".to_owned(), Value::Array(volumes));
+        }
+
+        if routed.contains(&service) {
+            body.insert("networks".to_owned(), json!([PROXY_NETWORK]));
+        }
+
+        services.insert(service, Value::Object(body));
+    }
+
+    if services.is_empty() {
+        services.insert(
+            stack_name.to_owned(),
+            json!({
+                "env_file": service_env_file(layout, stack_name),
+                "networks": [PROXY_NETWORK],
+            }),
+        );
+    }
+
+    json!({
+        "services": Value::Object(services),
+        "networks": proxy_network_mapping(),
+    })
+}
