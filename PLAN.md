@@ -162,19 +162,19 @@ Goal: Deliver the primary operator CLI built around multiple-choice `inquire` pr
 
 Goal: Run a lightweight background systemd daemon that automates Git deployments, heals routing drift, schedules backups, and persists state in atomic JSON and append-only JSONL files without external database dependencies.
 
-- [ ] **JSON State & Append-Only Audit Store (`crates/hl-core/src/layout.rs`, `crates/homelab-d/src/state.rs`, `src/audit.rs`)**
-  - [ ] Replace `state_db_path()` in `hl_core::PathLayout` with `state_path()` (`runtime/state.json`) and `audit_log_path()` (`runtime/audit.jsonl`)
-  - [ ] Implement `DaemonState` persisted atomically via `hl_core::atomic_write_str` to `runtime/state.json`, tracking capped per-stack deployment history (`DeploymentRecord` with image digests for rollback) and last reconcile/backup timestamps
-  - [ ] Implement append-only `AuditLogger` writing newline-delimited JSON entries (`AuditEvent`) to `runtime/audit.jsonl` for drift repairs, webhook deployments, and TOTP-authenticated actions
-- [ ] **GitHub Webhook & Git Poller (`crates/homelab-d/src/webhook.rs`, `src/git_sync.rs`)**
-  - [ ] Expose `POST /webhooks/github` on Axum and verify `X-Hub-Signature-256` HMAC signatures against `admin.github_webhook_secret`
-  - [ ] Trigger `docker compose pull` (`ghcr`) or shallow fetch + rebuild (`local`) exclusively for the affected stack and record the deployed image digest in `runtime/state.json`
-- [ ] **Background Scheduler & Local IPC (`crates/homelab-d/src/scheduler.rs`, `src/ipc.rs`, `src/main.rs`)**
-  - [ ] Run periodic ingress drift reconciliation loop (`reconcile_interval_secs`) and scheduled Restic backups, appending drift repairs to `runtime/audit.jsonl`
-  - [ ] Listen on a local Unix domain socket (`/run/homelab-d.sock` on Unix, with a cross-platform IPC transport trait for Windows/CI tests) so `hl-cli` and `hl-tui` can query `DaemonState` and trigger immediate reconciliations without unauthenticated HTTP ports
-  - [ ] Provide systemd unit file (`deploy/homelab-d.service`) using `LoadCredentialEncrypted` for master key injection
-- [ ] **Centralized Tests (`tests/tests/daemon_workflow.rs`)**
-  - [ ] Verify atomic `state.json` deployment history capping and rollback digest lookup, append-only `audit.jsonl` event logging, GitHub webhook HMAC-SHA256 verification, and local IPC reconcile requests
+- [x] **JSON State & Append-Only Audit Store (`crates/hl-core/src/layout.rs`, `crates/homelab-d/src/state.rs`, `src/audit.rs`)**
+  - [x] Replace `state_db_path()` in `hl_core::PathLayout` with `state_path()` (`runtime/state.json`) and `audit_log_path()` (`runtime/audit.jsonl`)
+  - [x] Implement `DaemonState` persisted atomically via `hl_core::atomic_write_str` to `runtime/state.json`, tracking capped per-stack deployment history (`DeploymentRecord` with image digests for rollback) and last reconcile/backup timestamps
+  - [x] Implement append-only `AuditLogger` writing newline-delimited JSON entries (`AuditEvent`) to `runtime/audit.jsonl` for drift repairs, webhook deployments, and TOTP-authenticated actions
+- [x] **GitHub Webhook & Git Poller (`crates/homelab-d/src/webhook.rs`, `src/git_sync.rs`)**
+  - [x] Expose `POST /webhooks/github` on Axum and verify `X-Hub-Signature-256` HMAC signatures against `admin.github_webhook_secret`
+  - [x] Trigger `docker compose pull` (`ghcr`) or shallow fetch + rebuild (`local`) exclusively for the affected stack and record the deployed image digest in `runtime/state.json`
+- [x] **Background Scheduler & Local IPC (`crates/homelab-d/src/scheduler.rs`, `src/ipc.rs`, `src/main.rs`)**
+  - [x] Run periodic ingress drift reconciliation loop (`reconcile_interval_secs`) and scheduled Restic backups, appending drift repairs to `runtime/audit.jsonl`
+  - [x] Listen on a local Unix domain socket (`/run/homelab-d.sock` on Unix, with a cross-platform IPC transport trait for Windows/CI tests) so `hl-cli` and `hl-tui` can query `DaemonState` and trigger immediate reconciliations without unauthenticated HTTP ports
+  - [x] Provide systemd unit file (`deploy/homelab-d.service`) using `LoadCredentialEncrypted` for master key injection
+- [x] **Centralized Tests (`tests/tests/daemon_workflow.rs`)**
+  - [x] Verify atomic `state.json` deployment history capping and rollback digest lookup, append-only `audit.jsonl` event logging, GitHub webhook HMAC-SHA256 verification, and local IPC reconcile requests
 
 ---
 
