@@ -1,0 +1,31 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use hl_core::{Manifest, PathLayout};
+
+/// Returns the current Unix timestamp in seconds.
+#[must_use]
+pub fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+/// Builds a unique session identifier from the clock and process id.
+#[must_use]
+pub fn new_session_id(prefix: &str) -> String {
+    format!("{prefix}-{}-{}", now_unix(), std::process::id())
+}
+
+/// Reads and validates `config/homelab.toml`.
+pub fn read_manifest(layout: &PathLayout) -> Result<Manifest> {
+    let path = layout.manifest_path();
+    let text = std::fs::read_to_string(&path).with_context(|| {
+        format!(
+            "no manifest found at {}. Run `hl-cli init` first",
+            path.display()
+        )
+    })?;
+    Manifest::from_toml_str(&text).context("homelab.toml is invalid")
+}

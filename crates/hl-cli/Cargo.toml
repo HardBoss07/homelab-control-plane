@@ -10,4 +10,14 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+clap.workspace = true
+inquire.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
 hl-core.workspace = true
+hl-inspect.workspace = true
+hl-secrets.workspace = true
+hl-wizard.workspace = true
+hl-docker.workspace = true
+hl-ingress.workspace = true
+hl-backup.workspace = true

@@ -1,0 +1,39 @@
+//! Guided command line interface for node initialization, stack onboarding, and recovery.
+
+pub mod cli;
+pub mod commands;
+pub mod identity;
+pub mod prompts;
+pub mod util;
+pub mod wizard;
+
+use anyhow::Result;
+use hl_core::PathLayout;
+
+use crate::cli::{Cli, CliCommand};
+use crate::prompts::Prompt;
+
+/// Executes one parsed CLI command against a control plane root.
+pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+    match cli.command {
+        CliCommand::Init => commands::init::run(&layout, prompt),
+        CliCommand::Add => commands::add::run(&layout, prompt),
+        CliCommand::Resume => commands::session::resume(&layout, prompt),
+        CliCommand::Discard => commands::session::discard(&layout, prompt),
+        CliCommand::Apply { no_start } => {
+            commands::apply::run_apply(&layout, prompt, no_start).await
+        }
+        CliCommand::Status => commands::apply::run_status(&layout, prompt).await,
+        CliCommand::Rollback { stack, no_start } => {
+            commands::apply::run_rollback(&layout, prompt, &stack, no_start).await
+        }
+        CliCommand::Secret { command } => commands::secret::run(&layout, prompt, &command),
+        CliCommand::Backup => commands::backup::run_backup_command(&layout, prompt),
+        CliCommand::ExportBundle { output } => {
+            commands::backup::export_bundle(&layout, prompt, &output)
+        }
+        CliCommand::Bootstrap { bundle, snapshot } => {
+            commands::backup::bootstrap(&layout, prompt, &bundle, snapshot.as_deref()).await
+        }
+    }
+}

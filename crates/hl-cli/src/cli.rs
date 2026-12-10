@@ -1,0 +1,77 @@
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+
+/// Guided command line interface for the homelab control plane.
+#[derive(Debug, Parser)]
+#[command(name = "hl-cli", version, about = "Guided homelab control plane CLI")]
+pub struct Cli {
+    /// Control plane root directory. Defaults to `/srv/homelab`.
+    #[arg(long, global = true)]
+    pub root: Option<PathBuf>,
+
+    #[command(subcommand)]
+    pub command: CliCommand,
+}
+
+/// Top-level CLI commands.
+#[derive(Debug, Subcommand)]
+pub enum CliCommand {
+    /// Initialize a new node, age vault, and TOTP enrollment.
+    Init,
+    /// Onboard a stack with the guided multiple-choice wizard.
+    Add,
+    /// Resume an interrupted wizard session.
+    Resume,
+    /// Discard a pending `.wizard.tmp` session.
+    Discard,
+    /// Reconcile compose files, secrets, and ingress, then start stacks.
+    Apply {
+        /// Render files but do not start containers.
+        #[arg(long)]
+        no_start: bool,
+    },
+    /// Show manifest, drift, and container health.
+    Status,
+    /// Restore the previous generated Compose file for one stack.
+    Rollback {
+        /// Stack name to roll back.
+        stack: String,
+        /// Restore the file but do not start containers.
+        #[arg(long)]
+        no_start: bool,
+    },
+    /// Manage admin and stack secrets.
+    Secret {
+        #[command(subcommand)]
+        command: SecretCommand,
+    },
+    /// Run pre-hooks, Restic snapshot, staging purge, and retention.
+    Backup,
+    /// Export an encrypted disaster recovery bundle.
+    ExportBundle {
+        /// Bundle output path.
+        #[arg(long, default_value = "homelab-recovery.age")]
+        output: PathBuf,
+    },
+    /// Import a recovery bundle and boot stacks in dependency order.
+    Bootstrap {
+        /// Encrypted recovery bundle path.
+        #[arg(long, default_value = "homelab-recovery.age")]
+        bundle: PathBuf,
+        /// Snapshot selector passed to restic restore.
+        #[arg(long)]
+        snapshot: Option<String>,
+    },
+}
+
+/// Secret management subcommands.
+#[derive(Debug, Subcommand)]
+pub enum SecretCommand {
+    /// Set one secret without echoing it to the terminal.
+    Set,
+    /// Generate and store a new random value for an existing secret key.
+    Rotate,
+    /// List secret keys. Values are never printed.
+    List,
+}
