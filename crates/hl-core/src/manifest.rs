@@ -1,0 +1,143 @@
+pub mod route;
+pub mod stack;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{CoreError, CoreResult};
+use crate::fs_atomic::sha256_hex;
+
+use self::route::Exposure;
+use self::stack::{BuildMode, SourceType, StackConfig};
+
+/// Host node network identity and shared Docker proxy network.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeConfig {
+    pub name: String,
+    pub domain: String,
+    pub tailscale_ip: String,
+    pub proxy_network: String,
+}
+
+/// Edge ingress and DNS provider configuration referencing `vault.age` keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IngressConfig {
+    pub provider: String,
+    pub cf_api_token_key: String,
+    pub cf_account_id_key: String,
+    pub cf_zone_id_key: String,
+    pub cf_tunnel_id_key: String,
+    #[serde(default = "default_reconcile_interval")]
+    pub reconcile_interval_secs: u64,
+}
+
+const fn default_reconcile_interval() -> u64 {
+    60
+}
+
+/// Global Restic backup schedule and retention settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupConfig {
+    pub enabled: bool,
+    pub repository_key: String,
+    pub password_key: String,
+    pub schedule: String,
+    pub keep_daily: u32,
+    pub keep_weekly: u32,
+    pub keep_monthly: u32,
+}
+
+/// Root declarative manifest (`homelab.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub node: NodeConfig,
+    pub ingress: IngressConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<BackupConfig>,
+    #[serde(default)]
+    pub stacks: BTreeMap<String, StackConfig>,
+}
+
+impl Manifest {
+    /// Parses a manifest from TOML text and runs structural validation.
+    pub fn from_toml_str(input: &str) -> CoreResult<Self> {
+        let manifest: Self = toml::from_str(input)?;
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
+    /// Serializes the manifest into formatted TOML text.
+    pub fn to_toml_string(&self) -> CoreResult<String> {
+        Ok(toml::to_string_pretty(self)?)
+    }
+
+    /// Computes a deterministic SHA-256 fingerprint of the serialized manifest.
+    pub fn fingerprint(&self) -> CoreResult<String> {
+        let serialized = self.to_toml_string()?;
+        Ok(sha256_hex(serialized.as_bytes()))
+    }
+
+    /// Validates invariants across node settings, stacks, and routes.
+    pub fn validate(&self) -> CoreResult<()> {
+        if self.node.name.trim().is_empty() {
+            return Err(CoreError::Validation("node.name cannot be empty".into()));
+        }
+        if self.node.domain.trim().is_empty() {
+            return Err(CoreError::Validation("node.domain cannot be empty".into()));
+        }
+        if self.ingress.reconcile_interval_secs == 0 {
+            return Err(CoreError::Validation(
+                "ingress.reconcile_interval_secs must be greater than zero".into(),
+            ));
+        }
+
+        for (name, stack) in &self.stacks {
+            validate_stack(name, stack)?;
+        }
+
+        Ok(())
+    }
+}
+
+fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
+    let valid_name = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    if !valid_name {
+        return Err(CoreError::Validation(format!(
+            "invalid stack name '{name}': use lowercase ASCII, digits, '_' or '-'"
+        )));
+    }
+
+    if stack.source_type == SourceType::Git && stack.repo.as_deref().unwrap_or("").is_empty() {
+        return Err(CoreError::Validation(format!(
+            "stack '{name}' has source_type 'git' without a repository URL"
+        )));
+    }
+
+    if matches!(stack.build_mode, BuildMode::Image)
+        && stack.image.as_deref().unwrap_or("").is_empty()
+    {
+        return Err(CoreError::Validation(format!(
+            "stack '{name}' has build_mode 'image' without an image reference"
+        )));
+    }
+
+    for route in &stack.routes {
+        if route.exposure != Exposure::Internal && route.subdomain.trim().is_empty() {
+            return Err(CoreError::Validation(format!(
+                "stack '{name}' has a non-internal route with an empty subdomain"
+            )));
+        }
+        if route.port == 0 {
+            return Err(CoreError::Validation(format!(
+                "stack '{name}' route '{}' has invalid port 0",
+                route.service
+            )));
+        }
+    }
+
+    Ok(())
+}

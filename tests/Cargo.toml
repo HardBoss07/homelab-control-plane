@@ -1,0 +1,18 @@
+[package]
+name = "homelab-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+hl-core.workspace = true
+tempfile.workspace = true

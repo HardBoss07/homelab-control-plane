@@ -1,7 +1,6 @@
 # Build artifacts
 /target
 **/*.rs.bk
-Cargo.lock
 
 # Secrets, runtime state, and transactional wizard files
 .env

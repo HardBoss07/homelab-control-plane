@@ -1,0 +1,157 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::error::{CoreError, CoreResult};
+
+/// Standardized directory layout for the homelab control plane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathLayout {
+    root: PathBuf,
+}
+
+impl PathLayout {
+    /// Creates a layout rooted at the given directory.
+    #[must_use]
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Creates the default production layout at `/srv/homelab`.
+    #[must_use]
+    pub fn system_default() -> Self {
+        Self::new("/srv/homelab")
+    }
+
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    #[must_use]
+    pub fn config_dir(&self) -> PathBuf {
+        self.root.join("config")
+    }
+
+    #[must_use]
+    pub fn manifest_path(&self) -> PathBuf {
+        self.config_dir().join("homelab.toml")
+    }
+
+    #[must_use]
+    pub fn presets_dir(&self) -> PathBuf {
+        self.config_dir().join("presets")
+    }
+
+    #[must_use]
+    pub fn sources_dir(&self) -> PathBuf {
+        self.root.join("sources")
+    }
+
+    #[must_use]
+    pub fn stack_source_dir(&self, stack: &str) -> PathBuf {
+        self.sources_dir().join(stack)
+    }
+
+    #[must_use]
+    pub fn secrets_dir(&self) -> PathBuf {
+        self.root.join("secrets")
+    }
+
+    #[must_use]
+    pub fn vault_path(&self) -> PathBuf {
+        self.secrets_dir().join("vault.age")
+    }
+
+    #[must_use]
+    pub fn totp_path(&self) -> PathBuf {
+        self.secrets_dir().join("totp.age")
+    }
+
+    #[must_use]
+    pub fn runtime_dir(&self) -> PathBuf {
+        self.root.join("runtime")
+    }
+
+    #[must_use]
+    pub fn transactions_dir(&self) -> PathBuf {
+        self.runtime_dir().join("transactions")
+    }
+
+    #[must_use]
+    pub fn traefik_dir(&self) -> PathBuf {
+        self.runtime_dir().join("traefik")
+    }
+
+    #[must_use]
+    pub fn traefik_dynamic_path(&self) -> PathBuf {
+        self.traefik_dir().join("dynamic.yml")
+    }
+
+    #[must_use]
+    pub fn runtime_stacks_dir(&self) -> PathBuf {
+        self.runtime_dir().join("stacks")
+    }
+
+    #[must_use]
+    pub fn runtime_stack_dir(&self, stack: &str) -> PathBuf {
+        self.runtime_stacks_dir().join(stack)
+    }
+
+    #[must_use]
+    pub fn state_db_path(&self) -> PathBuf {
+        self.runtime_dir().join("state.db")
+    }
+
+    #[must_use]
+    pub fn data_dir(&self) -> PathBuf {
+        self.root.join("data")
+    }
+
+    #[must_use]
+    pub fn stack_data_dir(&self, stack: &str) -> PathBuf {
+        self.data_dir().join(stack)
+    }
+
+    #[must_use]
+    pub fn staging_dir(&self) -> PathBuf {
+        self.root.join("staging")
+    }
+
+    #[must_use]
+    pub fn stack_staging_dir(&self, stack: &str) -> PathBuf {
+        self.staging_dir().join(stack)
+    }
+
+    /// Creates all top-level control plane directories and enforces `0700` on `secrets/`.
+    pub fn ensure_base_dirs(&self) -> CoreResult<()> {
+        let dirs = [
+            self.config_dir(),
+            self.presets_dir(),
+            self.sources_dir(),
+            self.secrets_dir(),
+            self.runtime_dir(),
+            self.transactions_dir(),
+            self.traefik_dir(),
+            self.runtime_stacks_dir(),
+            self.data_dir(),
+            self.staging_dir(),
+        ];
+
+        for dir in dirs {
+            fs::create_dir_all(&dir).map_err(|source| CoreError::Io { path: dir, source })?;
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let secrets = self.secrets_dir();
+            let perms = fs::Permissions::from_mode(0o700);
+            fs::set_permissions(&secrets, perms).map_err(|source| CoreError::Io {
+                path: secrets,
+                source,
+            })?;
+        }
+
+        Ok(())
+    }
+}

@@ -1,0 +1,90 @@
+use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+use crate::error::{CoreError, CoreResult};
+
+/// Writes bytes to `target` atomically via a temporary sibling file and `sync_all`.
+pub fn atomic_write(target: &Path, contents: &[u8]) -> CoreResult<()> {
+    write_atomic_inner(target, contents, false)
+}
+
+/// Writes a UTF-8 string to `target` atomically.
+pub fn atomic_write_str(target: &Path, contents: &str) -> CoreResult<()> {
+    atomic_write(target, contents.as_bytes())
+}
+
+/// Writes sensitive bytes to `target` atomically with `0600` permissions on Unix.
+pub fn atomic_write_secret(target: &Path, contents: &[u8]) -> CoreResult<()> {
+    write_atomic_inner(target, contents, true)
+}
+
+/// Computes a lowercase hexadecimal SHA-256 digest of `data`.
+#[must_use]
+pub fn sha256_hex(data: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    hex::encode(hasher.finalize())
+}
+
+fn write_atomic_inner(target: &Path, contents: &[u8], restrict_perms: bool) -> CoreResult<()> {
+    if let Some(parent) = target.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|source| CoreError::Io {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+
+    let tmp_path = temp_sibling_path(target);
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&tmp_path)
+        .map_err(|source| CoreError::Io {
+            path: tmp_path.clone(),
+            source,
+        })?;
+
+    #[cfg(unix)]
+    if restrict_perms {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = fs::Permissions::from_mode(0o600);
+        file.set_permissions(perms)
+            .map_err(|source| CoreError::Io {
+                path: tmp_path.clone(),
+                source,
+            })?;
+    }
+
+    #[cfg(not(unix))]
+    let _ = restrict_perms;
+
+    file.write_all(contents).map_err(|source| CoreError::Io {
+        path: tmp_path.clone(),
+        source,
+    })?;
+    file.sync_all().map_err(|source| CoreError::Io {
+        path: tmp_path.clone(),
+        source,
+    })?;
+    drop(file);
+
+    fs::rename(&tmp_path, target).map_err(|source| CoreError::Io {
+        path: target.to_path_buf(),
+        source,
+    })?;
+
+    Ok(())
+}
+
+fn temp_sibling_path(target: &Path) -> PathBuf {
+    let mut os: OsString = target.as_os_str().to_os_string();
+    os.push(".tmp");
+    PathBuf::from(os)
+}

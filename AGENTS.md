@@ -14,59 +14,88 @@ Core system invariants:
 
 ## 2. Workspace Structure
 
-The project uses a Cargo workspace (`edition = "2024"`, minimum supported Rust toolchain `1.100.0`). Shared domain logic lives in library crates (`hl-*`), while executables are thin presentation and transport layers.
+The project uses a Cargo workspace (`edition = "2024"`, minimum supported Rust toolchain `1.100.0`). Shared domain logic lives in library crates (`hl-*`), executables are thin transport/presentation layers, workspace automation lives in `xtask/`, and all tests reside in the root `tests/` crate.
 
 ```text
 homelab-control-plane/
+├── .cargo/
+│   └── config.toml         # Defines `cargo xtask` alias
 ├── Cargo.toml
 ├── AGENTS.md
 ├── ARCHITECTURE.md
 ├── IDEAS.md
 ├── example.homelab.toml
-└── crates/
-    ├── hl-core/          # Manifest models, PathLayout, state diffing, atomic file I/O
-    ├── hl-inspect/       # Static parser for upstream docker-compose.yml, Dockerfile, and .env.example
-    ├── hl-wizard/        # Serializable step-by-step state machine (*.wizard.tmp persistence)
-    ├── hl-secrets/       # Pure-Rust age vault, RFC 6238 TOTP verification, scoped .env writer
-    ├── hl-docker/        # Docker Engine lifecycle, compose.override.yml generator, container stats
-    ├── hl-ingress/       # Atomic Traefik dynamic.yml compiler and Cloudflare API reconciler
-    ├── hl-backup/        # Pre-backup database dump hooks, Restic runner, deterministic restore engine
-    ├── hl-mcp/           # Model Context Protocol (MCP) tool definitions and read/deploy handlers
-    ├── homelab-d/        # Binary: Axum REST/MCP server, GitHub webhook listener, drift reconciler
-    ├── hl-cli/           # Binary: Interactive multiple-choice CLI wizard and recovery tool
-    ├── hl-tui/           # Binary: Ratatui live terminal dashboard for health, routes, and metrics
-    └── hl-log/           # Binary: Cross-stack structured log tailer and filter
+├── crates/
+│   ├── hl-core/            # Manifest models, PathLayout, state diffing, atomic file I/O
+│   ├── hl-inspect/         # Static parser for upstream docker-compose.yml, Dockerfile, and .env.example
+│   ├── hl-wizard/          # Serializable step-by-step state machine (*.wizard.tmp persistence)
+│   ├── hl-secrets/         # Pure-Rust age vault, RFC 6238 TOTP verification, scoped .env writer
+│   ├── hl-docker/          # Docker Engine lifecycle, compose.override.yml generator, container stats
+│   ├── hl-ingress/         # Atomic Traefik dynamic.yml compiler and Cloudflare API reconciler
+│   ├── hl-backup/          # Pre-backup database dump hooks, Restic runner, deterministic restore engine
+│   ├── hl-mcp/             # Model Context Protocol (MCP) tool definitions and read/deploy handlers
+│   ├── homelab-d/          # Binary: Axum REST/MCP server, GitHub webhook listener, drift reconciler
+│   ├── hl-cli/             # Binary: Interactive multiple-choice CLI wizard and recovery tool
+│   ├── hl-tui/             # Binary: Ratatui live terminal dashboard for health, routes, and metrics
+│   └── hl-log/             # Binary: Cross-stack structured log tailer and filter
+├── tests/                  # Centralized test suite crate (`homelab-tests`)
+│   ├── Cargo.toml
+│   ├── lib.rs              # Shared isolated test fixtures (`TestEnv`)
+│   └── tests/              # All integration and unit-behavior test suites
+└── xtask/                  # Workspace automation and architectural linter (`cargo xtask`)
+    ├── Cargo.toml
+    └── src/
+
 ```
 
 ---
 
 ## 3. Coding Standards and Modularity Rules
 
-AI coding agents and human contributors must follow these engineering rules strictly:
+AI coding agents and human contributors must follow these engineering rules strictly (enforced automatically by `cargo xtask arch`):
 
 1. **Single Responsibility Principle (SRP):**
-   - Keep every Rust source file focused on one cohesive responsibility and at or below 250 lines of code.
-   - Split large modules into submodules before they exceed 250 lines.
+* Keep every Rust source file focused on one cohesive responsibility and at or below 250 lines of code.
+* Split large modules into submodules before they exceed 250 lines.
+
+
 2. **Module File Naming:**
-   - Use modern Rust module paths (`src/foo.rs` paired with `src/foo/bar.rs`).
-   - Do not create `mod.rs` files anywhere in the workspace.
-3. **Error Handling:**
-   - Library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-mcp`) must define typed error enums using `thiserror`.
-   - Binary crates (`homelab-d`, `hl-cli`, `hl-tui`, `hl-log`) may use `anyhow::Result` at the top-level entrypoint.
-   - `.unwrap()`, `.expect()`, and `panic!()` are strictly forbidden in non-test code across all library crates. Propagate errors explicitly using `?`.
-4. **Atomic Filesystem Mutations:**
-   - Never overwrite active configuration, secret vaults, or Traefik routing files in place.
-   - Write to `<target>.tmp`, flush and sync (`File::sync_all`), and call `std::fs::rename` onto `<target>`.
-5. **Path Abstraction for CI Testing:**
-   - Never hardcode `/srv/homelab` inside library functions.
-   - Always resolve paths through `hl_core::PathLayout` so integration and disaster-recovery tests can execute against temporary directories (such as `/tmp/hl-ci-test`).
-6. **Secret Hygiene:**
-   - Never log secret values, environment maps, API tokens, or decrypted vault payloads via `tracing` or `println!`.
-   - Wrap sensitive in-memory byte buffers and strings in `zeroize::Zeroizing`.
-   - Materialized `.env` files must be written with POSIX mode `0600`, and `/srv/homelab/secrets/` must enforce mode `0700`.
-7. **Documentation Style:**
-   - Write technical documentation in clear, concise, active-voice English (ASD-STE100 style).
-   - Do not use emojis, em dashes, or en dashes in documentation, comments, or CLI output.
+* Use modern Rust module paths (`src/foo.rs` paired with `src/foo/bar.rs`).
+* Do not create `mod.rs` files anywhere in the workspace.
+
+
+3. **Centralized Testing Only:**
+* Place all tests inside the root `tests/tests/` directory using shared fixtures from `tests/lib.rs`.
+* Do not create per-crate `crates/*/tests/` directories and do not put inline `#[cfg(test)]` modules inside source files.
+
+
+4. **Error Handling:**
+* Library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-mcp`) must define typed error enums using `thiserror`.
+* Binary crates (`homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, `xtask`) may use `anyhow::Result` at the top-level entrypoint.
+* `.unwrap()`, `.expect()`, and `panic!()` are strictly forbidden in non-test code across all crates. Propagate errors explicitly using `?`.
+
+
+5. **Atomic Filesystem Mutations:**
+* Never overwrite active configuration, secret vaults, or Traefik routing files in place.
+* Write to `<target>.tmp`, flush and sync (`File::sync_all`), and call `std::fs::rename` onto `<target>`.
+
+
+6. **Path Abstraction for CI Testing:**
+* Never hardcode `/srv/homelab` inside library functions.
+* Always resolve paths through `hl_core::PathLayout` so integration and disaster-recovery tests can execute against temporary directories (such as `/tmp/hl-ci-test`).
+
+
+7. **Secret Hygiene:**
+* Never log secret values, environment maps, API tokens, or decrypted vault payloads via `tracing` or `println!`.
+* Wrap sensitive in-memory byte buffers and strings in `zeroize::Zeroizing`.
+* Materialized `.env` files must be written with POSIX mode `0600`, and `/srv/homelab/secrets/` must enforce mode `0700`.
+
+
+8. **Documentation Style:**
+* Write technical documentation in clear, concise, active-voice English (ASD-STE100 style).
+* Do not use emojis, em dashes, or en dashes in documentation, comments, or CLI output.
+
+
 
 ---
 
@@ -75,27 +104,31 @@ AI coding agents and human contributors must follow these engineering rules stri
 When building or extending interactive workflows:
 
 1. **Multiple-Choice First:**
-   - Default to structured selection prompts (`Select`, `MultiSelect`, `Confirm` via `inquire`) for all enumerable choices: exposure tiers (`public`, `zero-trust`, `tailscale`, `internal`), build modes (`ghcr`, `local`, `image`), discovered Compose services, volume bindings, and recovery actions.
-   - Restrict free-text input strictly to values that cannot be enumerated (Git repository URLs, custom domain names, secret values, passphrases).
+* Default to structured selection prompts (`Select`, `MultiSelect`, `Confirm` via `inquire`) for all enumerable choices: exposure tiers (`public`, `zero-trust`, `tailscale`, `internal`), build modes (`ghcr`, `local`, `image`), discovered Compose services, volume bindings, and recovery actions.
+* Restrict free-text input strictly to values that cannot be enumerated (Git repository URLs, custom domain names, secret values, passphrases).
+
+
 2. **Enforced Prerequisite Gates:**
-   - Validate dependencies immediately when a step is answered rather than failing at the end.
-   - Example: When a user selects `public` or `zero-trust` exposure during `hl-cli add`, `hl-wizard` immediately checks `vault.age` for valid Cloudflare credentials (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`). If missing, the wizard pauses the stack flow, runs the admin Cloudflare credential sub-flow, verifies the token against the Cloudflare API, saves it, and resumes the stack setup.
+* Validate dependencies immediately when a step is answered rather than failing at the end.
+* Example: When a user selects `public` or `zero-trust` exposure during `hl-cli add`, `hl-wizard` immediately checks `vault.age` for valid Cloudflare credentials (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`). If missing, the wizard pauses the stack flow, runs the admin Cloudflare credential sub-flow, verifies the token against the Cloudflare API, saves it, and resumes the stack setup.
+
+
 3. **Crash-Safe Transactions (`*.wizard.tmp`):**
-   - `hl-wizard` must be completely decoupled from terminal I/O (`inquire`) so the same state machine can power `hl-cli`, `hl-tui`, and the future v1.x Web UI.
-   - Serialize the state machine to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step transition.
-   - Do not mutate `homelab.toml` or `vault.age` until the final confirmation step completes.
-   - On startup, `hl-cli` must scan `runtime/transactions/*.wizard.tmp` and offer a multiple-choice prompt to **Resume** or **Discard** any interrupted setup.
+* `hl-wizard` must be completely decoupled from terminal I/O (`inquire`) so the same state machine can power `hl-cli`, `hl-tui`, and the future v1.x Web UI.
+* Serialize the state machine to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step transition.
+* Do not mutate `homelab.toml` or `vault.age` until the final confirmation step completes.
+* On startup, `hl-cli` must scan `runtime/transactions/*.wizard.tmp` and offer a multiple-choice prompt to **Resume** or **Discard** any interrupted setup.
+
+
 
 ---
 
 ## 5. Verification Gates
 
-Before considering any pull request or task complete, run the following checks:
+Before considering any pull request or task complete, run the workspace CI task:
 
 ```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo xtask ci
 ```
 
 Any change to `hl-backup`, `hl-secrets`, or `hl-core` must pass the deterministic wipe-and-restore integration test without requiring root privileges or live external network access.

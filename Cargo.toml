@@ -13,6 +13,23 @@ members = [
     "crates/hl-cli",
     "crates/hl-tui",
     "crates/hl-log",
+    "tests",
+    "xtask",
+]
+default-members = [
+    "crates/hl-core",
+    "crates/hl-inspect",
+    "crates/hl-wizard",
+    "crates/hl-secrets",
+    "crates/hl-docker",
+    "crates/hl-ingress",
+    "crates/hl-backup",
+    "crates/hl-mcp",
+    "crates/homelab-d",
+    "crates/hl-cli",
+    "crates/hl-tui",
+    "crates/hl-log",
+    "tests",
 ]
 
 [workspace.package]
