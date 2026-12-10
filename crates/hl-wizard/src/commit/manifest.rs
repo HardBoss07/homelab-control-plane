@@ -1,0 +1,135 @@
+use std::collections::BTreeMap;
+
+use hl_core::{
+    BackupConfig, BuildMode, IngressConfig, Manifest, NodeConfig, RouteConfig, SourceType,
+    StackBackupConfig, StackConfig,
+};
+
+use crate::data::{AddStackData, NodeInitData};
+use crate::error::{WizardError, WizardResult};
+
+const DEFAULT_PROXY_NETWORK: &str = "proxy-net";
+const DEFAULT_RECONCILE_SECS: u64 = 60;
+
+pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
+    let node = NodeConfig {
+        name: require(&data.node_name, "node name")?.to_owned(),
+        domain: require(&data.root_domain, "root domain")?.to_owned(),
+        tailscale_ip: require(&data.tailscale_ip, "Tailscale IP")?.to_owned(),
+        proxy_network: DEFAULT_PROXY_NETWORK.to_owned(),
+    };
+
+    let backup = data.restic_repository.as_ref().map(|_| BackupConfig {
+        enabled: true,
+        repository_key: "RESTIC_REPOSITORY".to_owned(),
+        password_key: "RESTIC_PASSWORD".to_owned(),
+        schedule: "0 3 * * *".to_owned(),
+        keep_daily: 7,
+        keep_weekly: 4,
+        keep_monthly: 6,
+    });
+
+    let manifest = Manifest {
+        node,
+        ingress: IngressConfig {
+            provider: "cloudflare".to_owned(),
+            cf_api_token_key: "CF_API_TOKEN".to_owned(),
+            cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
+            cf_zone_id_key: "CF_ZONE_ID".to_owned(),
+            cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            reconcile_interval_secs: DEFAULT_RECONCILE_SECS,
+        },
+        backup,
+        stacks: BTreeMap::new(),
+    };
+    manifest.validate()?;
+    Ok(manifest)
+}
+
+pub fn build_stack_config(data: &AddStackData) -> WizardResult<StackConfig> {
+    let source_type = data
+        .source_type
+        .ok_or_else(|| WizardError::Validation("source type is missing".into()))?;
+    let location = require(&data.location, "source location")?.to_owned();
+    let build_mode = data
+        .build_mode
+        .ok_or_else(|| WizardError::Validation("build mode is missing".into()))?;
+
+    let (repo, preset, image) = match source_type {
+        SourceType::Git => (Some(location), None, None),
+        SourceType::Preset => (None, Some(location), None),
+        SourceType::Image => (None, None, Some(location)),
+    };
+
+    let exposure = data
+        .exposure
+        .ok_or_else(|| WizardError::Validation("exposure tier is missing".into()))?;
+    let service = data
+        .selected_services
+        .first()
+        .ok_or_else(|| WizardError::Validation("no service was selected".into()))?
+        .clone();
+    let port = data
+        .published_port
+        .ok_or_else(|| WizardError::Validation("published port is missing".into()))?;
+    let route = RouteConfig {
+        subdomain: data.subdomain.clone().unwrap_or_default(),
+        path_prefix: None,
+        priority: None,
+        exposure,
+        service,
+        port,
+    };
+
+    let stack = StackConfig {
+        source_type,
+        repo,
+        branch: None,
+        preset,
+        image,
+        build_mode,
+        auto_deploy: false,
+        secrets: data.secrets.keys().cloned().collect(),
+        volumes: data.volumes.clone(),
+        routes: vec![route],
+        backup: data.backup_hook.as_ref().map(|hook| StackBackupConfig {
+            pre_hook: Some(hook.clone()),
+        }),
+    };
+
+    validate_build_mode(&stack)?;
+    validate_stack(&stack)?;
+    Ok(stack)
+}
+
+fn validate_build_mode(stack: &StackConfig) -> WizardResult<()> {
+    if stack.source_type == SourceType::Image && stack.build_mode != BuildMode::Image {
+        return Err(WizardError::Validation(
+            "image sources must use the image build mode".into(),
+        ));
+    }
+    if stack.source_type == SourceType::Git && stack.build_mode == BuildMode::Image {
+        return Err(WizardError::Validation(
+            "Git sources cannot use the image build mode".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_stack(stack: &StackConfig) -> WizardResult<()> {
+    if matches!(stack.build_mode, BuildMode::Image)
+        && stack.image.as_deref().unwrap_or("").is_empty()
+    {
+        return Err(WizardError::Validation(
+            "image build mode requires an image reference".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn require<'a>(value: &'a Option<String>, field: &str) -> WizardResult<&'a str> {
+    value
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .ok_or_else(|| WizardError::Validation(format!("{field} is missing")))
+}

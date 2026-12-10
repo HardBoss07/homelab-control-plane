@@ -11,3 +11,10 @@ workspace = true
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+rand.workspace = true
+hex.workspace = true
+hl-core.workspace = true
+hl-inspect.workspace = true
+hl-secrets.workspace = true

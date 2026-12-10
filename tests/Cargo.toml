@@ -20,4 +20,5 @@ tempfile.workspace = true
 [dev-dependencies]
 hl-inspect.workspace = true
 hl-secrets.workspace = true
+hl-wizard.workspace = true
 zeroize.workspace = true

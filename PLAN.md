@@ -70,19 +70,19 @@ Goal: Inspect self-written Git repositories and vendored presets as read-only in
 
 Goal: Provide a UI-agnostic finite state machine for interactive service onboarding and node initialization with enforced prerequisite gates and `.wizard.tmp` crash recovery.
 
-- [ ] **State Machine & Persistence (`crates/hl-wizard/src/error.rs`, `src/machine.rs`, `src/journal.rs`)**
-  - [ ] Define serializable `WizardSession` structs for `InitNodeFlow` and `AddStackFlow`
-  - [ ] Persist state transitions atomically to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step
-  - [ ] Implement transaction scanner (`list_pending_transactions`, `resume_transaction`, `discard_transaction`)
-- [ ] **Enforced Prerequisite Gates (`crates/hl-wizard/src/gates.rs`)**
-  - [ ] Implement immediate validation hooks on step transitions
-  - [ ] Trigger inline admin Cloudflare credential sub-flow whenever `public` or `zero-trust` exposure is selected and `vault.age` lacks verified Cloudflare credentials
-- [ ] **Step Reducers & Atomic Commit (`crates/hl-wizard/src/flows/init.rs`, `src/flows/add_stack.rs`, `src/commit.rs`)**
-  - [ ] Implement `InitNodeFlow` steps (node identity, root domain, Tailscale IP, TOTP enrollment, optional Cloudflare/Restic admin credentials)
-  - [ ] Implement `AddStackFlow` steps (source selection, inspected service/port multi-select, exposure tier, scoped secrets with auto-generation option, volume mappings, database backup hook)
-  - [ ] Commit completed sessions atomically to `vault.age` and `homelab.toml` before deleting the `.wizard.tmp` journal
-- [ ] **Centralized Tests (`tests/tests/wizard_workflow.rs`)**
-  - [ ] Simulate mid-wizard crash at Step 3, verify `.wizard.tmp` recovery, verify discard cleanup, and verify Cloudflare prerequisite gate interruption/resumption
+- [x] **State Machine & Persistence (`crates/hl-wizard/src/error.rs`, `src/machine.rs`, `src/journal.rs`)**
+  - [x] Define serializable `WizardSession` structs for `InitNodeFlow` and `AddStackFlow`
+  - [x] Persist state transitions atomically to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step
+  - [x] Implement transaction scanner (`list_pending_transactions`, `resume_transaction`, `discard_transaction`)
+- [x] **Enforced Prerequisite Gates (`crates/hl-wizard/src/gates.rs`)**
+  - [x] Implement immediate validation hooks on step transitions
+  - [x] Trigger inline admin Cloudflare credential sub-flow whenever `public` or `zero-trust` exposure is selected and `vault.age` lacks verified Cloudflare credentials
+- [x] **Step Reducers & Atomic Commit (`crates/hl-wizard/src/flows/init.rs`, `src/flows/add_stack.rs`, `src/commit.rs`)**
+  - [x] Implement `InitNodeFlow` steps (node identity, root domain, Tailscale IP, TOTP enrollment, optional Cloudflare/Restic admin credentials)
+  - [x] Implement `AddStackFlow` steps (source selection, inspected service/port multi-select, exposure tier, scoped secrets with auto-generation option, volume mappings, database backup hook)
+  - [x] Commit completed sessions atomically to `vault.age` and `homelab.toml` before deleting the `.wizard.tmp` journal
+- [x] **Centralized Tests (`tests/tests/wizard_workflow.rs`)**
+  - [x] Simulate mid-wizard crash at Step 3, verify `.wizard.tmp` recovery, verify discard cleanup, and verify Cloudflare prerequisite gate interruption/resumption
 
 ---
 
