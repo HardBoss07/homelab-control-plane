@@ -18,7 +18,14 @@ hl-core.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+hl-backup.workspace = true
+hl-cli.workspace = true
+hl-docker.workspace = true
 hl-inspect.workspace = true
+hl-ingress.workspace = true
 hl-secrets.workspace = true
 hl-wizard.workspace = true
+async-trait.workspace = true
+serde_yaml_ng.workspace = true
+tokio.workspace = true
 zeroize.workspace = true
