@@ -1,0 +1,145 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use anyhow::Result;
+use hl_core::PathLayout;
+use hl_mcp::{ActionExecutor, McpResult, McpServer, TOTP_ACCOUNT, totp_issuer};
+use homelab_d::{AuditKind, AuditLogger, clock::now_unix};
+use homelab_tests::TestEnv;
+use serde_json::json;
+
+use crate::common::{call_tool, manifest, setup_environment, tool_is_error};
+
+#[derive(Debug, Default)]
+struct RecordingActions {
+    reconciles: AtomicUsize,
+    backups: AtomicUsize,
+}
+
+impl ActionExecutor for RecordingActions {
+    fn reconcile(&self, _layout: &PathLayout, stack: &str) -> McpResult<String> {
+        self.reconciles.fetch_add(1, Ordering::SeqCst);
+        Ok(format!("reconciled {stack}"))
+    }
+
+    fn backup(&self, _layout: &PathLayout) -> McpResult<String> {
+        self.backups.fetch_add(1, Ordering::SeqCst);
+        Ok("backed up".to_owned())
+    }
+}
+
+fn server(env: &TestEnv, actions: Arc<RecordingActions>) -> Result<McpServer> {
+    Ok(McpServer::new(env.layout().clone(), manifest())?.with_actions(actions))
+}
+
+fn alter(code: &str) -> String {
+    let mut characters: Vec<char> = code.chars().collect();
+    if let Some(first) = characters.first_mut() {
+        *first = if *first == '0' { '1' } else { '0' };
+    }
+    characters.into_iter().collect()
+}
+
+#[test]
+fn invalid_missing_and_unconfigured_codes_never_run_actions() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    let actions = Arc::new(RecordingActions::default());
+    let server = server(&env, Arc::clone(&actions))?;
+
+    let missing = call_tool(&server, "reconcile_stack", json!({"stack": "web_app"}));
+    assert!(tool_is_error(&missing));
+
+    let manifest = manifest();
+    let valid = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+    let invalid = alter(&valid);
+    let rejected = call_tool(
+        &server,
+        "reconcile_stack",
+        json!({"stack": "web_app", "totp_code": invalid}),
+    );
+    assert!(tool_is_error(&rejected));
+
+    let backup = call_tool(&server, "trigger_backup", json!({"totp_code": "12345"}));
+    assert!(tool_is_error(&backup));
+
+    assert_eq!(actions.reconciles.load(Ordering::SeqCst), 0);
+    assert_eq!(actions.backups.load(Ordering::SeqCst), 0);
+    let audit = AuditLogger::for_layout(env.layout()).read_all()?;
+    assert!(audit.is_empty());
+    Ok(())
+}
+
+#[test]
+fn unconfigured_totp_seed_is_rejected_without_side_effects() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    std::fs::remove_file(env.layout().totp_path())?;
+
+    let actions = Arc::new(RecordingActions::default());
+    let server = server(&env, Arc::clone(&actions))?;
+    let manifest = manifest();
+    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+    let response = call_tool(
+        &server,
+        "reconcile_stack",
+        json!({"stack": "web_app", "totp_code": code}),
+    );
+    assert!(tool_is_error(&response));
+    assert_eq!(actions.reconciles.load(Ordering::SeqCst), 0);
+    assert!(AuditLogger::for_layout(env.layout()).read_all()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn valid_codes_execute_actions_and_append_totp_audit_events() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    let actions = Arc::new(RecordingActions::default());
+    let server = server(&env, Arc::clone(&actions))?;
+    let manifest = manifest();
+
+    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+    let reconciled = call_tool(
+        &server,
+        "reconcile_stack",
+        json!({"stack": "web_app", "totp_code": code}),
+    );
+    assert!(!tool_is_error(&reconciled));
+    assert_eq!(actions.reconciles.load(Ordering::SeqCst), 1);
+
+    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+    let backed_up = call_tool(&server, "trigger_backup", json!({"totp_code": code}));
+    assert!(!tool_is_error(&backed_up));
+    assert_eq!(actions.backups.load(Ordering::SeqCst), 1);
+
+    let audit = AuditLogger::for_layout(env.layout()).read_all()?;
+    assert_eq!(audit.len(), 2);
+    assert!(
+        audit
+            .iter()
+            .all(|event| event.kind == AuditKind::TotpAction)
+    );
+    assert_eq!(audit[0].stack.as_deref(), Some("web_app"));
+    assert!(audit[0].detail.contains("reconcile"));
+    assert!(audit[1].detail.contains("backup"));
+    Ok(())
+}
+
+#[test]
+fn valid_code_still_requires_known_stack() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    let actions = Arc::new(RecordingActions::default());
+    let server = server(&env, Arc::clone(&actions))?;
+    let manifest = manifest();
+    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+    let response = call_tool(
+        &server,
+        "reconcile_stack",
+        json!({"stack": "missing", "totp_code": code}),
+    );
+    assert!(tool_is_error(&response));
+    assert_eq!(actions.reconciles.load(Ordering::SeqCst), 0);
+    Ok(())
+}

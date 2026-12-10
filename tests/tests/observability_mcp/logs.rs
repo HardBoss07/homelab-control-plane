@@ -1,0 +1,83 @@
+use anyhow::Result;
+use hl_log::{LogFilter, Severity, color_code, format_entry, parse_log_line, validate_since};
+
+#[test]
+fn parses_severity_and_timestamps() -> Result<()> {
+    let info = parse_log_line("web_app", "web-1 | 2026-01-01T00:00:00Z INFO started");
+    assert_eq!(info.severity, Severity::Info);
+    assert_eq!(info.timestamp.as_deref(), Some("2026-01-01T00:00:00Z"));
+    assert_eq!(info.message, "INFO started");
+
+    let warn = parse_log_line("web_app", "2026-01-01T00:00:01Z WARN slow database");
+    assert_eq!(warn.severity, Severity::Warn);
+
+    let error = parse_log_line("web_app", "[ERROR] database timeout");
+    assert_eq!(error.severity, Severity::Error);
+
+    let plain = parse_log_line("web_app", "listening on port 8080");
+    assert_eq!(plain.severity, Severity::Info);
+    assert!(plain.timestamp.is_none());
+    Ok(())
+}
+
+#[test]
+fn filters_by_severity_stack_and_regex() -> Result<()> {
+    let entries = vec![
+        parse_log_line("web_app", "INFO database connected"),
+        parse_log_line("web_app", "WARN database latency"),
+        parse_log_line("web_app", "ERROR database timeout"),
+        parse_log_line("worker", "ERROR database timeout"),
+    ];
+
+    let mut filter = LogFilter::new(Severity::Warn).with_pattern("database")?;
+    filter.set_stacks(["web_app".to_owned()]);
+    let accepted = filter.apply(&entries);
+    assert_eq!(accepted.len(), 2);
+    assert!(
+        accepted
+            .iter()
+            .all(|entry| entry.severity >= Severity::Warn)
+    );
+    assert!(accepted.iter().all(|entry| entry.stack == "web_app"));
+    assert_eq!(accepted[1].severity, Severity::Error);
+
+    let all_errors = LogFilter::new(Severity::Error).apply(&entries);
+    assert_eq!(all_errors.len(), 2);
+
+    let only_worker = LogFilter::new(Severity::Trace).with_pattern("timeout")?;
+    let mut only_worker = only_worker;
+    only_worker.set_stacks(["worker".to_owned()]);
+    assert_eq!(only_worker.apply(&entries).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn formats_with_deterministic_stack_colors() -> Result<()> {
+    let entry = parse_log_line("web_app", "2026-01-01T00:00:00Z ERROR boom");
+    assert_eq!(color_code("web_app"), color_code("web_app"));
+    assert_ne!(color_code("web_app"), color_code("another_stack"));
+
+    let plain = format_entry(&entry, false);
+    assert!(plain.contains("web_app"));
+    assert!(plain.contains("ERROR"));
+    assert!(!plain.contains("\u{1b}["));
+
+    let colored = format_entry(&entry, true);
+    assert!(colored.contains("\u{1b}["));
+    assert!(colored.contains("ERROR"));
+    Ok(())
+}
+
+#[test]
+fn validates_since_windows() -> Result<()> {
+    for valid in ["15m", "2h", "7d", "30s", "1w", "2026-01-01T00:00:00Z"] {
+        validate_since(valid)?;
+    }
+    for invalid in ["", "banana", "10", "5x", "m"] {
+        assert!(
+            validate_since(invalid).is_err(),
+            "{invalid} must be rejected"
+        );
+    }
+    Ok(())
+}
