@@ -1,0 +1,23 @@
+//! Control daemon: atomic state, webhooks, drift reconciliation, and backups.
+
+pub mod audit;
+pub mod clock;
+pub mod context;
+pub mod deploy;
+pub mod error;
+pub mod git_sync;
+pub mod identity;
+pub mod ipc;
+pub mod scheduler;
+pub mod state;
+pub mod webhook;
+
+pub use audit::{AuditEvent, AuditKind, AuditLogger};
+pub use context::{CloudflareRuntime, DaemonContext};
+pub use deploy::{DeployOutcome, DockerDeployer, StackDeployer};
+pub use error::{DaemonError, DaemonResult};
+pub use git_sync::fast_forward;
+pub use ipc::{IpcRequest, IpcResponse, request, serve_stream};
+pub use scheduler::{ReconcileSummary, backup_pass, reconcile_pass, spawn};
+pub use state::{DaemonState, DeploymentRecord, MAX_DEPLOYMENTS_PER_STACK, TriggerSource};
+pub use webhook::{matching_stacks, router, verify_signature};

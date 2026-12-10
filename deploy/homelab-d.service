@@ -1,0 +1,34 @@
+[Unit]
+Description=Homelab Control Plane daemon
+Documentation=https://github.com/HardBoss07/homelab-control-plane
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/homelab-d
+Restart=on-failure
+RestartSec=5s
+
+# The master age identity is delivered through an encrypted systemd credential
+# that is bound to the host TPM2 or host key and decrypted only for this unit.
+LoadCredentialEncrypted=age-identity:/etc/credstore.encrypted/homelab-age.cred
+
+Environment=HOMELAB_ROOT=/srv/homelab
+Environment=HOMELAB_D_WEBHOOK_ADDR=127.0.0.1:8787
+Environment=HOMELAB_D_SOCKET=/run/homelab-d.sock
+Environment=RUST_LOG=info
+
+# Keep the daemon unprivileged beyond the Docker socket and host paths it owns.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/srv/homelab /run
+RuntimeDirectory=homelab-d
+RuntimeDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

@@ -1,3 +1,155 @@
-fn main() -> anyhow::Result<()> {
+//! `homelab-d` entrypoint: webhook server, local IPC, and background scheduler.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use hl_backup::BackupCredentials;
+use hl_core::{Manifest, PathLayout};
+use hl_ingress::CloudflareClient;
+use hl_secrets::{VaultData, load_vault};
+use homelab_d::{CloudflareRuntime, DaemonContext, DockerDeployer, identity, ipc, scheduler};
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    init_tracing();
+
+    let layout = layout_from_env();
+    layout
+        .ensure_base_dirs()
+        .context("failed to initialize the control plane directory tree")?;
+    let manifest_text = std::fs::read_to_string(layout.manifest_path()).with_context(|| {
+        format!(
+            "failed to read manifest at {}",
+            layout.manifest_path().display()
+        )
+    })?;
+    let manifest =
+        Manifest::from_toml_str(&manifest_text).context("failed to parse homelab.toml")?;
+
+    let context = Arc::new(build_context(layout, manifest)?);
+    let scheduler_task = scheduler::spawn(Arc::clone(&context));
+    let ipc_task = tokio::spawn(serve_ipc(Arc::clone(&context)));
+    let webhook_task = tokio::spawn(serve_webhook(Arc::clone(&context)));
+
+    tokio::select! {
+        result = scheduler_task => result.context("background scheduler stopped")?,
+        result = ipc_task => result.context("IPC server stopped")??,
+        result = webhook_task => result.context("webhook server stopped")??,
+        _ = tokio::signal::ctrl_c() => {}
+    }
+
     Ok(())
+}
+
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+}
+
+fn layout_from_env() -> PathLayout {
+    std::env::var_os("HOMELAB_ROOT").map_or_else(PathLayout::system_default, PathLayout::new)
+}
+
+fn build_context(layout: PathLayout, manifest: Manifest) -> Result<DaemonContext> {
+    let identity = identity::load_identity(&layout);
+    let vault = match &identity {
+        Ok(identity) if layout.vault_path().is_file() => {
+            Some(load_vault(&layout, identity).context("failed to decrypt vault.age")?)
+        }
+        Ok(_) => None,
+        Err(error) => {
+            tracing::warn!(%error, "age identity unavailable; admin credentials are disabled");
+            None
+        }
+    };
+
+    let mut context = DaemonContext::new(layout, manifest.clone(), Arc::new(DockerDeployer))?
+        .with_webhook_secret(webhook_secret(vault.as_ref()));
+
+    if let Some(vault) = &vault {
+        if let Some(runtime) = cloudflare_runtime(&manifest, vault) {
+            context = context.with_cloudflare(runtime);
+        }
+        if let Some((repository, password)) = backup_credentials(&manifest, vault) {
+            let credentials = BackupCredentials::new(repository, password)
+                .context("invalid Restic credentials in the vault")?;
+            context = context.with_backup(credentials, Duration::from_secs(6 * 60 * 60));
+        }
+    }
+
+    if let Some(vault) = vault {
+        context = context.with_vault(vault);
+    }
+
+    Ok(context)
+}
+
+fn webhook_secret(vault: Option<&VaultData>) -> String {
+    vault
+        .and_then(|vault| {
+            vault
+                .admin_value("github_webhook_secret")
+                .or_else(|| vault.admin_value("GITHUB_WEBHOOK_SECRET"))
+        })
+        .or_else(|| std::env::var("GITHUB_WEBHOOK_SECRET").ok())
+        .unwrap_or_default()
+}
+
+fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<CloudflareRuntime> {
+    let ingress = &manifest.ingress;
+    let token = vault.admin_value(&ingress.cf_api_token_key)?;
+    let account = vault.admin_value(&ingress.cf_account_id_key)?;
+    let zone = vault.admin_value(&ingress.cf_zone_id_key)?;
+    let tunnel = vault.admin_value(&ingress.cf_tunnel_id_key)?;
+    Some(CloudflareRuntime {
+        client: CloudflareClient::new(token, account, zone),
+        tunnel_id: tunnel,
+    })
+}
+
+fn backup_credentials(manifest: &Manifest, vault: &VaultData) -> Option<(String, String)> {
+    let policy = manifest.backup.as_ref()?;
+    if !policy.enabled {
+        return None;
+    }
+    let repository = vault.admin_value(&policy.repository_key)?;
+    let password = vault.admin_value(&policy.password_key)?;
+    Some((repository, password))
+}
+
+async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
+    let address =
+        std::env::var("HOMELAB_D_WEBHOOK_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".to_owned());
+    let listener = tokio::net::TcpListener::bind(&address)
+        .await
+        .with_context(|| format!("failed to bind webhook listener on {address}"))?;
+    tracing::info!(%address, "GitHub webhook endpoint listening");
+    axum::serve(listener, homelab_d::webhook::router(context))
+        .await
+        .context("webhook server failed")
+}
+
+async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {
+    #[cfg(unix)]
+    {
+        let path = std::env::var("HOMELAB_D_SOCKET")
+            .unwrap_or_else(|_| ipc::DEFAULT_SOCKET_PATH.to_owned());
+        ipc::serve_unix(context, path)
+            .await
+            .context("failed to serve the local IPC socket")
+    }
+
+    #[cfg(not(unix))]
+    {
+        let raw =
+            std::env::var("HOMELAB_D_IPC_ADDR").unwrap_or_else(|_| "127.0.0.1:8788".to_owned());
+        let address = raw
+            .parse()
+            .with_context(|| format!("invalid HOMELAB_D_IPC_ADDR value '{raw}'"))?;
+        ipc::serve_tcp(context, address)
+            .await
+            .context("failed to serve the local IPC listener")
+    }
 }
