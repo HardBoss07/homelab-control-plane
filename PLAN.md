@@ -90,16 +90,16 @@ Goal: Provide a UI-agnostic finite state machine for interactive service onboard
 
 Goal: Generate thin Compose override files and manage container builds, pulls, health checks, and metrics via Docker Engine without touching upstream repositories.
 
-- [ ] **Compose & Override Renderer (`crates/hl-docker/src/error.rs`, `src/render.rs`)**
-  - [ ] Generate `/srv/homelab/runtime/stacks/<stack>/compose.override.yml` for upstream Compose repos (attaching routed services to `proxy-net`, binding `/srv/homelab/data/<stack>/<subpath>`, injecting `.env`)
-  - [ ] Generate standalone `compose.yml` files for `Dockerfile`-only repos and vendored presets
-  - [ ] Ensure shared external network (`proxy-net`) exists before starting stacks
-- [ ] **Docker Compose & Bollard Runtime (`crates/hl-docker/src/compose_runner.rs`, `src/engine.rs`)**
-  - [ ] Execute `docker compose -f <upstream> -f <override> up -d --remove-orphans`, `pull`, `build`, and `down` cleanly
-  - [ ] Connect to Docker Engine via `bollard` to query container health status, image digests, uptime, CPU%, and memory usage
-  - [ ] Stream container stdout/stderr logs asynchronously for `hl-log`, `hl-tui`, and `hl-mcp`
-- [ ] **Centralized Tests (`tests/tests/docker_render.rs`)**
-  - [ ] Verify generated `compose.override.yml` and standalone `compose.yml` YAML structure, volume paths, and network attachments
+- [x] **Compose & Override Renderer (`crates/hl-docker/src/error.rs`, `src/render.rs`)**
+  - [x] Generate `/srv/homelab/runtime/stacks/<stack>/compose.override.yml` for upstream Compose repos (attaching routed services to `proxy-net`, binding `/srv/homelab/data/<stack>/<subpath>`, injecting `.env`)
+  - [x] Generate standalone `compose.yml` files for `Dockerfile`-only repos and vendored presets
+  - [x] Ensure shared external network (`proxy-net`) exists before starting stacks
+- [x] **Docker Compose & Bollard Runtime (`crates/hl-docker/src/compose_runner.rs`, `src/engine.rs`)**
+  - [x] Execute `docker compose -f <upstream> -f <override> up -d --remove-orphans`, `pull`, `build`, and `down` cleanly
+  - [x] Connect to Docker Engine via `bollard` to query container health status, image digests, uptime, CPU%, and memory usage
+  - [x] Stream container stdout/stderr logs asynchronously for `hl-log`, `hl-tui`, and `hl-mcp`
+- [x] **Centralized Tests (`tests/tests/docker_render.rs`)**
+  - [x] Verify generated `compose.override.yml` and standalone `compose.yml` YAML structure, volume paths, and network attachments
 
 ---
 
@@ -107,19 +107,19 @@ Goal: Generate thin Compose override files and manage container builds, pulls, h
 
 Goal: Compile routes from `homelab.toml` into atomic Traefik configurations and Cloudflare Tunnel/DNS rules with zero router port forwarding and automatic drift healing.
 
-- [ ] **Traefik `dynamic.yml` Compiler (`crates/hl-ingress/src/error.rs`, `src/traefik.rs`)**
-  - [ ] Compile `public` and `zero-trust` routes onto Traefik `websecure` entrypoint with security header middlewares (`HSTS`, `nosniff`, `SAMEORIGIN`)
-  - [ ] Compile `tailscale` routes onto dedicated `tailscale` entrypoint bound strictly to `node.tailscale_ip` with Cloudflare DNS-01 TLS
-  - [ ] Write `/srv/homelab/runtime/traefik/dynamic.yml` atomically via `.tmp` rename for zero-downtime hot reload
-- [ ] **Cloudflare Tunnel & DNS Reconciler (`crates/hl-ingress/src/cloudflare.rs`)**
-  - [ ] Define `IngressProvider` trait so Cloudflare API calls can be mocked in offline CI tests
-  - [ ] Implement Cloudflare REST API client (`reqwest`) to update `cfd_tunnel` ingress rules (`PUT /accounts/{id}/cfd_tunnel/{id}/configurations`)
-  - [ ] Create/update proxied `CNAME` records (`<subdomain>.<domain> -> <tunnel_id>.cfargotunnel.com`) and remove orphaned records
-  - [ ] Attach Cloudflare Access policies for routes marked `exposure = "zero-trust"`
-- [ ] **Drift Detection Engine (`crates/hl-ingress/src/reconciler.rs`)**
-  - [ ] Compute SHA-256 digest of desired routing state and reconcile discrepancies against local `dynamic.yml` and live Cloudflare Tunnel config
-- [ ] **Centralized Tests (`tests/tests/ingress_workflow.rs`)**
-  - [ ] Verify Traefik `dynamic.yml` generation across all 4 exposure tiers and test Cloudflare sync + orphan DNS cleanup using a mock `IngressProvider`
+- [x] **Traefik `dynamic.yml` Compiler (`crates/hl-ingress/src/error.rs`, `src/traefik.rs`)**
+  - [x] Compile `public` and `zero-trust` routes onto Traefik `websecure` entrypoint with security header middlewares (`HSTS`, `nosniff`, `SAMEORIGIN`)
+  - [x] Compile `tailscale` routes onto dedicated `tailscale` entrypoint bound strictly to `node.tailscale_ip` with Cloudflare DNS-01 TLS
+  - [x] Write `/srv/homelab/runtime/traefik/dynamic.yml` atomically via `.tmp` rename for zero-downtime hot reload
+- [x] **Cloudflare Tunnel & DNS Reconciler (`crates/hl-ingress/src/cloudflare.rs`)**
+  - [x] Define `IngressProvider` trait so Cloudflare API calls can be mocked in offline CI tests
+  - [x] Implement Cloudflare REST API client (`reqwest`) to update `cfd_tunnel` ingress rules (`PUT /accounts/{id}/cfd_tunnel/{id}/configurations`)
+  - [x] Create/update proxied `CNAME` records (`<subdomain>.<domain> -> <tunnel_id>.cfargotunnel.com`) and remove orphaned records
+  - [x] Attach Cloudflare Access policies for routes marked `exposure = "zero-trust"`
+- [x] **Drift Detection Engine (`crates/hl-ingress/src/reconciler.rs`)**
+  - [x] Compute SHA-256 digest of desired routing state and reconcile discrepancies against local `dynamic.yml` and live Cloudflare Tunnel config
+- [x] **Centralized Tests (`tests/tests/ingress_workflow.rs`)**
+  - [x] Verify Traefik `dynamic.yml` generation across all 4 exposure tiers and test Cloudflare sync + orphan DNS cleanup using a mock `IngressProvider`
 
 ---
 
@@ -127,16 +127,16 @@ Goal: Compile routes from `homelab.toml` into atomic Traefik configurations and 
 
 Goal: Guarantee that wiping the server OS and restoring from a portable recovery bundle + Restic repository reconstructs every database, file volume, and route deterministically.
 
-- [ ] **Pre-Backup Hook & Restic Runner (`crates/hl-backup/src/error.rs`, `src/snapshot.rs`)**
-  - [ ] Execute stack `pre_hook` database dumps (`pg_dump`, `mysqldump`) into `/srv/homelab/staging/<stack>/`
-  - [ ] Run `restic backup` against `/srv/homelab/data/` and `/srv/homelab/staging/` with credentials injected via environment variables
-  - [ ] Purge `/srv/homelab/staging/` immediately after snapshot completion and apply retention pruning (`forget --prune`)
-- [ ] **Deterministic Restore Engine (`crates/hl-backup/src/restore.rs`)**
-  - [ ] Recreate `/srv/homelab` directory tree from a decrypted recovery bundle
-  - [ ] Restore latest (or specified) Restic snapshot into `/srv/homelab/data/` and `/srv/homelab/staging/`
-  - [ ] Materialize `.env` files, compile Traefik/Cloudflare routes, and boot stacks in dependency order
-- [ ] **Automated CI Wipe-and-Restore Test (`tests/tests/disaster_recovery.rs`)**
-  - [ ] Initialize an ephemeral `TestEnv`, populate sample data and secrets, run backup + recovery bundle export, wipe `data/` and `runtime/`, execute bootstrap restore, and assert byte-for-byte data and config hash parity
+- [x] **Pre-Backup Hook & Restic Runner (`crates/hl-backup/src/error.rs`, `src/snapshot.rs`)**
+  - [x] Execute stack `pre_hook` database dumps (`pg_dump`, `mysqldump`) into `/srv/homelab/staging/<stack>/`
+  - [x] Run `restic backup` against `/srv/homelab/data/` and `/srv/homelab/staging/` with credentials injected via environment variables
+  - [x] Purge `/srv/homelab/staging/` immediately after snapshot completion and apply retention pruning (`forget --prune`)
+- [x] **Deterministic Restore Engine (`crates/hl-backup/src/restore.rs`)**
+  - [x] Recreate `/srv/homelab` directory tree from a decrypted recovery bundle
+  - [x] Restore latest (or specified) Restic snapshot into `/srv/homelab/data/` and `/srv/homelab/staging/`
+  - [x] Materialize `.env` files, compile Traefik/Cloudflare routes, and boot stacks in dependency order
+- [x] **Automated CI Wipe-and-Restore Test (`tests/tests/disaster_recovery.rs`)**
+  - [x] Initialize an ephemeral `TestEnv`, populate sample data and secrets, run backup + recovery bundle export, wipe `data/` and `runtime/`, execute bootstrap restore, and assert byte-for-byte data and config hash parity
 
 ---
 
@@ -144,13 +144,13 @@ Goal: Guarantee that wiping the server OS and restoring from a portable recovery
 
 Goal: Deliver the primary operator CLI built around multiple-choice `inquire` prompts and migrate the live homelab server onto `/srv/homelab`.
 
-- [ ] **CLI Command Surface (`crates/hl-cli/src/main.rs`, `src/prompts.rs`)**
-  - [ ] `hl-cli init`: Guided initial node setup, `age` vault creation, and TOTP QR enrollment
-  - [ ] `hl-cli add`: Multiple-choice service onboarding wizard with automatic `.wizard.tmp` resume prompt
-  - [ ] `hl-cli resume` / `hl-cli discard`: Manage interrupted wizard sessions
-  - [ ] `hl-cli apply` / `hl-cli status` / `hl-cli rollback <stack>`: Reconcile state, inspect health, and revert deployments
-  - [ ] `hl-cli secret set|rotate|list`: Manage admin and stack secrets without exposing plaintext in shell history
-  - [ ] `hl-cli backup` / `hl-cli export-bundle` / `hl-cli bootstrap`: Disaster recovery lifecycle commands
+- [x] **CLI Command Surface (`crates/hl-cli/src/main.rs`, `src/prompts.rs`)**
+  - [x] `hl-cli init`: Guided initial node setup, `age` vault creation, and TOTP QR enrollment
+  - [x] `hl-cli add`: Multiple-choice service onboarding wizard with automatic `.wizard.tmp` resume prompt
+  - [x] `hl-cli resume` / `hl-cli discard`: Manage interrupted wizard sessions
+  - [x] `hl-cli apply` / `hl-cli status` / `hl-cli rollback <stack>`: Reconcile state, inspect health, and revert deployments
+  - [x] `hl-cli secret set|rotate|list`: Manage admin and stack secrets without exposing plaintext in shell history
+  - [x] `hl-cli backup` / `hl-cli export-bundle` / `hl-cli bootstrap`: Disaster recovery lifecycle commands
 - [ ] **Production Migration Checklist**
   - [ ] Run `hl-cli init` on the production server to initialize `/srv/homelab`
   - [ ] Onboard core ingress (`traefik` + `cloudflared`), self-written web applications, and vendored services via `hl-cli add`
@@ -158,19 +158,23 @@ Goal: Deliver the primary operator CLI built around multiple-choice `inquire` pr
 
 ---
 
-## Phase 8: Axum Control Daemon, Webhooks, and State Persistence (`homelab-d`)
+## Phase 8: Axum Control Daemon, Webhooks, and JSON State Persistence (`homelab-d`)
 
-Goal: Run a lightweight background systemd daemon that automates Git deployments, heals routing drift, schedules backups, and serves local IPC and remote APIs.
+Goal: Run a lightweight background systemd daemon that automates Git deployments, heals routing drift, schedules backups, and persists state in atomic JSON and append-only JSONL files without external database dependencies.
 
-- [ ] **SQLite Deployment & Audit Store (`crates/homelab-d/src/state_db.rs`)**
-  - [ ] Initialize `/srv/homelab/runtime/state.db` (`sqlx` SQLite) tracking deployment history, container image digests for rollback, drift events, and TOTP-authenticated audit logs
+- [ ] **JSON State & Append-Only Audit Store (`crates/hl-core/src/layout.rs`, `crates/homelab-d/src/state.rs`, `src/audit.rs`)**
+  - [ ] Replace `state_db_path()` in `hl_core::PathLayout` with `state_path()` (`runtime/state.json`) and `audit_log_path()` (`runtime/audit.jsonl`)
+  - [ ] Implement `DaemonState` persisted atomically via `hl_core::atomic_write_str` to `runtime/state.json`, tracking capped per-stack deployment history (`DeploymentRecord` with image digests for rollback) and last reconcile/backup timestamps
+  - [ ] Implement append-only `AuditLogger` writing newline-delimited JSON entries (`AuditEvent`) to `runtime/audit.jsonl` for drift repairs, webhook deployments, and TOTP-authenticated actions
 - [ ] **GitHub Webhook & Git Poller (`crates/homelab-d/src/webhook.rs`, `src/git_sync.rs`)**
   - [ ] Expose `POST /webhooks/github` on Axum and verify `X-Hub-Signature-256` HMAC signatures against `admin.github_webhook_secret`
-  - [ ] Trigger `docker compose pull` (`ghcr`) or shallow fetch + rebuild (`local`) exclusively for the affected stack
-- [ ] **Background Scheduler & Unix Socket IPC (`crates/homelab-d/src/scheduler.rs`, `src/ipc.rs`, `src/main.rs`)**
-  - [ ] Run periodic ingress drift reconciliation loop (`reconcile_interval_secs`) and cron-scheduled Restic backups
-  - [ ] Listen on a local Unix domain socket (`/run/homelab-d.sock`) so `hl-cli` and `hl-tui` can trigger immediate reconciliations without exposing unauthenticated HTTP ports
-  - [ ] Provide systemd unit file (`homelab-d.service`) using `LoadCredentialEncrypted` for master key injection
+  - [ ] Trigger `docker compose pull` (`ghcr`) or shallow fetch + rebuild (`local`) exclusively for the affected stack and record the deployed image digest in `runtime/state.json`
+- [ ] **Background Scheduler & Local IPC (`crates/homelab-d/src/scheduler.rs`, `src/ipc.rs`, `src/main.rs`)**
+  - [ ] Run periodic ingress drift reconciliation loop (`reconcile_interval_secs`) and scheduled Restic backups, appending drift repairs to `runtime/audit.jsonl`
+  - [ ] Listen on a local Unix domain socket (`/run/homelab-d.sock` on Unix, with a cross-platform IPC transport trait for Windows/CI tests) so `hl-cli` and `hl-tui` can query `DaemonState` and trigger immediate reconciliations without unauthenticated HTTP ports
+  - [ ] Provide systemd unit file (`deploy/homelab-d.service`) using `LoadCredentialEncrypted` for master key injection
+- [ ] **Centralized Tests (`tests/tests/daemon_workflow.rs`)**
+  - [ ] Verify atomic `state.json` deployment history capping and rollback digest lookup, append-only `audit.jsonl` event logging, GitHub webhook HMAC-SHA256 verification, and local IPC reconcile requests
 
 ---
 
@@ -178,13 +182,15 @@ Goal: Run a lightweight background systemd daemon that automates Git deployments
 
 Goal: Provide fast terminal observability and safe AI-assisted diagnostics over MCP.
 
-- [ ] **Cross-Stack Log Tailer (`crates/hl-log/src/main.rs`)**
+- [ ] **Cross-Stack Log Tailer (`crates/hl-log/src/main.rs`, `src/filter.rs`)**
   - [ ] Multiplex color-coded container logs across all or selected stacks with severity filtering, regex search, and `--since` time windows
 - [ ] **Ratatui Live Monitor (`crates/hl-tui/src/main.rs`, `src/ui.rs`)**
-  - [ ] Display live stack health, CPU/memory bars, active Traefik/Cloudflare routes with exposure badges, recent deployments, and scrollable container logs
+  - [ ] Display live stack health, CPU/memory bars, active Traefik/Cloudflare routes with exposure badges, recent deployments from `runtime/state.json`, and scrollable container logs
 - [ ] **Model Context Protocol Server (`crates/hl-mcp/src/lib.rs`, `src/tools.rs`)**
   - [ ] Expose read-only MCP tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) and TOTP-gated action tools (`reconcile_stack`, `trigger_backup`)
-  - [ ] Enforce strict redaction so MCP responses never leak `.env` values or `vault.age` contents
+  - [ ] Enforce strict redaction so MCP responses never leak `.env` values, `identity.key`, or `vault.age` contents
+- [ ] **Centralized Tests (`tests/tests/observability_mcp.rs`)**
+  - [ ] Verify log severity/regex filtering, TUI state snapshot rendering, MCP secret redaction, and TOTP gating on mutating MCP tools
 
 ---
 
@@ -196,4 +202,4 @@ Goal: Provide fast terminal observability and safe AI-assisted diagnostics over 
 - [ ] **Terraform-Style Execution Plan (`hl-cli plan`)**
   - [ ] Preview exact Traefik router diffs, Cloudflare DNS changes, and container recreations prior to applying changes
 - [ ] **Health-Gated Auto-Rollback**
-  - [ ] Watch newly deployed containers for 60 seconds and automatically revert to the prior image digest in `state.db` if health checks fail
+  - [ ] Watch newly deployed containers for 60 seconds and automatically revert to the prior image digest in `runtime/state.json` (logging the rollback to `runtime/audit.jsonl`) if health checks fail
