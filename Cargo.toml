@@ -59,6 +59,8 @@ hl-docker = { path = "crates/hl-docker" }
 hl-ingress = { path = "crates/hl-ingress" }
 hl-backup = { path = "crates/hl-backup" }
 hl-mcp = { path = "crates/hl-mcp" }
+hl-log = { path = "crates/hl-log" }
+hl-tui = { path = "crates/hl-tui" }
 hl-cli = { path = "crates/hl-cli" }
 homelab-d = { path = "crates/homelab-d" }
 
@@ -81,6 +83,7 @@ clap = { version = "4.5", features = ["derive", "env"] }
 inquire = "0.7"
 ratatui = "0.29"
 crossterm = "0.28"
+regex = "1"
 
 age = { version = "0.11", features = ["armor"] }
 totp-rs = { version = "5.7", features = ["qr", "gen_secret", "serde_support"] }
