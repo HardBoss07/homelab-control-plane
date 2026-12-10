@@ -60,6 +60,7 @@ hl-ingress = { path = "crates/hl-ingress" }
 hl-backup = { path = "crates/hl-backup" }
 hl-mcp = { path = "crates/hl-mcp" }
 hl-cli = { path = "crates/hl-cli" }
+homelab-d = { path = "crates/homelab-d" }
 
 tokio = { version = "1", features = ["full"] }
 axum = { version = "0.8", features = ["macros"] }
@@ -88,6 +89,7 @@ rand = "0.9"
 sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
+subtle = "2.6"
 
 bollard = "0.18"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

@@ -8,6 +8,30 @@ license.workspace = true
 [lints]
 workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "homelab-d"
+path = "src/main.rs"
+
 [dependencies]
 anyhow.workspace = true
+thiserror.workspace = true
 hl-core.workspace = true
+hl-docker.workspace = true
+hl-ingress.workspace = true
+hl-backup.workspace = true
+hl-secrets.workspace = true
+tokio.workspace = true
+axum.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+hex.workspace = true
+subtle.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zeroize.workspace = true
