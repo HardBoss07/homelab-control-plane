@@ -182,15 +182,15 @@ Goal: Run a lightweight background systemd daemon that automates Git deployments
 
 Goal: Provide fast terminal observability and safe AI-assisted diagnostics over MCP.
 
-- [ ] **Cross-Stack Log Tailer (`crates/hl-log/src/main.rs`, `src/filter.rs`)**
-  - [ ] Multiplex color-coded container logs across all or selected stacks with severity filtering, regex search, and `--since` time windows
-- [ ] **Ratatui Live Monitor (`crates/hl-tui/src/main.rs`, `src/ui.rs`)**
-  - [ ] Display live stack health, CPU/memory bars, active Traefik/Cloudflare routes with exposure badges, recent deployments from `runtime/state.json`, and scrollable container logs
-- [ ] **Model Context Protocol Server (`crates/hl-mcp/src/lib.rs`, `src/tools.rs`)**
-  - [ ] Expose read-only MCP tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) and TOTP-gated action tools (`reconcile_stack`, `trigger_backup`)
-  - [ ] Enforce strict redaction so MCP responses never leak `.env` values, `identity.key`, or `vault.age` contents
-- [ ] **Centralized Tests (`tests/tests/observability_mcp.rs`)**
-  - [ ] Verify log severity/regex filtering, TUI state snapshot rendering, MCP secret redaction, and TOTP gating on mutating MCP tools
+- [x] **Cross-Stack Log Tailer (`crates/hl-log/src/main.rs`, `src/filter.rs`)**
+  - [x] Multiplex color-coded container logs across all or selected stacks with severity filtering, regex search, and `--since` time windows
+- [x] **Ratatui Live Monitor (`crates/hl-tui/src/main.rs`, `src/ui.rs`)**
+  - [x] Display live stack health, CPU/memory bars, active Traefik/Cloudflare routes with exposure badges, recent deployments from `runtime/state.json`, and scrollable container logs
+- [x] **Model Context Protocol Server (`crates/hl-mcp/src/lib.rs`, `src/tools.rs`)**
+  - [x] Expose read-only MCP tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) and TOTP-gated action tools (`reconcile_stack`, `trigger_backup`)
+  - [x] Enforce strict redaction so MCP responses never leak `.env` values, `identity.key`, or `vault.age` contents
+- [x] **Centralized Tests (`tests/tests/observability_mcp.rs`)**
+  - [x] Verify log severity/regex filtering, TUI state snapshot rendering, MCP secret redaction, and TOTP gating on mutating MCP tools
 
 ---
 
