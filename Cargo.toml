@@ -37,7 +37,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.0"
 license = "Apache-2.0"
-repository = "https://github.com/your-org/homelab-control-plane"
+repository = "https://github.com/HardBoss07/homelab-control-plane"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -59,12 +59,14 @@ hl-docker = { path = "crates/hl-docker" }
 hl-ingress = { path = "crates/hl-ingress" }
 hl-backup = { path = "crates/hl-backup" }
 hl-mcp = { path = "crates/hl-mcp" }
+hl-cli = { path = "crates/hl-cli" }
 
 tokio = { version = "1", features = ["full"] }
 axum = { version = "0.8", features = ["macros"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "cors", "limit"] }
 async-trait = "0.1"
+futures-util = "0.3"
 
 thiserror = "2.0"
 anyhow = "1.0"
