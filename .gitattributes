@@ -1,0 +1,12 @@
+* text=auto eol=crlf
+
+*.rs text eol=crlf
+*.toml text eol=crlf
+*.md text eol=crlf
+*.yml text eol=crlf
+*.yaml text eol=crlf
+*.json text eol=crlf
+
+*.sh text eol=lf
+*.age binary
+*.db binary

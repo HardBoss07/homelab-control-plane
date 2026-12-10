@@ -1,0 +1,118 @@
+# example.homelab.toml
+# General declarative manifest for the Homelab Control Plane.
+# Generated and maintained automatically by `hl-cli` wizards; safe to commit to Git.
+# All actual secret values are stored separately in `/srv/homelab/secrets/vault.age`.
+
+[node]
+name = "homelab-node-01"
+domain = "example.com"
+tailscale_ip = "100.64.0.10"
+proxy_network = "proxy-net"
+
+[ingress]
+provider = "cloudflare"
+# References keys stored under [admin] in vault.age
+cf_api_token_key = "cf_api_token"
+cf_account_id_key = "cf_account_id"
+cf_zone_id_key = "cf_zone_id"
+cf_tunnel_id_key = "cf_tunnel_id"
+# Automatically reconcile Traefik dynamic.yml and Cloudflare Tunnel rules every 60s
+reconcile_interval_secs = 60
+
+[backup]
+enabled = true
+repository_key = "restic_repository"
+password_key = "restic_password"
+schedule = "0 3 * * *"
+keep_daily = 7
+keep_weekly = 4
+keep_monthly = 6
+
+# ==============================================================================
+# Example 1: Self-Written Full-Stack Web App (Upstream Compose + CI Image Pull)
+# ==============================================================================
+[stacks.web_app]
+source_type = "git"
+repo = "https://github.com/acme-org/my-web-app.git"
+branch = "main"
+# "ghcr" pulls pre-built images on webhook/poll; "local" builds on the host
+build_mode = "ghcr"
+auto_deploy = true
+
+# Scoped secret keys materialized into /srv/homelab/runtime/stacks/web_app/.env
+secrets = [
+  "POSTGRES_USER",
+  "POSTGRES_PASSWORD",
+  "POSTGRES_DB",
+  "DATABASE_URL",
+  "JWT_SECRET",
+]
+
+[[stacks.web_app.volumes]]
+container_service = "db"
+container_path = "/var/lib/postgresql/data"
+host_subpath = "db"
+
+[[stacks.web_app.routes]]
+subdomain = "app"
+exposure = "public"
+service = "frontend"
+port = 3000
+
+[[stacks.web_app.routes]]
+subdomain = "app"
+path_prefix = "/api"
+priority = 10
+exposure = "public"
+service = "backend"
+port = 8080
+
+[stacks.web_app.backup]
+pre_hook = "docker exec web_app-db-1 pg_dump -U $POSTGRES_USER $POSTGRES_DB > /srv/homelab/staging/web_app.sql"
+
+# ==============================================================================
+# Example 2: Vendored Media Server (Preset Image + Tailscale-Only Access)
+# ==============================================================================
+[stacks.jellyfin]
+source_type = "preset"
+preset = "jellyfin"
+image = "jellyfin/jellyfin:latest"
+build_mode = "image"
+
+[[stacks.jellyfin.volumes]]
+container_service = "jellyfin"
+container_path = "/config"
+host_subpath = "config"
+
+[[stacks.jellyfin.volumes]]
+container_service = "jellyfin"
+container_path = "/media"
+host_subpath = "media"
+
+[[stacks.jellyfin.routes]]
+subdomain = "media"
+# Accessible strictly over Tailscale with valid DNS-01 TLS; zero public exposure
+exposure = "tailscale"
+service = "jellyfin"
+port = 8096
+
+# ==============================================================================
+# Example 3: Internal Admin Tool (Zero Trust Edge Auth via Cloudflare Access)
+# ==============================================================================
+[stacks.portainer]
+source_type = "preset"
+preset = "portainer"
+image = "portainer/portainer-ce:latest"
+build_mode = "image"
+
+[[stacks.portainer.volumes]]
+container_service = "portainer"
+container_path = "/data"
+host_subpath = "data"
+
+[[stacks.portainer.routes]]
+subdomain = "admin"
+# Protected by Cloudflare Access policy before traffic enters cloudflared
+exposure = "zero-trust"
+service = "portainer"
+port = 9000

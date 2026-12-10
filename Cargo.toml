@@ -1,0 +1,81 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hl-core",
+    "crates/hl-inspect",
+    "crates/hl-wizard",
+    "crates/hl-secrets",
+    "crates/hl-docker",
+    "crates/hl-ingress",
+    "crates/hl-backup",
+    "crates/hl-mcp",
+    "crates/homelab-d",
+    "crates/hl-cli",
+    "crates/hl-tui",
+    "crates/hl-log",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.0"
+license = "Apache-2.0"
+repository = "https://github.com/your-org/homelab-control-plane"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unimplemented = "deny"
+todo = "warn"
+
+[workspace.dependencies]
+hl-core = { path = "crates/hl-core" }
+hl-inspect = { path = "crates/hl-inspect" }
+hl-wizard = { path = "crates/hl-wizard" }
+hl-secrets = { path = "crates/hl-secrets" }
+hl-docker = { path = "crates/hl-docker" }
+hl-ingress = { path = "crates/hl-ingress" }
+hl-backup = { path = "crates/hl-backup" }
+hl-mcp = { path = "crates/hl-mcp" }
+
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["macros"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "cors", "limit"] }
+async-trait = "0.1"
+
+thiserror = "2.0"
+anyhow = "1.0"
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml_ng = "0.10"
+toml = "0.8"
+
+clap = { version = "4.5", features = ["derive", "env"] }
+inquire = "0.7"
+ratatui = "0.29"
+crossterm = "0.28"
+
+age = { version = "0.11", features = ["armor"] }
+totp-rs = { version = "5.7", features = ["qr", "gen_secret", "serde_support"] }
+zeroize = { version = "1.8", features = ["derive"] }
+rand = "0.9"
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+
+bollard = "0.18"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "sqlite", "chrono", "uuid"] }
+
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+tempfile = "3"

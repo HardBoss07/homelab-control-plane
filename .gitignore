@@ -1,0 +1,22 @@
+# Build artifacts
+/target
+**/*.rs.bk
+Cargo.lock
+
+# Secrets, runtime state, and transactional wizard files
+.env
+.env.*
+!.env.example
+*.age
+*.wizard.tmp
+*.db
+*.db-shm
+*.db-wal
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
