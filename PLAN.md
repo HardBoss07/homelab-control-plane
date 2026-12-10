@@ -49,20 +49,20 @@ Goal: Store `[admin]` and `[stacks.<name>]` secrets encrypted at rest using pure
 
 Goal: Inspect self-written Git repositories and vendored presets as read-only inputs so users never have to edit upstream files or fork repositories.
 
-- [ ] **Inspection Models & Error Types (`crates/hl-inspect/src/error.rs`, `src/model.rs`)**
-  - [ ] Define `InspectError` and `InspectedSource` (detected strategy: `ComposeRepo`, `DockerfileRepo`, or `PresetImage`)
-  - [ ] Represent discovered services, exposed ports, volume mount targets, database engine types (`postgres`, `mysql`, `mariadb`, `redis`), and required environment keys
-- [ ] **Compose & Dockerfile Parsers (`crates/hl-inspect/src/compose_parser.rs`, `src/dockerfile_parser.rs`)**
-  - [ ] Parse upstream `docker-compose.yml` / `compose.yaml` using `serde_yaml_ng` to extract services, ports, named/host volumes, and database images
-  - [ ] Parse `Dockerfile` `EXPOSE` instructions when no Compose file is present
-- [ ] **Environment Template Discovery (`crates/hl-inspect/src/env_parser.rs`)**
-  - [ ] Parse `.env.example` / `.env.sample` files to extract variable names, default values, and comments
-  - [ ] Classify variables automatically (database credentials, JWT/encryption secrets, public URLs, general config) to guide auto-generation in the wizard
-- [ ] **Vendored App Preset Catalog (`crates/hl-inspect/src/presets.rs`)**
-  - [ ] Define built-in preset blueprints (Nextcloud, Jellyfin, Vaultwarden, Portainer, Immich, Forgejo) with default images, ports, volume paths, and backup hooks
-  - [ ] Support loading custom user presets from `/srv/homelab/config/presets/*.toml`
-- [ ] **Centralized Tests (`tests/tests/inspect_workflow.rs`)**
-  - [ ] Test Compose multi-service detection, database type inference, `.env.example` key extraction, and preset loading
+- [x] **Inspection Models & Error Types (`crates/hl-inspect/src/error.rs`, `src/model.rs`)**
+  - [x] Define `InspectError` and `InspectedSource` (detected strategy: `ComposeRepo`, `DockerfileRepo`, or `PresetImage`)
+  - [x] Represent discovered services, exposed ports, volume mount targets, database engine types (`postgres`, `mysql`, `mariadb`, `redis`), and required environment keys
+- [x] **Compose & Dockerfile Parsers (`crates/hl-inspect/src/compose_parser.rs`, `src/dockerfile_parser.rs`)**
+  - [x] Parse upstream `docker-compose.yml` / `compose.yaml` using `serde_yaml_ng` to extract services, ports, named/host volumes, and database images
+  - [x] Parse `Dockerfile` `EXPOSE` instructions when no Compose file is present
+- [x] **Environment Template Discovery (`crates/hl-inspect/src/env_parser.rs`)**
+  - [x] Parse `.env.example` / `.env.sample` files to extract variable names, default values, and comments
+  - [x] Classify variables automatically (database credentials, JWT/encryption secrets, public URLs, general config) to guide auto-generation in the wizard
+- [x] **Vendored App Preset Catalog (`crates/hl-inspect/src/presets.rs`)**
+  - [x] Define built-in preset blueprints (Nextcloud, Jellyfin, Vaultwarden, Portainer, Immich, Forgejo) with default images, ports, volume paths, and backup hooks
+  - [x] Support loading custom user presets from `/srv/homelab/config/presets/*.toml`
+- [x] **Centralized Tests (`tests/tests/inspect_workflow.rs`)**
+  - [x] Test Compose multi-service detection, database type inference, `.env.example` key extraction, and preset loading
 
 ---
 
