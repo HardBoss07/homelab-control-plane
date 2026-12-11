@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use hl_core::{PathLayout, atomic_write_secret};
+use zeroize::Zeroizing;
 
 use crate::error::{SecretsError, SecretsResult};
 use crate::vault::secrets_io;
@@ -33,10 +34,10 @@ pub fn materialize_stack_env(
         let value = values
             .get(key)
             .ok_or_else(|| SecretsError::MissingKey(format!("stacks.{stack}.{key}")))?;
-        entries.push((key.clone(), value.clone()));
+        entries.push((key.as_str(), value.as_str()));
     }
 
-    let rendered = render_env_file(&entries)?;
+    let rendered = Zeroizing::new(render_pairs(&entries)?);
     let target = layout.runtime_stack_dir(stack).join(".env");
     atomic_write_secret(&target, rendered.as_bytes()).map_err(secrets_io)?;
     Ok(target)
@@ -44,6 +45,14 @@ pub fn materialize_stack_env(
 
 /// Renders validated environment key-value pairs into Docker Compose `.env` syntax.
 pub fn render_env_file(entries: &[(String, String)]) -> SecretsResult<String> {
+    let pairs: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    render_pairs(&pairs)
+}
+
+fn render_pairs(entries: &[(&str, &str)]) -> SecretsResult<String> {
     let mut rendered = String::new();
     for (key, value) in entries {
         validate_env_key(key)?;

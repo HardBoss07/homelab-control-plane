@@ -2,18 +2,20 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::error::SecretsResult;
 
 /// Structured secret vault separating global admin credentials from per-stack values.
+///
+/// Values are wrapped in `Zeroizing` so every copy is wiped when dropped.
 #[derive(Default, Clone, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub struct VaultData {
     /// Global credentials used by the control plane itself.
-    pub admin: BTreeMap<String, String>,
+    pub admin: BTreeMap<String, Zeroizing<String>>,
     /// Least-privilege secrets grouped by stack name.
-    pub stacks: BTreeMap<String, BTreeMap<String, String>>,
+    pub stacks: BTreeMap<String, BTreeMap<String, Zeroizing<String>>>,
 }
 
 impl VaultData {
@@ -25,17 +27,17 @@ impl VaultData {
 
     /// Inserts an admin credential.
     pub fn set_admin(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.admin.insert(key.into(), value.into());
+        self.admin.insert(key.into(), Zeroizing::new(value.into()));
     }
 
-    /// Returns a copy of an admin credential.
+    /// Borrows an admin credential.
     #[must_use]
-    pub fn admin_value(&self, key: &str) -> Option<String> {
-        self.admin.get(key).cloned()
+    pub fn admin_value(&self, key: &str) -> Option<&str> {
+        self.admin.get(key).map(|value| value.as_str())
     }
 
     /// Removes an admin credential and returns it.
-    pub fn remove_admin(&mut self, key: &str) -> Option<String> {
+    pub fn remove_admin(&mut self, key: &str) -> Option<Zeroizing<String>> {
         self.admin.remove(key)
     }
 
@@ -49,26 +51,26 @@ impl VaultData {
         self.stacks
             .entry(stack.into())
             .or_default()
-            .insert(key.into(), value.into());
+            .insert(key.into(), Zeroizing::new(value.into()));
     }
 
-    /// Returns a copy of a stack secret.
+    /// Borrows a stack secret.
     #[must_use]
-    pub fn stack_secret(&self, stack: &str, key: &str) -> Option<String> {
+    pub fn stack_secret(&self, stack: &str, key: &str) -> Option<&str> {
         self.stacks
             .get(stack)
             .and_then(|values| values.get(key))
-            .cloned()
+            .map(|value| value.as_str())
     }
 
     /// Returns the secret map for a stack when it exists.
     #[must_use]
-    pub fn stack_values(&self, stack: &str) -> Option<&BTreeMap<String, String>> {
+    pub fn stack_values(&self, stack: &str) -> Option<&BTreeMap<String, Zeroizing<String>>> {
         self.stacks.get(stack)
     }
 
     /// Removes a stack and all of its secrets.
-    pub fn remove_stack(&mut self, stack: &str) -> Option<BTreeMap<String, String>> {
+    pub fn remove_stack(&mut self, stack: &str) -> Option<BTreeMap<String, Zeroizing<String>>> {
         self.stacks.remove(stack)
     }
 
@@ -99,8 +101,22 @@ impl<'de> Deserialize<'de> for VaultData {
     {
         let fields = VaultDataFields::deserialize(deserializer)?;
         Ok(Self {
-            admin: fields.admin,
-            stacks: fields.stacks,
+            admin: fields
+                .admin
+                .into_iter()
+                .map(|(key, value)| (key, Zeroizing::new(value)))
+                .collect(),
+            stacks: fields
+                .stacks
+                .into_iter()
+                .map(|(stack, values)| {
+                    let values = values
+                        .into_iter()
+                        .map(|(key, value)| (key, Zeroizing::new(value)))
+                        .collect();
+                    (stack, values)
+                })
+                .collect(),
         })
     }
 }
@@ -112,18 +128,5 @@ impl fmt::Debug for VaultData {
             .field("admin_keys", &self.admin.keys().collect::<Vec<_>>())
             .field("stacks", &self.stacks.keys().collect::<Vec<_>>())
             .finish()
-    }
-}
-
-impl Drop for VaultData {
-    fn drop(&mut self) {
-        for value in self.admin.values_mut() {
-            value.zeroize();
-        }
-        for stack in self.stacks.values_mut() {
-            for value in stack.values_mut() {
-                value.zeroize();
-            }
-        }
     }
 }

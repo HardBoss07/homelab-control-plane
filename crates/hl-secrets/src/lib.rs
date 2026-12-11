@@ -10,7 +10,9 @@ pub mod vault_model;
 pub use bundle::{export_recovery_bundle, import_recovery_bundle};
 pub use env_writer::{escape_env_value, materialize_stack_env, render_env_file};
 pub use error::{SecretsError, SecretsResult};
-pub use totp::{TotpSeed, load_totp, store_totp};
+pub use totp::{
+    TOTP_LOCKOUT_SECONDS, TOTP_MAX_ATTEMPTS, TotpGuard, TotpSeed, load_totp, store_totp,
+};
 pub use vault::{
     VaultIdentity, decrypt_with_identity, decrypt_with_passphrase, encrypt_with_identity,
     encrypt_with_passphrase, load_vault, save_vault, vault_identity,

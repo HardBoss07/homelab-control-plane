@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Mutex, MutexGuard};
 
 use hl_core::{PathLayout, atomic_write_secret};
 use rand::RngCore;
@@ -116,6 +118,78 @@ impl fmt::Debug for TotpSeed {
             .debug_struct("TotpSeed")
             .field("bytes", &self.secret.len())
             .finish()
+    }
+}
+
+/// Number of failed attempts before a temporary lockout.
+pub const TOTP_MAX_ATTEMPTS: u32 = 5;
+/// Lockout duration after repeated failures, in seconds.
+pub const TOTP_LOCKOUT_SECONDS: u64 = 60;
+
+#[derive(Debug, Default)]
+struct GuardState {
+    used: HashMap<String, u64>,
+    failures: u32,
+    locked_until: u64,
+}
+
+/// Tracks accepted codes and failed attempts to block replay and brute force.
+#[derive(Debug, Default)]
+pub struct TotpGuard {
+    state: Mutex<GuardState>,
+}
+
+impl TotpGuard {
+    /// Verifies a code once, rejecting replays and enforcing a failure lockout.
+    pub fn verify(
+        &self,
+        seed: &TotpSeed,
+        issuer: &str,
+        account: &str,
+        code: &str,
+        unix_time: u64,
+    ) -> SecretsResult<()> {
+        {
+            let state = self.lock();
+            if unix_time < state.locked_until {
+                return Err(SecretsError::InvalidTotpCode(format!(
+                    "too many failed attempts; retry after {}",
+                    state.locked_until
+                )));
+            }
+        }
+        let result = seed.verify_code(issuer, account, code, unix_time);
+        let mut state = self.lock();
+        match result {
+            Ok(()) => {
+                state
+                    .used
+                    .retain(|_, seen| unix_time.saturating_sub(*seen) < TOTP_LOCKOUT_SECONDS);
+                if state.used.contains_key(code) {
+                    return Err(SecretsError::InvalidTotpCode(
+                        "code was already used".to_owned(),
+                    ));
+                }
+                state.used.insert(code.to_owned(), unix_time);
+                state.failures = 0;
+                Ok(())
+            }
+            Err(error) => {
+                state.failures = state.failures.saturating_add(1);
+                if state.failures >= TOTP_MAX_ATTEMPTS {
+                    state.failures = 0;
+                    state.locked_until = unix_time.saturating_add(TOTP_LOCKOUT_SECONDS);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, GuardState> {
+        match self.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => poisoned.into_inner(),
+        }
     }
 }
 
