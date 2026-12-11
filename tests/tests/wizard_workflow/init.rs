@@ -134,6 +134,58 @@ fn crashed_wizard_resumes_at_saved_step_and_discard_cleans_up() -> Result<()> {
 }
 
 #[test]
+fn tailscale_ip_validation_enforces_cgnat_range() -> Result<()> {
+    for ip in ["100.64.0.1", "100.127.255.254"] {
+        let mut session = WizardSession::start_init("ts-ok", 1_700_000_000);
+        session.apply_event(
+            WizardEvent::NodeIdentity {
+                name: "node-ts".to_owned(),
+            },
+            None,
+        )?;
+        session.apply_event(
+            WizardEvent::RootDomain {
+                domain: "example.com".to_owned(),
+            },
+            None,
+        )?;
+        session.apply_event(
+            WizardEvent::TailscaleIp { ip: ip.to_owned() },
+            None,
+        )?;
+        assert_eq!(
+            session
+                .node_data()
+                .and_then(|data| data.tailscale_ip.as_deref()),
+            Some(ip)
+        );
+    }
+
+    for ip in ["100.63.255.255", "100.128.0.0"] {
+        let mut session = WizardSession::start_init("ts-bad", 1_700_000_000);
+        session.apply_event(
+            WizardEvent::NodeIdentity {
+                name: "node-ts".to_owned(),
+            },
+            None,
+        )?;
+        session.apply_event(
+            WizardEvent::RootDomain {
+                domain: "example.com".to_owned(),
+            },
+            None,
+        )?;
+        assert!(
+            session
+                .apply_event(WizardEvent::TailscaleIp { ip: ip.to_owned() }, None)
+                .is_err(),
+            "{ip} must be rejected"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_transitions_and_auto_generated_secrets_are_rejected_or_safe() -> Result<()> {
     let mut session = WizardSession::start_init("bad-01", 1_700_000_000);
     assert!(
