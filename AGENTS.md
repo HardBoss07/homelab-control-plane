@@ -37,7 +37,8 @@ homelab-control-plane/
 │   ├── homelab-d/          # Binary: Axum REST/MCP server, GitHub webhook listener, drift reconciler
 │   ├── hl-cli/             # Binary: Interactive multiple-choice CLI wizard and recovery tool
 │   ├── hl-tui/             # Binary: Ratatui live terminal dashboard for health, routes, and metrics
-│   └── hl-log/             # Binary: Cross-stack structured log tailer and filter
+│   ├── hl-log/             # Binary: Cross-stack structured log tailer and filter
+│   └── hl-web/             # Binary: Embedded web console assets served by homelab-d
 ├── tests/                  # Centralized test suite crate (`homelab-tests`)
 │   ├── Cargo.toml
 │   ├── lib.rs              # Shared isolated test fixtures (`TestEnv`)

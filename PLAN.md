@@ -196,10 +196,10 @@ Goal: Provide fast terminal observability and safe AI-assisted diagnostics over 
 
 ## Phase 10: v1.x Web Console and Operator Extensions
 
-- [ ] **Optional Web Control Plane (`hl-web` served on Tailscale entrypoint)**
-  - [ ] Expose `hl-wizard` state machine transitions over JSON endpoints in `homelab-d`
-  - [ ] Build lightweight web UI for service onboarding, route inspection, log streaming, and TOTP-approved rollbacks
-- [ ] **Terraform-Style Execution Plan (`hl-cli plan`)**
-  - [ ] Preview exact Traefik router diffs, Cloudflare DNS changes, and container recreations prior to applying changes
-- [ ] **Health-Gated Auto-Rollback**
-  - [ ] Watch newly deployed containers for 60 seconds and automatically revert to the prior image digest in `runtime/state.json` (logging the rollback to `runtime/audit.jsonl`) if health checks fail
+- [x] **Optional Web Control Plane (`hl-web` served on Tailscale entrypoint)**
+  - [x] Expose `hl-wizard` state machine transitions over JSON endpoints in `homelab-d`
+  - [x] Build lightweight web UI for service onboarding, route inspection, log streaming, and TOTP-approved rollbacks
+- [x] **Terraform-Style Execution Plan (`hl-cli plan`)**
+  - [x] Preview exact Traefik router diffs, Cloudflare DNS changes, and container recreations prior to applying changes
+- [x] **Health-Gated Auto-Rollback**
+  - [x] Watch newly deployed containers for 60 seconds and automatically revert to the prior image digest in `runtime/state.json` (logging the rollback to `runtime/audit.jsonl`) if health checks fail
