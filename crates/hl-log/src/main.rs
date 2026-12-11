@@ -3,7 +3,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use hl_core::{Manifest, PathLayout};
+use hl_core::{DEFAULT_LOG_LINES, Manifest, PathLayout};
 use hl_log::{LogFilter, Severity, format_entry, parse_log_line, validate_since};
 
 /// Multiplex color-coded container logs across homelab stacks.
@@ -29,7 +29,7 @@ struct Cli {
     #[arg(long)]
     since: Option<String>,
     /// Number of historical lines per stack.
-    #[arg(long, default_value_t = 200)]
+    #[arg(long, default_value_t = DEFAULT_LOG_LINES)]
     lines: usize,
     /// Stream new lines until interrupted.
     #[arg(long)]

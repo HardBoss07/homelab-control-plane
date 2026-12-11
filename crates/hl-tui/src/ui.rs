@@ -1,5 +1,6 @@
 //! Ratatui rendering of the live dashboard snapshot.
 
+use hl_core::{BYTES_PER_GIB, BYTES_PER_MIB, SEVERITY_COLUMN_WIDTH, STACK_COLUMN_WIDTH};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -96,7 +97,7 @@ fn render_stats(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
                 return;
             };
             let cpu_ratio = (container.cpu_percent / 100.0).clamp(0.0, 1.0);
-            let memory_ratio = (container.memory_bytes as f64 / 1_073_741_824.0).clamp(0.0, 1.0);
+            let memory_ratio = (container.memory_bytes as f64 / BYTES_PER_GIB as f64).clamp(0.0, 1.0);
             frame.render_widget(
                 Gauge::default()
                     .gauge_style(Style::default().fg(Color::Cyan))
@@ -180,10 +181,12 @@ fn render_bottom(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
     let mut log_lines = Vec::new();
     for entry in snapshot.visible_logs(height) {
         log_lines.push(Line::from(format!(
-            "{:<10} {:<5} {}",
-            entry.stack,
-            entry.severity.label(),
-            entry.message
+            "{stack:<stack_width$} {severity:<severity_width$} {message}",
+            stack = entry.stack,
+            stack_width = STACK_COLUMN_WIDTH,
+            severity = entry.severity.label(),
+            severity_width = SEVERITY_COLUMN_WIDTH,
+            message = entry.message
         )));
     }
     if log_lines.is_empty() {
@@ -207,8 +210,7 @@ fn timestamp(value: Option<u64>) -> String {
 }
 
 fn human_bytes(bytes: u64) -> String {
-    const MIB: f64 = 1_048_576.0;
-    format!("{:.1} MiB", bytes as f64 / MIB)
+    format!("{:.1} MiB", bytes as f64 / BYTES_PER_MIB as f64)
 }
 
 fn short_digest(digest: &str) -> String {

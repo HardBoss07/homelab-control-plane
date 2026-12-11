@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use hl_core::{SEVERITY_COLUMN_WIDTH, STACK_COLUMN_WIDTH};
 use regex::Regex;
 
 use crate::error::{LogError, LogResult};
@@ -192,19 +193,24 @@ pub fn format_entry(entry: &LogEntry, color: bool) -> String {
     let timestamp = entry.timestamp.as_deref().unwrap_or("-");
     if !color {
         return format!(
-            "{timestamp} {:<12} {:<5} {}",
-            entry.stack,
-            entry.severity.label(),
-            entry.message
+            "{timestamp} {stack:<stack_width$} {severity:<severity_width$} {message}",
+            stack = entry.stack,
+            stack_width = STACK_COLUMN_WIDTH,
+            severity = entry.severity.label(),
+            severity_width = SEVERITY_COLUMN_WIDTH,
+            message = entry.message
         );
     }
     format!(
-        "\x1b[90m{timestamp}\x1b[0m \x1b[{}m{:<12}\x1b[0m \x1b[{}m{:<5}\x1b[0m {}",
-        color_code(&entry.stack),
-        entry.stack,
-        entry.severity.color_code(),
-        entry.severity.label(),
-        entry.message
+        "\x1b[90m{timestamp}\x1b[0m \x1b[{color}m{stack:<stack_width$}\x1b[0m \
+         \x1b[{severity_color}m{severity:<severity_width$}\x1b[0m {message}",
+        color = color_code(&entry.stack),
+        stack = entry.stack,
+        stack_width = STACK_COLUMN_WIDTH,
+        severity_color = entry.severity.color_code(),
+        severity = entry.severity.label(),
+        severity_width = SEVERITY_COLUMN_WIDTH,
+        message = entry.message
     )
 }
 
