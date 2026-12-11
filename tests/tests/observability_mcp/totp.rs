@@ -108,7 +108,7 @@ fn valid_codes_execute_actions_and_append_totp_audit_events() -> Result<()> {
     assert!(!tool_is_error(&reconciled));
     assert_eq!(actions.reconciles.load(Ordering::SeqCst), 1);
 
-    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix() + 30)?;
     let backed_up = call_tool(&server, "trigger_backup", json!({"totp_code": code}));
     assert!(!tool_is_error(&backed_up));
     assert_eq!(actions.backups.load(Ordering::SeqCst), 1);
@@ -123,6 +123,22 @@ fn valid_codes_execute_actions_and_append_totp_audit_events() -> Result<()> {
     assert_eq!(audit[0].stack.as_deref(), Some("web_app"));
     assert!(audit[0].detail.contains("reconcile"));
     assert!(audit[1].detail.contains("backup"));
+    Ok(())
+}
+
+#[test]
+fn default_executor_does_not_fake_success_without_daemon() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    let server = McpServer::new(env.layout().clone(), manifest())?;
+    let manifest = manifest();
+    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+
+    let response = call_tool(&server, "trigger_backup", json!({"totp_code": code}));
+    assert!(
+        tool_is_error(&response),
+        "the default executor must report an IPC failure instead of faking success"
+    );
     Ok(())
 }
 

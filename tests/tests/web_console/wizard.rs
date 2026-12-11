@@ -1,0 +1,61 @@
+use std::sync::Arc;
+
+use anyhow::Result;
+use axum::http::StatusCode;
+use homelab_tests::TestEnv;
+use serde_json::json;
+
+use super::common::{ImageDeployer, app, call, context, request};
+
+#[tokio::test]
+async fn wizard_requires_bearer_and_journals_each_step() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    let (status, _) = call(&app, request("GET", "/api/wizard/missing", None, None)?).await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, started) = call(
+        &app,
+        request(
+            "POST",
+            "/api/wizard",
+            Some("test-token"),
+            Some(json!({ "flow": "init" })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(started["step"], "node-identity");
+    let id = started["session_id"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("session id missing"))?;
+
+    let (status, advanced) = call(
+        &app,
+        request(
+            "POST",
+            &format!("/api/wizard/{id}/input"),
+            Some("test-token"),
+            Some(json!({ "NodeIdentity": { "name": "node" } })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(advanced["step"], "root-domain");
+
+    let (status, aborted) = call(
+        &app,
+        request(
+            "POST",
+            &format!("/api/wizard/{id}/abort"),
+            Some("test-token"),
+            None,
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(aborted["discarded"], true);
+    assert!(hl_wizard::list_pending_transactions(env.layout())?.is_empty());
+    Ok(())
+}

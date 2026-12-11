@@ -75,3 +75,43 @@ fn audit_log_appends_across_writes() -> Result<()> {
     assert_eq!(events[1].kind, AuditKind::DriftRepair);
     Ok(())
 }
+
+#[test]
+fn corrupt_state_is_quarantined_and_backup_is_used() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let mut state = DaemonState::load(layout)?;
+    state.save_deployment(
+        layout,
+        "web_app",
+        DeploymentRecord {
+            image: "ghcr.io/example/app:1".to_owned(),
+            digest: "sha256:abc".to_owned(),
+            timestamp: 1,
+            trigger: TriggerSource::Manual,
+        },
+    )?;
+
+    std::fs::write(layout.state_path(), b"{ not json")?;
+    let recovered = DaemonState::load(layout)?;
+    assert_eq!(
+        recovered.current("web_app").map(|r| r.digest.as_str()),
+        Some("sha256:abc"),
+        "backup copy must rescue the state"
+    );
+    let quarantined = std::fs::read_dir(layout.runtime_dir())?
+        .flatten()
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("state.json.corrupt.")
+        });
+    assert!(quarantined, "corrupt state must be kept for inspection");
+
+    std::fs::remove_file(layout.runtime_dir().join("state.json.bak"))?;
+    std::fs::write(layout.state_path(), b"still broken")?;
+    let empty = DaemonState::load(layout)?;
+    assert!(empty.current("web_app").is_none());
+    Ok(())
+}

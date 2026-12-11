@@ -49,6 +49,7 @@ fn manifest() -> Manifest {
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
             reconcile_interval_secs: 3_600,
+            access_emails: Vec::new(),
         },
         backup: None,
         stacks,

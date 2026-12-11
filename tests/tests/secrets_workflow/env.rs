@@ -1,0 +1,60 @@
+use anyhow::Result;
+use hl_secrets::{SecretsError, escape_env_value, materialize_stack_env, render_env_file};
+use homelab_tests::TestEnv;
+
+use super::common::sample_vault;
+
+#[test]
+fn scoped_env_contains_only_selected_stack_keys() -> Result<()> {
+    let env = TestEnv::new()?;
+    let vault = sample_vault();
+    let keys = vec!["DATABASE_URL".to_owned(), "JWT_SECRET".to_owned()];
+
+    let path = materialize_stack_env(env.layout(), "web_app", &vault, &keys)?;
+    assert_eq!(path, env.layout().runtime_stack_dir("web_app").join(".env"));
+    let rendered = std::fs::read_to_string(&path)?;
+    assert!(rendered.contains("DATABASE_URL=postgres://user:pass@db/app"));
+    assert!(rendered.contains("JWT_SECRET=jwt-value"));
+    assert!(!rendered.contains("admin-token"));
+    assert!(!rendered.contains("other-value"));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
+        assert_eq!(
+            mode, 0o600,
+            "scoped .env must be readable only by the owner"
+        );
+    }
+
+    let missing = vec!["MISSING_KEY".to_owned()];
+    assert!(matches!(
+        materialize_stack_env(env.layout(), "web_app", &vault, &missing),
+        Err(SecretsError::MissingKey(_))
+    ));
+    assert!(materialize_stack_env(env.layout(), "ghost", &vault, &keys).is_err());
+    Ok(())
+}
+
+#[test]
+fn env_values_are_escaped_for_compose_parsing() -> Result<()> {
+    assert_eq!(escape_env_value("plain"), "plain");
+    assert_eq!(escape_env_value(""), "\"\"");
+    assert_eq!(escape_env_value("hello world"), "'hello world'");
+    assert_eq!(escape_env_value("cost is $5"), "'cost is $5'");
+    assert_eq!(escape_env_value("line1\nline2"), "'line1\nline2'");
+    assert_eq!(escape_env_value("isn't"), "\"isn't\"");
+    assert_eq!(escape_env_value("a\\b\"c\n$d"), "'a\\b\"c\n$d'");
+    assert_eq!(escape_env_value("a'b\"c\n$d"), "\"a'b\\\"c\\n\\$d\"");
+
+    let entries = vec![
+        ("APP_NAME".to_owned(), "my app".to_owned()),
+        ("MULTILINE".to_owned(), "one\ntwo".to_owned()),
+    ];
+    let rendered = render_env_file(&entries)?;
+    assert_eq!(rendered, "APP_NAME='my app'\nMULTILINE='one\ntwo'\n");
+
+    assert!(render_env_file(&[("BAD-KEY".to_owned(), "x".to_owned())]).is_err());
+    Ok(())
+}
