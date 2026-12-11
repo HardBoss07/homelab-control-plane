@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use hl_core::{PathLayout, SourceType};
+use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH, SourceType};
 use hl_inspect::{InspectedSource, ServiceInfo, SourceStrategy, find_preset, inspect_directory};
 use hl_wizard::AddStackData;
 
@@ -61,7 +61,7 @@ fn checkout(layout: &PathLayout, stack: &str, repo: &str) -> Result<PathBuf, Api
         })?;
     }
     let output = Command::new("git")
-        .args(["clone", "--depth", "1", repo])
+        .args(["clone", "--depth", SHALLOW_CLONE_DEPTH, repo])
         .arg(&dir)
         .output()
         .map_err(|error| ApiError::bad_request(format!("failed to run git clone: {error}")))?;

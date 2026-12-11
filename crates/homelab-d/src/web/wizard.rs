@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path as RoutePath, State};
 use axum::http::StatusCode;
+use hl_core::RANDOM_ID_BYTES;
 use hl_secrets::TotpSeed;
 use hl_wizard::{StepOutcome, WizardEngine, WizardEvent, WizardStep};
 use serde::Deserialize;
@@ -195,6 +196,6 @@ fn template(step: Option<WizardStep>) -> Value {
 }
 
 fn new_session_id() -> String {
-    let bytes: [u8; 16] = rand::random();
+    let bytes: [u8; RANDOM_ID_BYTES] = rand::random();
     format!("web-{}", hex::encode(bytes))
 }

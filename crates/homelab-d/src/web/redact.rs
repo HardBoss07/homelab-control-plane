@@ -1,5 +1,6 @@
 //! Redaction of vault values and credential-looking assignments in log lines.
 
+use hl_core::MIN_REDACTABLE_SECRET_LEN;
 use hl_secrets::VaultData;
 
 use crate::context::DaemonContext;
@@ -54,7 +55,7 @@ fn collect(vault: &VaultData, output: &mut Vec<String>) {
         .chain(vault.stacks.values().flat_map(|stack| stack.values()))
     {
         let value = value.trim();
-        if value.len() >= 3 && value != REDACTED && !output.iter().any(|seen| seen == value) {
+        if value.len() >= MIN_REDACTABLE_SECRET_LEN && value != REDACTED && !output.iter().any(|seen| seen == value) {
             output.push(value.to_owned());
         }
     }

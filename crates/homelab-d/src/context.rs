@@ -82,7 +82,7 @@ impl DaemonContext {
             vault: None,
             cloudflare: None,
             backup_credentials: None,
-            backup_interval: Duration::from_secs(6 * 60 * 60),
+            backup_interval: Duration::from_secs(crate::scheduler::FALLBACK_BACKUP_INTERVAL_SECS),
         })
     }
 

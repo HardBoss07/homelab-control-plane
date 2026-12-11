@@ -9,6 +9,7 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::stream::{self, Stream};
+use hl_core::{DEFAULT_LOG_LINES, MAX_LOG_LINES};
 use hl_log::{LogEntry, LogFilter, Severity, parse_log_line};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -31,7 +32,7 @@ pub(super) async fn snapshot(
 ) -> Result<Json<Value>, ApiError> {
     let filter = filter(&query)?;
     let redactor = Redactor::from_context(&state.context);
-    let keep = query.lines.unwrap_or(200).min(5_000);
+    let keep = query.lines.unwrap_or(DEFAULT_LOG_LINES).min(MAX_LOG_LINES);
     let mut entries = collect(&state, query.stack.as_deref(), &filter, &redactor);
     let start = entries.len().saturating_sub(keep);
     entries.drain(..start);

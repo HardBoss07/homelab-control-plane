@@ -12,6 +12,10 @@ use homelab_d::{
 };
 use tracing_subscriber::EnvFilter;
 
+const DEFAULT_WEBHOOK_ADDR: &str = "127.0.0.1:8787";
+const DEFAULT_WEB_ADDR: &str = "127.0.0.1:8443";
+const WEB_CONSOLE_PORT: u16 = 8443;
+
 #[tokio::main]
 async fn main() -> Result<()> {
     init_tracing();
@@ -129,7 +133,7 @@ fn backup_credentials(manifest: &Manifest, vault: &VaultData) -> Option<(String,
 
 async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
     let address =
-        std::env::var("HOMELAB_D_WEBHOOK_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".to_owned());
+        std::env::var("HOMELAB_D_WEBHOOK_ADDR").unwrap_or_else(|_| DEFAULT_WEBHOOK_ADDR.to_owned());
     let allow_public = std::env::var("HOMELAB_ALLOW_PUBLIC_WEBHOOK")
         .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
     let bind_address = homelab_d::net::parse_guarded_bind(&address, allow_public)
@@ -149,9 +153,9 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
     let manifest = context.manifest_snapshot().await;
     let tailscale = manifest.node.tailscale_ip.trim();
     let default = if tailscale.is_empty() {
-        "127.0.0.1:8443".to_owned()
+        DEFAULT_WEB_ADDR.to_owned()
     } else {
-        format!("{tailscale}:8443")
+        format!("{tailscale}:{WEB_CONSOLE_PORT}")
     };
     let address = std::env::var("HOMELAB_WEB_ADDR").unwrap_or(default);
     let bind_address = homelab_d::net::parse_guarded_bind(&address, false).map_err(|error| {
@@ -187,7 +191,7 @@ async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {
     #[cfg(not(unix))]
     {
         let raw =
-            std::env::var("HOMELAB_D_IPC_ADDR").unwrap_or_else(|_| "127.0.0.1:8788".to_owned());
+            std::env::var("HOMELAB_D_IPC_ADDR").unwrap_or_else(|_| ipc::DEFAULT_IPC_ADDR.to_owned());
         let address = homelab_d::net::parse_loopback_bind(&raw).map_err(|error| {
             anyhow::anyhow!("HOMELAB_D_IPC_ADDR {error}; IPC must bind loopback")
         })?;

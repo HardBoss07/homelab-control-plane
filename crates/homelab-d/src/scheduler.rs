@@ -12,6 +12,17 @@ use crate::clock::now_unix;
 use crate::context::DaemonContext;
 use crate::error::{DaemonError, DaemonResult};
 
+/// Seconds in one minute.
+pub const SECONDS_PER_MINUTE: u64 = 60;
+/// Seconds in one hour.
+pub const SECONDS_PER_HOUR: u64 = 3_600;
+/// Seconds in one day.
+pub const SECONDS_PER_DAY: u64 = 86_400;
+/// Seconds in one week.
+pub const SECONDS_PER_WEEK: u64 = 604_800;
+/// Fallback backup cadence when the cron schedule is unrecognized.
+pub const FALLBACK_BACKUP_INTERVAL_SECS: u64 = 6 * SECONDS_PER_HOUR;
+
 /// Derives a scheduler interval from the manifest's five-field cron expression.
 ///
 /// Supports the common daily, weekly, hourly, and per-minute shapes. Unrecognized
@@ -21,14 +32,14 @@ pub fn backup_interval(schedule: &str) -> Duration {
     let fields: Vec<&str> = schedule.split_whitespace().collect();
     if fields.len() != 5 {
         tracing::warn!(%schedule, "unrecognized backup schedule; using 6h cadence");
-        return Duration::from_secs(6 * 60 * 60);
+        return Duration::from_secs(FALLBACK_BACKUP_INTERVAL_SECS);
     }
     let day_month_weekday = &fields[2..];
     if day_month_weekday.iter().all(|field| *field == "*") {
         return interval_from_minute_hour(schedule, fields[0], fields[1]);
     }
     if fields[2] == "*" && fields[3] == "*" {
-        return Duration::from_secs(7 * 24 * 60 * 60);
+        return Duration::from_secs(SECONDS_PER_WEEK);
     }
     unrecognized(schedule)
 }
@@ -36,24 +47,24 @@ pub fn backup_interval(schedule: &str) -> Duration {
 fn interval_from_minute_hour(schedule: &str, minute: &str, hour: &str) -> Duration {
     if hour == "*" {
         if minute == "*" {
-            return Duration::from_secs(60);
+            return Duration::from_secs(SECONDS_PER_MINUTE);
         }
         if minute.starts_with("*/") {
             return match step_count(minute) {
-                Some(step) => Duration::from_secs(step * 60),
+                Some(step) => Duration::from_secs(step * SECONDS_PER_MINUTE),
                 None => return unrecognized(schedule),
             };
         }
-        return Duration::from_secs(60 * 60);
+        return Duration::from_secs(SECONDS_PER_HOUR);
     }
     if minute != "*" && !minute.starts_with("*/") {
         if hour.starts_with("*/") {
             return match step_count(hour) {
-                Some(step) => Duration::from_secs(step * 3600),
+                Some(step) => Duration::from_secs(step * SECONDS_PER_HOUR),
                 None => return unrecognized(schedule),
             };
         }
-        return Duration::from_secs(24 * 60 * 60);
+        return Duration::from_secs(SECONDS_PER_DAY);
     }
     unrecognized(schedule)
 }
@@ -68,7 +79,7 @@ fn step_count(field: &str) -> Option<u64> {
 
 fn unrecognized(schedule: &str) -> Duration {
     tracing::warn!(%schedule, "unrecognized backup schedule; using 6h cadence");
-    Duration::from_secs(6 * 60 * 60)
+    Duration::from_secs(FALLBACK_BACKUP_INTERVAL_SECS)
 }
 
 /// Summary of one ingress reconciliation pass.

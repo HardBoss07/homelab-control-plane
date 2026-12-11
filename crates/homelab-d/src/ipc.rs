@@ -12,6 +12,10 @@ use crate::state::DaemonState;
 
 /// Default Unix domain socket path used by systemd deployments.
 pub const DEFAULT_SOCKET_PATH: &str = "/run/homelab-d/homelab-d.sock";
+/// Default loopback TCP IPC endpoint used on non-Unix hosts.
+pub const DEFAULT_IPC_ADDR: &str = "127.0.0.1:8788";
+/// POSIX mode enforced on the Unix IPC socket.
+pub const IPC_SOCKET_MODE: u32 = 0o600;
 
 /// Request sent by `hl-cli` or `hl-tui` over the local socket.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,7 +184,7 @@ pub async fn serve_unix(
     }
 
     let listener = UnixListener::bind(path).map_err(ipc_io)?;
-    let permissions = std::fs::Permissions::from_mode(0o600);
+    let permissions = std::fs::Permissions::from_mode(IPC_SOCKET_MODE);
     std::fs::set_permissions(path, permissions).map_err(|source| DaemonError::Io {
         path: path.to_path_buf(),
         source,

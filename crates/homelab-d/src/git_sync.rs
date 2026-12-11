@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hl_core::PathLayout;
+use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH};
 
 use crate::error::{DaemonError, DaemonResult};
 
@@ -22,7 +22,11 @@ pub async fn fast_forward(
 
     match branch {
         Some(branch) if !branch.is_empty() => {
-            run_git(&directory, &["fetch", "--depth", "1", "origin", branch]).await?;
+            run_git(
+                &directory,
+                &["fetch", "--depth", SHALLOW_CLONE_DEPTH, "origin", branch],
+            )
+            .await?;
             run_git(&directory, &["checkout", "-B", branch, "FETCH_HEAD"]).await?;
         }
         _ => {
