@@ -88,6 +88,21 @@ impl PathLayout {
     }
 
     #[must_use]
+    pub fn traefik_static_path(&self) -> PathBuf {
+        self.traefik_dir().join("traefik.yml")
+    }
+
+    #[must_use]
+    pub fn cloudflared_dir(&self) -> PathBuf {
+        self.runtime_dir().join("cloudflared")
+    }
+
+    #[must_use]
+    pub fn cloudflared_config_path(&self) -> PathBuf {
+        self.cloudflared_dir().join("config.yml")
+    }
+
+    #[must_use]
     pub fn runtime_stacks_dir(&self) -> PathBuf {
         self.runtime_dir().join("stacks")
     }

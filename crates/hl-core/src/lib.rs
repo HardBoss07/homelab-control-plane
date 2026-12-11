@@ -11,4 +11,4 @@ pub use layout::PathLayout;
 pub use manifest::Manifest;
 pub use manifest::route::{Exposure, RouteConfig};
 pub use manifest::stack::{BuildMode, SourceType, StackBackupConfig, StackConfig, VolumeMapping};
-pub use manifest::{BackupConfig, IngressConfig, NodeConfig};
+pub use manifest::{BackupConfig, IngressConfig, NodeConfig, is_valid_stack_name};

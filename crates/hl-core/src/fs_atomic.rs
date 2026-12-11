@@ -80,6 +80,18 @@ fn write_atomic_inner(target: &Path, contents: &[u8], restrict_perms: bool) -> C
         source,
     })?;
 
+    // Persist the rename itself so a crash cannot resurrect the old file.
+    #[cfg(unix)]
+    if let Some(parent) = target.parent()
+        && !parent.as_os_str().is_empty()
+        && let Ok(dir) = fs::File::open(parent)
+    {
+        dir.sync_all().map_err(|source| CoreError::Io {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+
     Ok(())
 }
 

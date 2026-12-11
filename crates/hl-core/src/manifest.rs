@@ -30,6 +30,11 @@ pub struct IngressConfig {
     pub cf_tunnel_id_key: String,
     #[serde(default = "default_reconcile_interval")]
     pub reconcile_interval_secs: u64,
+    /// Email addresses allowed through Cloudflare Access for Zero Trust routes.
+    ///
+    /// When empty, Access allows any email on the node domain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access_emails: Vec<String>,
 }
 
 const fn default_reconcile_interval() -> u64 {
@@ -100,12 +105,17 @@ impl Manifest {
     }
 }
 
-fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
-    let valid_name = !name.is_empty()
+/// Returns true when a stack name is safe to use as a path segment.
+#[must_use]
+pub fn is_valid_stack_name(name: &str) -> bool {
+    !name.is_empty()
         && name
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
-    if !valid_name {
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
+    if !is_valid_stack_name(name) {
         return Err(CoreError::Validation(format!(
             "invalid stack name '{name}': use lowercase ASCII, digits, '_' or '-'"
         )));
