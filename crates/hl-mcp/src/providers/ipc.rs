@@ -37,8 +37,8 @@ impl IpcActionExecutor {
         }
         #[cfg(not(unix))]
         {
-            let address =
-                std::env::var("HOMELAB_D_IPC_ADDR").unwrap_or_else(|_| "127.0.0.1:8788".to_owned());
+            let address = std::env::var("HOMELAB_D_IPC_ADDR")
+                .unwrap_or_else(|_| homelab_d::ipc::DEFAULT_IPC_ADDR.to_owned());
             Self {
                 endpoint: IpcEndpoint::Tcp(address),
             }

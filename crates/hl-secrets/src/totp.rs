@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 use crate::error::{SecretsError, SecretsResult};
 use crate::vault::{VaultIdentity, decrypt_with_identity, encrypt_with_identity, secrets_io};
 
-const TOTP_DIGITS: usize = 6;
+pub const TOTP_DIGITS: usize = 6;
 const TOTP_SKEW: u8 = 1;
 pub(crate) const TOTP_STEP_SECONDS: u64 = 30;
 const TOTP_SEED_BYTES: usize = 20;
@@ -108,9 +108,9 @@ impl TotpSeed {
         unix_time: u64,
     ) -> SecretsResult<u64> {
         if code.len() != TOTP_DIGITS || !code.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(SecretsError::InvalidTotpCode(
-                "code must contain exactly 6 digits".to_owned(),
-            ));
+            return Err(SecretsError::InvalidTotpCode(format!(
+                "code must contain exactly {TOTP_DIGITS} digits"
+            )));
         }
         let totp = self.totp(issuer, account)?;
         let current = unix_time / TOTP_STEP_SECONDS;

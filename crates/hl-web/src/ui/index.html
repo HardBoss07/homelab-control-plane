@@ -88,7 +88,7 @@
     <div class="row">
       <div><label for="rollback-stack">Stack</label><input id="rollback-stack" placeholder="web_app"></div>
       <div><label for="rollback-actor">Actor</label><input id="rollback-actor" placeholder="admin"></div>
-      <div><label for="rollback-code">6-digit TOTP code</label><input id="rollback-code" maxlength="6" inputmode="numeric"></div>
+      <div><label for="rollback-code">TOTP code</label><input id="rollback-code" inputmode="numeric"></div>
       <button id="do-rollback">Roll back</button>
     </div>
     <pre id="rollback-output">No rollback requested.</pre>
@@ -96,8 +96,10 @@
 </main>
 <script nonce="__CSP_NONCE__">
 (function () {
+  const TOTP_CODE_LENGTH = 6;
   const tokenInput = document.getElementById("token");
   const status = document.getElementById("status");
+  document.getElementById("rollback-code").maxLength = TOTP_CODE_LENGTH;
   const stored = sessionStorage.getItem("hl-token");
   if (stored) tokenInput.value = stored;
   tokenInput.addEventListener("change", () => sessionStorage.setItem("hl-token", tokenInput.value));

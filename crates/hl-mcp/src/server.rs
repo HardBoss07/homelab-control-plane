@@ -15,6 +15,14 @@ use crate::redact::Redactor;
 
 /// Protocol version advertised during initialization.
 pub const PROTOCOL_VERSION: &str = "2024-11-05";
+/// JSON-RPC protocol version string.
+pub const JSONRPC_VERSION: &str = "2.0";
+/// JSON-RPC code for a malformed request object.
+pub const JSONRPC_INVALID_REQUEST: i64 = -32600;
+/// JSON-RPC code for an internal server failure.
+pub const JSONRPC_INTERNAL_ERROR: i64 = -32603;
+/// JSON-RPC code for a payload that is not valid JSON.
+pub const JSONRPC_PARSE_ERROR: i64 = -32700;
 
 /// MCP server holding the manifest, redactor, and injectable providers.
 #[derive(Debug)]
@@ -86,7 +94,7 @@ impl McpServer {
     pub fn handle_request(&self, request: &Value) -> Option<Value> {
         let id = request.get("id").cloned().unwrap_or(Value::Null);
         let Some(method) = request.get("method").and_then(Value::as_str) else {
-            return Some(self.error_response(id, -32600, "invalid request: missing method"));
+            return Some(self.error_response(id, JSONRPC_INVALID_REQUEST, "invalid request: missing method"));
         };
         if method.starts_with("notifications/") {
             return None;
@@ -96,11 +104,11 @@ impl McpServer {
         match self.dispatch(method, &params) {
             Ok(mut result) => {
                 self.redactor.redact_value(&mut result);
-                Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+                Some(json!({"jsonrpc": JSONRPC_VERSION, "id": id, "result": result}))
             }
             Err(error) => {
                 let message = self.redactor.redact(&error.to_string());
-                Some(self.error_response(id, -32603, &message))
+                Some(self.error_response(id, JSONRPC_INTERNAL_ERROR, &message))
             }
         }
     }
@@ -112,7 +120,7 @@ impl McpServer {
             Ok(request) => request,
             Err(error) => {
                 let message = self.redactor.redact(&error.to_string());
-                let response = self.error_response(Value::Null, -32700, &message);
+                let response = self.error_response(Value::Null, JSONRPC_PARSE_ERROR, &message);
                 return serde_json::to_string(&response).ok();
             }
         };
@@ -184,7 +192,7 @@ impl McpServer {
 
     fn error_response(&self, id: Value, code: i64, message: &str) -> Value {
         json!({
-            "jsonrpc": "2.0",
+            "jsonrpc": JSONRPC_VERSION,
             "id": id,
             "error": {"code": code, "message": self.redactor.redact(message)}
         })

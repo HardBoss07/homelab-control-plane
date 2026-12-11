@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hl_core::PathLayout;
+use hl_core::{MIN_REDACTABLE_SECRET_LEN, PathLayout};
 use hl_secrets::{VaultIdentity, load_vault};
 use regex::Regex;
 use serde_json::Value;
@@ -47,7 +47,7 @@ impl Redactor {
     pub fn add_secret(&mut self, value: impl Into<String>) {
         let value = value.into();
         let value = value.trim().to_owned();
-        if value.len() < 3 || value == REDACTED {
+        if value.len() < MIN_REDACTABLE_SECRET_LEN || value == REDACTED {
             return;
         }
         if !self.secrets.contains(&value) {

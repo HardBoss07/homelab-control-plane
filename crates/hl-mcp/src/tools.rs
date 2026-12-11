@@ -2,9 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use hl_core::{Exposure, Manifest};
+use hl_core::{DEFAULT_LOG_LINES, Exposure, MAX_LOG_LINES, Manifest};
 use hl_log::{LogFilter, Severity, parse_log_line};
 use hl_secrets::load_vault;
+use hl_secrets::totp::TOTP_DIGITS;
 use homelab_d::DaemonState;
 use serde_json::{Value, json};
 
@@ -27,18 +28,18 @@ pub fn list_tools() -> Value {
         tool("tail_logs", "Tail recent stack logs with severity and regex filtering",
              json!({"type": "object", "properties": {
                  "stack": {"type": "string"},
-                 "lines": {"type": "integer", "minimum": 1, "maximum": 1000},
+                 "lines": {"type": "integer", "minimum": 1, "maximum": MAX_LOG_LINES},
                  "severity": {"type": "string", "enum": ["trace", "debug", "info", "warn", "error"]},
                  "regex": {"type": "string"}
              }})),
         tool("reconcile_stack", "Reconcile one stack after TOTP verification",
              json!({"type": "object", "required": ["stack", "totp_code"], "properties": {
                  "stack": {"type": "string"},
-                 "totp_code": {"type": "string", "description": "Current 6-digit TOTP code"}
+                 "totp_code": {"type": "string", "description": format!("Current {TOTP_DIGITS}-digit TOTP code")}
              }})),
         tool("trigger_backup", "Trigger a backup pass after TOTP verification",
              json!({"type": "object", "required": ["totp_code"], "properties": {
-                 "totp_code": {"type": "string", "description": "Current 6-digit TOTP code"}
+                 "totp_code": {"type": "string", "description": format!("Current {TOTP_DIGITS}-digit TOTP code")}
              }}))
     ]})
 }
@@ -134,7 +135,9 @@ fn tail_logs(server: &McpServer, args: &Value) -> McpResult<Value> {
     if let Some(name) = stack.as_deref() {
         require_stack(server, name)?;
     }
-    let lines = optional_usize(args, "lines")?.unwrap_or(100).clamp(1, 1000);
+    let lines = optional_usize(args, "lines")?
+        .unwrap_or(DEFAULT_LOG_LINES)
+        .clamp(1, MAX_LOG_LINES);
     let severity = match optional_string(args, "severity")? {
         Some(raw) => Severity::parse(&raw)
             .ok_or_else(|| McpError::InvalidArguments(format!("unknown severity '{raw}'")))?,

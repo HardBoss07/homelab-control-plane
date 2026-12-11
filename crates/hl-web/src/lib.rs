@@ -4,6 +4,7 @@ use axum::Router;
 use axum::http::header;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
+use hl_core::RANDOM_ID_BYTES;
 
 /// Embedded single-page console. It has no external asset or build dependency.
 pub const INDEX_HTML: &str = include_str!("ui/index.html");
@@ -19,7 +20,7 @@ pub fn router() -> Router {
 }
 
 async fn index() -> Response {
-    let nonce: [u8; 16] = rand::random();
+    let nonce: [u8; RANDOM_ID_BYTES] = rand::random();
     let nonce = hex::encode(nonce);
     let html = INDEX_HTML.replace(NONCE_PLACEHOLDER, &nonce);
     let csp = format!(
