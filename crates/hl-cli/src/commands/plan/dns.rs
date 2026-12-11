@@ -25,7 +25,7 @@ pub(crate) async fn plan(manifest: &Manifest, vault: &VaultData) -> DnsPlan {
     let Some(tunnel) = vault.admin_value(&manifest.ingress.cf_tunnel_id_key) else {
         return skipped("Cloudflare tunnel id is not configured");
     };
-    let desired = plan_ingress(manifest, &tunnel).dns;
+    let desired = plan_ingress(manifest, tunnel).dns;
     let Some(client) = client(manifest, vault) else {
         return skipped("Cloudflare API credentials are not configured");
     };

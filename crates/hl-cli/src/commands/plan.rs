@@ -181,7 +181,7 @@ fn env_changed(
         .filter_map(|key| {
             values
                 .and_then(|map| map.get(key))
-                .map(|value| (key.clone(), value.clone()))
+                .map(|value| (key.clone(), value.to_string()))
         })
         .collect();
     let expected = hl_secrets::render_env_file(&entries)?;

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use hl_core::{Manifest, PathLayout, atomic_write_str};
 use hl_docker::{
     ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, invocation_for_stack,
@@ -13,6 +13,10 @@ use hl_secrets::VaultData;
 use crate::identity::load_identity;
 use crate::prompts::Prompt;
 use crate::util::read_manifest;
+
+mod rollback;
+
+pub use rollback::run_rollback;
 
 /// Summary of a local runtime reconciliation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,7 +135,7 @@ pub async fn run_status(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<
     };
     prompt.message(&format!("Traefik dynamic.yml: {drift_label}"))?;
     for name in manifest.stacks.keys() {
-        let previous = restore_candidate(layout, name).is_some();
+        let previous = rollback::restore_candidate(layout, name).is_some();
         prompt.message(&format!(
             "  {name}: rollback snapshot {}",
             if previous { "available" } else { "none" }
@@ -168,51 +172,16 @@ pub async fn run_status(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<
     Ok(())
 }
 
-/// Restores the previous generated Compose file and optionally restarts the stack.
-pub async fn run_rollback(
-    layout: &PathLayout,
-    prompt: &mut dyn Prompt,
-    stack: &str,
-    no_start: bool,
-) -> Result<()> {
-    let manifest = read_manifest(layout)?;
-    if !manifest.stacks.contains_key(stack) {
-        bail!("stack '{stack}' is not defined in homelab.toml");
-    }
-
-    let target = restore_previous(layout, stack)?;
-    prompt.message(&format!("Restored {}", target.display()))?;
-    if no_start {
-        return Ok(());
-    }
-
-    let engine = DockerEngine::connect_local()?;
-    engine.ensure_default_proxy_network().await?;
-    let standalone = target.file_name().and_then(|name| name.to_str()) == Some("compose.yml");
-    let invocation = invocation_for_stack(layout, stack, standalone);
-    run_compose(&invocation, ComposeAction::Up).await?;
-    prompt.message(&format!("Restarted stack '{stack}'."))?;
-    Ok(())
-}
-
+/// Copies the current Compose file to a `.previous` sibling when it already exists.
 /// Copies the current Compose file to a `.previous` sibling when it already exists.
 pub fn restore_previous(layout: &PathLayout, stack: &str) -> Result<PathBuf> {
-    let candidate = restore_candidate(layout, stack).with_context(|| {
+    let candidate = rollback::restore_candidate(layout, stack).with_context(|| {
         format!("stack '{stack}' has no previous Compose snapshot to roll back to")
     })?;
     let previous = previous_path(&candidate);
     fs::copy(&previous, &candidate)
         .with_context(|| format!("failed to restore {}", candidate.display()))?;
     Ok(candidate)
-}
-
-fn restore_candidate(layout: &PathLayout, stack: &str) -> Option<PathBuf> {
-    [
-        override_file_path(layout, stack),
-        standalone_file_path(layout, stack),
-    ]
-    .into_iter()
-    .find(|target| previous_path(target).is_file())
 }
 
 fn snapshot_previous(target: &Path) -> Result<()> {

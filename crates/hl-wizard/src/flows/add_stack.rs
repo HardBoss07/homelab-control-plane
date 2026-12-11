@@ -85,6 +85,18 @@ pub fn apply(
                 .map(|hook| hook.trim().to_owned())
                 .filter(|hook| !hook.is_empty());
         }
+        (
+            WizardStep::DeploymentOptions,
+            WizardEvent::DeploymentSelected {
+                auto_deploy,
+                branch,
+            },
+        ) => {
+            data.auto_deploy = Some(auto_deploy);
+            data.branch = branch
+                .map(|branch| branch.trim().to_owned())
+                .filter(|branch| !branch.is_empty());
+        }
         (step, event) => {
             return Err(WizardError::InvalidTransition(format!(
                 "event {} is not valid at step {}",

@@ -28,6 +28,20 @@ pub fn next_event(
                 hook: (!hook.is_empty()).then(|| hook.to_owned()),
             })
         }
+        WizardStep::DeploymentOptions => {
+            let branch = if data.source_type == Some(SourceType::Git) {
+                let raw = prompt.text("Git branch", Some("main"))?;
+                let branch = raw.trim();
+                Some((if branch.is_empty() { "main" } else { branch }).to_owned())
+            } else {
+                None
+            };
+            let auto_deploy = prompt.confirm("Deploy automatically on webhook pushes?")?;
+            Ok(WizardEvent::DeploymentSelected {
+                auto_deploy,
+                branch,
+            })
+        }
         other => anyhow::bail!("step {} does not belong to stack onboarding", other.label()),
     }
 }

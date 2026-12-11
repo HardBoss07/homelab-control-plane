@@ -24,3 +24,4 @@ hl-wizard.workspace = true
 hl-docker.workspace = true
 hl-ingress.workspace = true
 hl-backup.workspace = true
+homelab-d.workspace = true

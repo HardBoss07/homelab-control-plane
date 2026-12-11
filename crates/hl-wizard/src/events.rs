@@ -54,6 +54,10 @@ pub enum WizardEvent {
     BackupHookSelected {
         hook: Option<String>,
     },
+    DeploymentSelected {
+        auto_deploy: bool,
+        branch: Option<String>,
+    },
     Back,
 }
 
@@ -74,6 +78,7 @@ impl WizardEvent {
             Self::SecretsProvided { .. } => "SecretsProvided",
             Self::VolumesSelected { .. } => "VolumesSelected",
             Self::BackupHookSelected { .. } => "BackupHookSelected",
+            Self::DeploymentSelected { .. } => "DeploymentSelected",
             Self::Back => "Back",
         }
     }

@@ -74,6 +74,10 @@ pub struct AddStackData {
     pub volumes: Vec<VolumeMapping>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_hook: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_deploy: Option<bool>,
     #[serde(skip)]
     pub secrets: SecretValues,
     #[serde(skip)]
@@ -94,6 +98,8 @@ impl fmt::Debug for AddStackData {
             .field("subdomain", &self.subdomain)
             .field("volumes", &self.volumes)
             .field("backup_hook", &self.backup_hook)
+            .field("branch", &self.branch)
+            .field("auto_deploy", &self.auto_deploy)
             .field("secret_keys", &self.secrets.keys())
             .field(
                 "cloudflare_secret_keys",

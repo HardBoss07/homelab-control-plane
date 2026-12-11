@@ -1,5 +1,6 @@
-use hl_core::{Manifest, PathLayout, atomic_write_str};
-use hl_secrets::{TotpSeed, VaultData, VaultIdentity, load_vault, save_vault, store_totp};
+use hl_core::{Manifest, PathLayout, atomic_write_secret, atomic_write_str};
+use hl_secrets::{TotpSeed, VaultData, VaultIdentity, encrypt_with_identity, load_vault};
+use zeroize::Zeroizing;
 
 use crate::data::{AddStackData, FlowData, NodeInitData, SecretValues};
 use crate::error::{WizardError, WizardResult};
@@ -10,7 +11,8 @@ mod manifest;
 
 /// Commits a completed session to `vault.age`, `totp.age`, and `homelab.toml`.
 ///
-/// The journal is deleted only after every artifact was written atomically.
+/// Every artifact is rendered, validated, and encrypted in memory first. The
+/// journal is deleted only after all writes succeed.
 pub fn commit_session(
     layout: &PathLayout,
     identity: &VaultIdentity,
@@ -21,26 +23,38 @@ pub fn commit_session(
     }
 
     let mut vault = load_or_new_vault(layout, identity)?;
-    let manifest = match &session.data {
+    let (manifest, seed) = match &session.data {
         FlowData::InitNode(data) => {
-            store_totp_seed(layout, identity, data)?;
             apply_admin_secrets(&mut vault, &data.admin_secrets);
             if let Some(repository) = data.restic_repository.as_deref() {
                 vault.set_admin("RESTIC_REPOSITORY", repository);
             }
-            manifest::build_init_manifest(data)?
+            (manifest::build_init_manifest(data)?, Some(totp_seed(data)?))
         }
         FlowData::AddStack(data) => {
             apply_stack_secrets(&mut vault, data)?;
             let mut existing = load_manifest(layout)?;
             let stack = manifest::build_stack_config(data)?;
             existing.stacks.insert(stack_name(data)?.to_owned(), stack);
-            existing
+            (existing, None)
         }
     };
 
-    save_vault(layout, identity, &vault)?;
-    atomic_write_str(&layout.manifest_path(), &manifest.to_toml_string()?)?;
+    // Stage: validate the manifest round-trips and encrypt secrets before writing.
+    let manifest_toml = manifest.to_toml_string()?;
+    Manifest::from_toml_str(&manifest_toml)?;
+    let vault_plaintext = Zeroizing::new(vault.to_toml_string()?);
+    let vault_ciphertext = encrypt_with_identity(identity, vault_plaintext.as_bytes())?;
+    let totp_ciphertext = match &seed {
+        Some(seed) => Some(encrypt_with_identity(identity, seed.secret_bytes())?),
+        None => None,
+    };
+
+    atomic_write_secret(&layout.vault_path(), &vault_ciphertext)?;
+    if let Some(ciphertext) = totp_ciphertext {
+        atomic_write_secret(&layout.totp_path(), &ciphertext)?;
+    }
+    atomic_write_str(&layout.manifest_path(), &manifest_toml)?;
     delete_session_journal(layout, session)?;
     Ok(())
 }
@@ -62,17 +76,11 @@ fn load_manifest(layout: &PathLayout) -> WizardResult<Manifest> {
     Ok(Manifest::from_toml_str(&text)?)
 }
 
-fn store_totp_seed(
-    layout: &PathLayout,
-    identity: &VaultIdentity,
-    data: &NodeInitData,
-) -> WizardResult<()> {
+fn totp_seed(data: &NodeInitData) -> WizardResult<TotpSeed> {
     let seed = data.totp_seed.as_ref().ok_or_else(|| {
         WizardError::MissingPrerequisite("TOTP enrollment has not been completed".into())
     })?;
-    let seed = TotpSeed::from_bytes(seed.to_vec())?;
-    store_totp(layout, identity, &seed)?;
-    Ok(())
+    Ok(TotpSeed::from_bytes(seed.to_vec())?)
 }
 
 fn apply_admin_secrets(vault: &mut VaultData, secrets: &SecretValues) {

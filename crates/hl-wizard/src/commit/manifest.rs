@@ -38,6 +38,7 @@ pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
             reconcile_interval_secs: DEFAULT_RECONCILE_SECS,
+            access_emails: Vec::new(),
         },
         backup,
         stacks: BTreeMap::new(),
@@ -55,14 +56,23 @@ pub fn build_stack_config(data: &AddStackData) -> WizardResult<StackConfig> {
         .build_mode
         .ok_or_else(|| WizardError::Validation("build mode is missing".into()))?;
 
+    let service = data
+        .selected_services
+        .first()
+        .ok_or_else(|| WizardError::Validation("no service was selected".into()))?
+        .clone();
+
     let (repo, preset, image) = match source_type {
         SourceType::Git => (Some(location), None, None),
         SourceType::Preset => {
-            let image = data
-                .inspected
-                .as_ref()
-                .and_then(|inspected| inspected.services.first())
-                .and_then(|service| service.image.clone());
+            let image = data.inspected.as_ref().and_then(|inspected| {
+                inspected
+                    .services
+                    .iter()
+                    .find(|candidate| candidate.name == service)
+                    .or_else(|| inspected.services.first())
+                    .and_then(|candidate| candidate.image.clone())
+            });
             (None, Some(location), image)
         }
         SourceType::Image => (None, None, Some(location)),
@@ -71,11 +81,6 @@ pub fn build_stack_config(data: &AddStackData) -> WizardResult<StackConfig> {
     let exposure = data
         .exposure
         .ok_or_else(|| WizardError::Validation("exposure tier is missing".into()))?;
-    let service = data
-        .selected_services
-        .first()
-        .ok_or_else(|| WizardError::Validation("no service was selected".into()))?
-        .clone();
     let port = data
         .published_port
         .ok_or_else(|| WizardError::Validation("published port is missing".into()))?;
@@ -91,11 +96,11 @@ pub fn build_stack_config(data: &AddStackData) -> WizardResult<StackConfig> {
     let stack = StackConfig {
         source_type,
         repo,
-        branch: None,
+        branch: data.branch.clone(),
         preset,
         image,
         build_mode,
-        auto_deploy: false,
+        auto_deploy: data.auto_deploy.unwrap_or(false),
         secrets: data.secrets.keys().cloned().collect(),
         volumes: data.volumes.clone(),
         routes: vec![route],

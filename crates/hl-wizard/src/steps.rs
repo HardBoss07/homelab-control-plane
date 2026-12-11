@@ -17,6 +17,7 @@ pub enum WizardStep {
     ScopedSecrets,
     VolumeMapping,
     BackupHook,
+    DeploymentOptions,
 }
 
 impl WizardStep {
@@ -35,6 +36,7 @@ impl WizardStep {
             Self::ScopedSecrets => "Scoped secrets",
             Self::VolumeMapping => "Volume mapping",
             Self::BackupHook => "Database backup hook",
+            Self::DeploymentOptions => "Deployment options",
         }
     }
 }
@@ -49,11 +51,12 @@ pub const INIT_NODE_STEPS: [WizardStep; 5] = [
 ];
 
 /// Steps executed by `hl-cli add`.
-pub const ADD_STACK_STEPS: [WizardStep; 6] = [
+pub const ADD_STACK_STEPS: [WizardStep; 7] = [
     WizardStep::SourceSelection,
     WizardStep::ServiceSelection,
     WizardStep::ExposureTier,
     WizardStep::ScopedSecrets,
     WizardStep::VolumeMapping,
     WizardStep::BackupHook,
+    WizardStep::DeploymentOptions,
 ];
