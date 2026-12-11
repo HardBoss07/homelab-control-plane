@@ -13,6 +13,7 @@ members = [
     "crates/hl-cli",
     "crates/hl-tui",
     "crates/hl-log",
+    "crates/hl-web",
     "tests",
     "xtask",
 ]
@@ -29,6 +30,7 @@ default-members = [
     "crates/hl-cli",
     "crates/hl-tui",
     "crates/hl-log",
+    "crates/hl-web",
     "tests",
 ]
 
@@ -61,6 +63,7 @@ hl-backup = { path = "crates/hl-backup" }
 hl-mcp = { path = "crates/hl-mcp" }
 hl-log = { path = "crates/hl-log" }
 hl-tui = { path = "crates/hl-tui" }
+hl-web = { path = "crates/hl-web" }
 hl-cli = { path = "crates/hl-cli" }
 homelab-d = { path = "crates/homelab-d" }
 

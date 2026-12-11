@@ -8,7 +8,9 @@ use hl_backup::BackupCredentials;
 use hl_core::{Manifest, PathLayout};
 use hl_ingress::CloudflareClient;
 use hl_secrets::{VaultData, load_vault};
-use homelab_d::{CloudflareRuntime, DaemonContext, DockerDeployer, identity, ipc, scheduler};
+use homelab_d::{
+    CloudflareRuntime, DaemonContext, DockerDeployer, WebState, identity, ipc, scheduler,
+};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -32,11 +34,13 @@ async fn main() -> Result<()> {
     let scheduler_task = scheduler::spawn(Arc::clone(&context));
     let ipc_task = tokio::spawn(serve_ipc(Arc::clone(&context)));
     let webhook_task = tokio::spawn(serve_webhook(Arc::clone(&context)));
+    let web_task = tokio::spawn(serve_web(Arc::clone(&context)));
 
     tokio::select! {
         result = scheduler_task => result.context("background scheduler stopped")?,
         result = ipc_task => result.context("IPC server stopped")??,
         result = webhook_task => result.context("webhook server stopped")??,
+        result = web_task => result.context("web console stopped")??,
         _ = tokio::signal::ctrl_c() => {}
     }
 
@@ -129,6 +133,28 @@ async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
     axum::serve(listener, homelab_d::webhook::router(context))
         .await
         .context("webhook server failed")
+}
+
+async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
+    let manifest = context.manifest_snapshot().await;
+    let tailscale = manifest.node.tailscale_ip.trim();
+    let default = if tailscale.is_empty() {
+        "127.0.0.1:8443".to_owned()
+    } else {
+        format!("{tailscale}:8443")
+    };
+    let address = std::env::var("HOMELAB_WEB_ADDR").unwrap_or(default);
+    if address.starts_with("0.0.0.0") || address.starts_with("[::]") {
+        anyhow::bail!("HOMELAB_WEB_ADDR must bind a Tailscale or loopback address, not {address}");
+    }
+    let listener = tokio::net::TcpListener::bind(&address)
+        .await
+        .with_context(|| format!("failed to bind web console on {address}"))?;
+    tracing::info!(%address, "operator web console listening");
+    let state = Arc::new(WebState::new(context));
+    axum::serve(listener, homelab_d::web_router(state))
+        .await
+        .context("web console server failed")
 }
 
 async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {

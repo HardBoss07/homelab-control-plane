@@ -1,0 +1,204 @@
+//! JSON endpoints wrapping the shared `hl-wizard` state machine.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path as RoutePath, State};
+use hl_secrets::TotpSeed;
+use hl_wizard::{StepOutcome, WizardEngine, WizardEvent, WizardStep};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{ApiError, WebState, inspect};
+use crate::clock::now_unix;
+
+/// Request body for starting a wizard flow.
+#[derive(Debug, Deserialize)]
+pub struct StartRequest {
+    flow: String,
+}
+
+pub(super) async fn start(
+    State(state): State<Arc<WebState>>,
+    Json(body): Json<StartRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let id = new_session_id();
+    let created_at = now_unix();
+    let mut engine = match body.flow.as_str() {
+        "init" => WizardEngine::start_init(state.layout().clone(), &id, created_at)?,
+        "add" => WizardEngine::start_add_stack(state.layout().clone(), &id, created_at)?,
+        other => {
+            return Err(ApiError::bad_request(format!(
+                "unknown wizard flow '{other}', expected 'init' or 'add'"
+            )));
+        }
+    };
+    let value = describe(&state, &id, &mut engine, false).await?;
+    state.wizards.lock().await.insert(id, engine);
+    Ok(Json(value))
+}
+
+pub(super) async fn inspect_session(
+    State(state): State<Arc<WebState>>,
+    RoutePath(id): RoutePath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let mut guard = state.wizards.lock().await;
+    let engine = guard
+        .get_mut(&id)
+        .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
+    let value = describe(&state, &id, engine, false).await?;
+    Ok(Json(value))
+}
+
+pub(super) async fn submit(
+    State(state): State<Arc<WebState>>,
+    RoutePath(id): RoutePath<String>,
+    Json(event): Json<WizardEvent>,
+) -> Result<Json<Value>, ApiError> {
+    let outcome = {
+        let mut guard = state.wizards.lock().await;
+        let engine = guard
+            .get_mut(&id)
+            .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
+        engine.apply(event, state.context.vault())?
+    };
+    if outcome != StepOutcome::NeedsCloudflareCredentials {
+        state.totp_seeds.lock().await.remove(&id);
+    }
+    let mut guard = state.wizards.lock().await;
+    let engine = guard
+        .get_mut(&id)
+        .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
+    let value = describe(
+        &state,
+        &id,
+        engine,
+        outcome == StepOutcome::NeedsCloudflareCredentials,
+    )
+    .await?;
+    Ok(Json(value))
+}
+
+pub(super) async fn commit(
+    State(state): State<Arc<WebState>>,
+    RoutePath(id): RoutePath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let engine = state
+        .wizards
+        .lock()
+        .await
+        .remove(&id)
+        .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
+    let identity = crate::identity::load_identity(state.layout())?;
+    engine.commit(&identity)?;
+    state.totp_seeds.lock().await.remove(&id);
+    Ok(Json(json!({ "session_id": id, "committed": true })))
+}
+
+pub(super) async fn abort(
+    State(state): State<Arc<WebState>>,
+    RoutePath(id): RoutePath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let engine = state
+        .wizards
+        .lock()
+        .await
+        .remove(&id)
+        .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
+    engine.discard()?;
+    state.totp_seeds.lock().await.remove(&id);
+    Ok(Json(json!({ "session_id": id, "discarded": true })))
+}
+
+async fn describe(
+    state: &WebState,
+    id: &str,
+    engine: &mut WizardEngine,
+    needs_cloudflare: bool,
+) -> Result<Value, ApiError> {
+    let session = engine.session();
+    let step = session.current_step();
+    let mut event_template = template(step);
+    let mut extra = Value::Null;
+
+    if step == Some(WizardStep::TotpEnrollment) {
+        let seed = pending_seed(state, id).await;
+        event_template = json!({ "TotpEnrollment": { "seed": seed } });
+        if let Ok(enrollment) = TotpSeed::from_bytes(seed) {
+            let issuer = session
+                .node_data()
+                .and_then(|data| data.node_name.clone())
+                .unwrap_or_else(|| "Homelab Control Plane".to_owned());
+            extra = json!({ "otpauth_uri": enrollment.uri(&issuer, "admin")? });
+        }
+    }
+
+    if step == Some(WizardStep::ServiceSelection)
+        && let Some(data) = session.add_stack_data()
+    {
+        let inspected = inspect::inspect(data, state.layout())?;
+        let port = inspected.all_ports().first().copied().unwrap_or(0);
+        event_template = json!({
+            "ServicesSelected": {
+                "inspected": inspected,
+                "services": [],
+                "published_port": port
+            }
+        });
+        extra = json!({ "discovered": inspected });
+    }
+
+    Ok(json!({
+        "session_id": id,
+        "flow": session.flow_label(),
+        "step": step,
+        "complete": session.is_complete(),
+        "needs_cloudflare": needs_cloudflare,
+        "event_template": event_template,
+        "details": extra,
+    }))
+}
+
+async fn pending_seed(state: &WebState, id: &str) -> Vec<u8> {
+    let mut seeds = state.totp_seeds.lock().await;
+    let entry = seeds
+        .entry(id.to_owned())
+        .or_insert_with(|| TotpSeed::generate().secret_bytes().to_vec());
+    entry.clone()
+}
+
+fn template(step: Option<WizardStep>) -> Value {
+    match step {
+        Some(WizardStep::NodeIdentity) => json!({ "NodeIdentity": { "name": "" } }),
+        Some(WizardStep::RootDomain) => json!({ "RootDomain": { "domain": "" } }),
+        Some(WizardStep::TailscaleIp) => json!({ "TailscaleIp": { "ip": "" } }),
+        Some(WizardStep::AdminCredentials) => json!({
+            "AdminCredentials": { "secrets": {}, "restic_repository": null }
+        }),
+        Some(WizardStep::SourceSelection) => json!({
+            "SourceSelected": {
+                "stack_name": "",
+                "source_type": "preset",
+                "location": "",
+                "build_mode": "image"
+            }
+        }),
+        Some(WizardStep::ExposureTier) => json!({
+            "ExposureSelected": { "exposure": "internal", "subdomain": "" }
+        }),
+        Some(WizardStep::ScopedSecrets) => json!({ "SecretsProvided": { "secrets": {} } }),
+        Some(WizardStep::VolumeMapping) => json!({ "VolumesSelected": { "volumes": [] } }),
+        Some(WizardStep::BackupHook) => {
+            json!({ "BackupHookSelected": { "hook": null } })
+        }
+        _ => json!({ "Back": null }),
+    }
+}
+
+fn new_session_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    format!("web-{nanos}")
+}

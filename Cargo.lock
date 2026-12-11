@@ -1118,6 +1118,9 @@ dependencies = [
  "hl-secrets",
  "hl-wizard",
  "inquire",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
  "tokio",
  "zeroize",
 ]
@@ -1230,6 +1233,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hl-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+]
+
+[[package]]
 name = "hl-wizard"
 version = "0.1.0"
 dependencies = [
@@ -1260,12 +1270,17 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "futures-util",
  "hex",
  "hl-backup",
  "hl-core",
  "hl-docker",
  "hl-ingress",
+ "hl-inspect",
+ "hl-log",
  "hl-secrets",
+ "hl-web",
+ "hl-wizard",
  "hmac",
  "serde",
  "serde_json",
@@ -1285,6 +1300,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "futures-util",
  "hex",
  "hl-backup",
  "hl-cli",
