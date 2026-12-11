@@ -6,6 +6,8 @@ mod common;
 mod deploy;
 #[path = "daemon_workflow/ipc.rs"]
 mod ipc;
+#[path = "daemon_workflow/rollback.rs"]
+mod rollback;
 #[path = "daemon_workflow/state.rs"]
 mod state;
 #[path = "daemon_workflow/webhook.rs"]

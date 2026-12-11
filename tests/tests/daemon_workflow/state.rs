@@ -53,12 +53,14 @@ fn audit_log_appends_across_writes() -> Result<()> {
         timestamp: 10,
         kind: AuditKind::WebhookDeploy,
         stack: Some("web_app".to_owned()),
+        actor: None,
         detail: "first deployment".to_owned(),
     })?;
     logger.append(&AuditEvent {
         timestamp: 20,
         kind: AuditKind::DriftRepair,
         stack: None,
+        actor: None,
         detail: "rewrote dynamic.yml".to_owned(),
     })?;
 
