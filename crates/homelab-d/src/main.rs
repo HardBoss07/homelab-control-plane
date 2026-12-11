@@ -132,12 +132,11 @@ async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
         std::env::var("HOMELAB_D_WEBHOOK_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".to_owned());
     let allow_public = std::env::var("HOMELAB_ALLOW_PUBLIC_WEBHOOK")
         .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
-    if !allow_public && (address.starts_with("0.0.0.0") || address.starts_with("[::]")) {
-        anyhow::bail!(
-            "HOMELAB_D_WEBHOOK_ADDR must bind loopback, not {address}; set HOMELAB_ALLOW_PUBLIC_WEBHOOK=1 to override"
-        );
-    }
-    let listener = tokio::net::TcpListener::bind(&address)
+    let bind_address = homelab_d::net::parse_guarded_bind(&address, allow_public)
+        .map_err(|error| anyhow::anyhow!(
+            "HOMELAB_D_WEBHOOK_ADDR {error}; set HOMELAB_ALLOW_PUBLIC_WEBHOOK=1 to override"
+        ))?;
+    let listener = tokio::net::TcpListener::bind(bind_address)
         .await
         .with_context(|| format!("failed to bind webhook listener on {address}"))?;
     tracing::info!(%address, "GitHub webhook endpoint listening");
@@ -155,10 +154,12 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
         format!("{tailscale}:8443")
     };
     let address = std::env::var("HOMELAB_WEB_ADDR").unwrap_or(default);
-    if address.starts_with("0.0.0.0") || address.starts_with("[::]") {
-        anyhow::bail!("HOMELAB_WEB_ADDR must bind a Tailscale or loopback address, not {address}");
-    }
-    let listener = tokio::net::TcpListener::bind(&address)
+    let bind_address = homelab_d::net::parse_guarded_bind(&address, false).map_err(|error| {
+        anyhow::anyhow!(
+            "HOMELAB_WEB_ADDR {error}; bind a Tailscale or loopback address"
+        )
+    })?;
+    let listener = tokio::net::TcpListener::bind(bind_address)
         .await
         .with_context(|| format!("failed to bind web console on {address}"))?;
     tracing::info!(%address, "operator web console listening");
@@ -187,9 +188,9 @@ async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {
     {
         let raw =
             std::env::var("HOMELAB_D_IPC_ADDR").unwrap_or_else(|_| "127.0.0.1:8788".to_owned());
-        let address = raw
-            .parse()
-            .with_context(|| format!("invalid HOMELAB_D_IPC_ADDR value '{raw}'"))?;
+        let address = homelab_d::net::parse_loopback_bind(&raw).map_err(|error| {
+            anyhow::anyhow!("HOMELAB_D_IPC_ADDR {error}; IPC must bind loopback")
+        })?;
         ipc::serve_tcp(context, address)
             .await
             .context("failed to serve the local IPC listener")

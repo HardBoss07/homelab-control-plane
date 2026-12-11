@@ -20,6 +20,7 @@ use crate::clock::{Clock, SystemClock};
 use crate::deploy::StackDeployer;
 use crate::error::DaemonResult;
 use crate::state::DaemonState;
+use crate::webhook::DeliveryCache;
 use crate::webhook::payload::{self, GitHubPayload, WebhookEvent};
 
 /// Cloudflare credentials required for remote drift reconciliation.
@@ -35,6 +36,7 @@ pub struct DaemonContext {
     manifest: RwLock<Manifest>,
     state: Mutex<DaemonState>,
     deploy_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    deliveries: Mutex<DeliveryCache>,
     audit: AuditLogger,
     deployer: Arc<dyn StackDeployer>,
     clock: Arc<dyn Clock>,
@@ -72,6 +74,7 @@ impl DaemonContext {
             manifest: RwLock::new(manifest),
             state: Mutex::new(state),
             deploy_locks: Mutex::new(HashMap::new()),
+            deliveries: Mutex::new(DeliveryCache::default()),
             audit,
             deployer,
             clock: Arc::new(SystemClock),
@@ -135,6 +138,14 @@ impl DaemonContext {
     #[must_use]
     pub fn webhook_secret(&self) -> &[u8] {
         self.webhook_secret.as_bytes()
+    }
+
+    /// Records a GitHub delivery id, returning false for a replay.
+    pub(crate) async fn record_delivery(&self, id: &str) -> bool {
+        self.deliveries
+            .lock()
+            .await
+            .check_and_record(id, crate::clock::now_unix())
     }
 
     /// Returns the audit logger.

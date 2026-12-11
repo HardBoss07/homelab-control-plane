@@ -5,9 +5,9 @@ mod logs;
 mod redact;
 mod rollback;
 mod routes;
+pub mod sessions;
 mod wizard;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
@@ -18,7 +18,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use hl_core::PathLayout;
 use hl_secrets::TotpGuard;
-use hl_wizard::WizardEngine;
 use serde_json::json;
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
@@ -27,13 +26,25 @@ use zeroize::Zeroizing;
 use crate::context::DaemonContext;
 use crate::error::DaemonError;
 
+/// Failed bearer attempts allowed before a temporary cooldown.
+pub const AUTH_MAX_FAILURES: u32 = 5;
+/// Cooldown duration after repeated failures, in seconds.
+pub const AUTH_COOLDOWN_SECS: u64 = 60;
+
+#[derive(Debug, Default)]
+struct AuthFailures {
+    failures: u32,
+    locked_until: u64,
+}
+
 /// Shared authentication, daemon context, and in-memory wizard sessions.
 pub struct WebState {
     pub(crate) context: Arc<DaemonContext>,
     token: Zeroizing<String>,
-    wizards: Mutex<HashMap<String, WizardEngine>>,
-    totp_seeds: Mutex<HashMap<String, Vec<u8>>>,
+    pub(crate) wizards: Mutex<sessions::WizardSessions>,
+    pub(crate) totp_seeds: Mutex<sessions::TotpSeeds>,
     pub(crate) totp_guard: TotpGuard,
+    auth_failures: Mutex<AuthFailures>,
 }
 
 impl std::fmt::Debug for WebState {
@@ -68,12 +79,14 @@ impl WebState {
     /// Builds state with an explicit bearer token.
     #[must_use]
     pub fn with_token(context: Arc<DaemonContext>, token: impl Into<String>) -> Self {
+        let totp_guard = TotpGuard::load(context.layout());
         Self {
             context,
             token: Zeroizing::new(token.into()),
-            wizards: Mutex::new(HashMap::new()),
-            totp_seeds: Mutex::new(HashMap::new()),
-            totp_guard: TotpGuard::default(),
+            wizards: Mutex::new(sessions::WizardSessions::default()),
+            totp_seeds: Mutex::new(sessions::TotpSeeds::default()),
+            totp_guard,
+            auth_failures: Mutex::new(AuthFailures::default()),
         }
     }
 
@@ -107,15 +120,33 @@ pub fn router(state: Arc<WebState>) -> Router {
 }
 
 async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: Next) -> Response {
+    let now = crate::clock::now_unix();
+    if now < state.auth_failures.lock().await.locked_until {
+        return ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many failed authentication attempts; retry later",
+        )
+        .into_response();
+    }
+
     let expected = state.token.as_bytes();
     let provided = bearer(&request);
     let allowed = match provided {
         Some(value) if !expected.is_empty() => value.as_bytes().ct_eq(expected).into(),
         _ => false,
     };
+    let mut failures = state.auth_failures.lock().await;
     if allowed {
+        failures.failures = 0;
+        failures.locked_until = 0;
+        drop(failures);
         next.run(request).await
     } else {
+        failures.failures = failures.failures.saturating_add(1);
+        if failures.failures >= AUTH_MAX_FAILURES {
+            failures.failures = 0;
+            failures.locked_until = now.saturating_add(AUTH_COOLDOWN_SECS);
+        }
         ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
     }
 }

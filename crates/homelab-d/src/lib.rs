@@ -9,6 +9,7 @@ pub mod git_sync;
 pub mod health;
 pub mod identity;
 pub mod ipc;
+pub mod net;
 pub mod scheduler;
 pub mod state;
 pub mod web;

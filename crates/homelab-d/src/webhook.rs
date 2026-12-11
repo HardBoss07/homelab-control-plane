@@ -1,6 +1,7 @@
 //! GitHub webhook signature verification and payload matching.
 
 pub mod payload;
+pub mod replay;
 pub mod router;
 
 use hmac::{Hmac, Mac};
@@ -8,6 +9,7 @@ use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
 pub use payload::matching_stacks;
+pub use replay::{DELIVERY_HEADER, DeliveryCache};
 pub use router::router;
 
 /// Canonical GitHub HMAC signature header.

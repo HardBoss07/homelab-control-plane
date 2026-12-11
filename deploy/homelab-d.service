@@ -7,7 +7,9 @@ Requires=docker.service
 
 [Service]
 Type=simple
-User=root
+User=homelab
+Group=homelab
+SupplementaryGroups=docker
 ExecStart=/usr/local/bin/homelab-d
 Restart=on-failure
 RestartSec=5s
@@ -18,15 +20,15 @@ LoadCredentialEncrypted=age-identity:/etc/credstore.encrypted/homelab-age.cred
 
 Environment=HOMELAB_ROOT=/srv/homelab
 Environment=HOMELAB_D_WEBHOOK_ADDR=127.0.0.1:8787
-Environment=HOMELAB_D_SOCKET=/run/homelab-d.sock
+Environment=HOMELAB_D_SOCKET=/run/homelab-d/homelab-d.sock
 Environment=RUST_LOG=info
 
-# Keep the daemon unprivileged beyond the Docker socket and host paths it owns.
+# Run as a dedicated service account with group-scoped Docker socket access.
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true
-ReadWritePaths=/srv/homelab /run
+ReadWritePaths=/srv/homelab
 RuntimeDirectory=homelab-d
 RuntimeDirectoryMode=0750
 

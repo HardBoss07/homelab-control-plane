@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as RoutePath, State};
+use axum::http::StatusCode;
 use hl_secrets::TotpSeed;
 use hl_wizard::{StepOutcome, WizardEngine, WizardEvent, WizardStep};
 use serde::Deserialize;
@@ -34,7 +35,13 @@ pub(super) async fn start(
         }
     };
     let value = describe(&state, &id, &mut engine, false).await?;
-    state.wizards.lock().await.insert(id, engine);
+    if let Err(engine) = state.wizards.lock().await.insert(id, engine, created_at) {
+        engine.discard()?;
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many active wizard sessions; finish or abort one first",
+        ));
+    }
     Ok(Json(value))
 }
 
@@ -44,7 +51,7 @@ pub(super) async fn inspect_session(
 ) -> Result<Json<Value>, ApiError> {
     let mut guard = state.wizards.lock().await;
     let engine = guard
-        .get_mut(&id)
+        .get_mut(&id, now_unix())
         .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
     let value = describe(&state, &id, engine, false).await?;
     Ok(Json(value))
@@ -58,7 +65,7 @@ pub(super) async fn submit(
     let outcome = {
         let mut guard = state.wizards.lock().await;
         let engine = guard
-            .get_mut(&id)
+            .get_mut(&id, now_unix())
             .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
         engine.apply(event, state.context.vault())?
     };
@@ -67,7 +74,7 @@ pub(super) async fn submit(
     }
     let mut guard = state.wizards.lock().await;
     let engine = guard
-        .get_mut(&id)
+        .get_mut(&id, now_unix())
         .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
     let value = describe(
         &state,
@@ -122,9 +129,9 @@ async fn describe(
     let mut extra = Value::Null;
 
     if step == Some(WizardStep::TotpEnrollment) {
-        let seed = pending_seed(state, id).await;
-        event_template = json!({ "TotpEnrollment": { "seed": seed } });
-        if let Ok(enrollment) = TotpSeed::from_bytes(seed) {
+        let seed = state.totp_seeds.lock().await.get_or_create(id, now_unix());
+        event_template = json!({ "TotpEnrollment": { "seed": seed.as_slice() } });
+        if let Ok(enrollment) = TotpSeed::from_slice(&seed) {
             let issuer = session
                 .node_data()
                 .and_then(|data| data.node_name.clone())
@@ -159,14 +166,6 @@ async fn describe(
     }))
 }
 
-async fn pending_seed(state: &WebState, id: &str) -> Vec<u8> {
-    let mut seeds = state.totp_seeds.lock().await;
-    let entry = seeds
-        .entry(id.to_owned())
-        .or_insert_with(|| TotpSeed::generate().secret_bytes().to_vec());
-    entry.clone()
-}
-
 fn template(step: Option<WizardStep>) -> Value {
     match step {
         Some(WizardStep::NodeIdentity) => json!({ "NodeIdentity": { "name": "" } }),
@@ -196,9 +195,6 @@ fn template(step: Option<WizardStep>) -> Value {
 }
 
 fn new_session_id() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or_default();
-    format!("web-{nanos}")
+    let bytes: [u8; 16] = rand::random();
+    format!("web-{}", hex::encode(bytes))
 }

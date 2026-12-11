@@ -11,8 +11,7 @@ use crate::scheduler::{ReconcileSummary, reconcile_pass};
 use crate::state::DaemonState;
 
 /// Default Unix domain socket path used by systemd deployments.
-#[cfg(unix)]
-pub const DEFAULT_SOCKET_PATH: &str = "/run/homelab-d.sock";
+pub const DEFAULT_SOCKET_PATH: &str = "/run/homelab-d/homelab-d.sock";
 
 /// Request sent by `hl-cli` or `hl-tui` over the local socket.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,6 +212,11 @@ pub async fn serve_tcp(
 ) -> DaemonResult<()> {
     use tokio::net::TcpListener;
 
+    if !address.ip().is_loopback() {
+        return Err(DaemonError::Ipc(format!(
+            "refusing to bind unauthenticated IPC to non-loopback address {address}"
+        )));
+    }
     let listener = TcpListener::bind(address).await.map_err(ipc_io)?;
     tracing::info!(%address, "local IPC listening");
     loop {

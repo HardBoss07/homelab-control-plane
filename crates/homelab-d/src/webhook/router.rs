@@ -36,6 +36,21 @@ async fn handle(
         return error_response(StatusCode::UNAUTHORIZED, "invalid signature");
     }
 
+    let delivery = headers
+        .get(super::DELIVERY_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let Some(delivery) = delivery else {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "missing X-GitHub-Delivery header",
+        );
+    };
+    if !context.record_delivery(delivery).await {
+        return error_response(StatusCode::CONFLICT, "duplicate GitHub delivery");
+    }
+
     let event = headers
         .get("x-github-event")
         .and_then(|value| value.to_str().ok())
