@@ -1,205 +1,183 @@
-# PLAN.md - Homelab Control Plane Implementation Plan
+# Implementation Plan: homelab-control-plane
 
-This document tracks the step-by-step implementation of the Homelab Control Plane from workspace foundation through v1.0 release and v1.x extensions.
+## 1. Vision & Scope
 
-Status markers:
+`homelab-control-plane` is a self-hosted, zero-trust homelab orchestrator written in Rust. Phases 1 through 10 established the core workspace (`hl-core`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-inspect`, `hl-backup`, `hl-log`, `hl-tui`, `hl-mcp`, `hl-wizard`, `hl-cli`, `hl-web`, `homelab-d`, and `xtask`), closed all Phase 2 security audit findings (`F-01` to `F-03`, `H-01` to `H-07`), and consolidated shared constants across crates.
 
-- `[x]` Completed and verified with `cargo xtask ci`
-- `[ ]` Pending implementation
+Phases 11 through 14 transform the control plane into a zero-maintenance, turnkey appliance with:
 
----
-
-## Phase 0: Workspace Foundation and Core Primitives (`hl-core`, `xtask`, `homelab-tests`)
-
-- [x] Initialize 12-crate Cargo workspace (`edition = "2024"`, Rust `1.100.0`, Apache-2.0) with strict workspace Clippy lints (`unwrap_used`, `expect_used`, `panic` denied in non-test code)
-- [x] Configure `rust-toolchain.toml`, `clippy.toml`, `.gitattributes` (CRLF normalization), and `.gitignore`
-- [x] Author foundational documentation (`AGENTS.md`, `ARCHITECTURE.md`, `IDEAS.md`, `example.homelab.toml`)
-- [x] Implement `xtask` automation (`cargo xtask arch`, `fmt`, `test`, `ci`) enforcing SRP (`<= 250` lines per file), modern module paths (no `mod.rs`), and centralized testing
-- [x] Implement `hl-core` (`PathLayout`, `atomic_write`, `atomic_write_secret`, `sha256_hex`, `Manifest` parser/validator)
-- [x] Create centralized `homelab-tests` crate (`tests/lib.rs` with `TestEnv` and `tests/tests/core_workflow.rs`)
+- Zero-linger ephemeral secret handling in memory (`zeroize`) and RAM-backed (`tmpfs`) runtime `.env` materialization.
+- Zero-trust external webhook routing (`https://control.<domain>/webhooks/{provider}`) behind `cloudflared` and Traefik, paired with digest-pinned automatic container updates and health-check rollbacks.
+- Guided, step-by-step Web UI and CLI onboarding (`init` and `add`) with strict typed form validation, zero raw JSON inputs, and automatic Compose `${VAR}` secret extraction.
+- Persistent event journaling, multi-facet log filtering, weekly Restic integrity verification, and TOTP-gated one-click stack restores.
 
 ---
 
-## Phase 1: Pure-Rust Secrets Vault, TOTP Gate, and Scoped `.env` Engine (`hl-secrets`)
+## 2. Non-Negotiable Architectural & Security Invariants
 
-Goal: Store `[admin]` and `[stacks.<name>]` secrets encrypted at rest using pure-Rust `age`, enforce RFC 6238 TOTP verification for privileged actions, materialize least-privilege `0600` `.env` files, and pack portable recovery bundles.
+Every phase must preserve these invariants (verified by `cargo xtask arch` and `cargo xtask ci`):
 
-- [x] **Error & Data Models (`crates/hl-secrets/src/error.rs`, `src/vault_model.rs`)**
-  - [x] Define `SecretsError` with `thiserror` (encryption/decryption failure, invalid TOTP code, missing key, I/O error)
-  - [x] Define `VaultData` struct separating `admin: BTreeMap<String, String>` from `stacks: BTreeMap<String, BTreeMap<String, String>>`
-  - [x] Wrap decrypted secret values and passphrases in `zeroize::Zeroizing`
-- [x] **Pure-Rust `age` Encryption (`crates/hl-secrets/src/vault.rs`)**
-  - [x] Implement `age::x25519` identity generation and `vault.age` encrypt/decrypt routines without external `gpg` binaries
-  - [x] Implement passphrase-based `age::scrypt` encryption/decryption for portable recovery bundles
-  - [x] Persist `vault.age` atomically via `hl_core::atomic_write_secret` (`0600` permissions)
-- [x] **RFC 6238 TOTP Gate (`crates/hl-secrets/src/totp.rs`)**
-  - [x] Implement `totp-rs` 20-byte seed generation, `otpauth://` URI formatting, and ASCII terminal QR rendering
-  - [x] Store encrypted TOTP seed in `secrets/totp.age`
-  - [x] Implement time-window verification (`verify_code`) with clock-skew tolerance for standard authenticator apps
-- [x] **Scoped `.env` Materializer & Recovery Bundles (`crates/hl-secrets/src/env_writer.rs`, `src/bundle.rs`)**
-  - [x] Render `/srv/homelab/runtime/stacks/<stack>/.env` (`0600`) containing only keys listed in the stack's `secrets` array
-  - [x] Escape special characters and multiline values safely for Docker Compose `.env` parsing
-  - [x] Implement `export_recovery_bundle` and `import_recovery_bundle` packing `config/` and `secrets/` into a single `scrypt`-encrypted `.age` archive gated by TOTP verification
-- [x] **Centralized Tests (`tests/tests/secrets_workflow.rs`)**
-  - [x] Verify round-trip `x25519` vault encryption, secret isolation between stacks, TOTP code verification, and `scrypt` recovery bundle export/import
-
----
-
-## Phase 2: Upstream Repository Inspection and Preset Catalog (`hl-inspect`)
-
-Goal: Inspect self-written Git repositories and vendored presets as read-only inputs so users never have to edit upstream files or fork repositories.
-
-- [x] **Inspection Models & Error Types (`crates/hl-inspect/src/error.rs`, `src/model.rs`)**
-  - [x] Define `InspectError` and `InspectedSource` (detected strategy: `ComposeRepo`, `DockerfileRepo`, or `PresetImage`)
-  - [x] Represent discovered services, exposed ports, volume mount targets, database engine types (`postgres`, `mysql`, `mariadb`, `redis`), and required environment keys
-- [x] **Compose & Dockerfile Parsers (`crates/hl-inspect/src/compose_parser.rs`, `src/dockerfile_parser.rs`)**
-  - [x] Parse upstream `docker-compose.yml` / `compose.yaml` using `serde_yaml_ng` to extract services, ports, named/host volumes, and database images
-  - [x] Parse `Dockerfile` `EXPOSE` instructions when no Compose file is present
-- [x] **Environment Template Discovery (`crates/hl-inspect/src/env_parser.rs`)**
-  - [x] Parse `.env.example` / `.env.sample` files to extract variable names, default values, and comments
-  - [x] Classify variables automatically (database credentials, JWT/encryption secrets, public URLs, general config) to guide auto-generation in the wizard
-- [x] **Vendored App Preset Catalog (`crates/hl-inspect/src/presets.rs`)**
-  - [x] Define built-in preset blueprints (Nextcloud, Jellyfin, Vaultwarden, Portainer, Immich, Forgejo) with default images, ports, volume paths, and backup hooks
-  - [x] Support loading custom user presets from `/srv/homelab/config/presets/*.toml`
-- [x] **Centralized Tests (`tests/tests/inspect_workflow.rs`)**
-  - [x] Test Compose multi-service detection, database type inference, `.env.example` key extraction, and preset loading
+1. **Zero-Trust Network Boundary:**
+   - Zero naive port forwarding on the host or router. All external traffic enters through `cloudflared` (and/or Tailscale CGNAT `100.64.0.0/10`) and terminates at Traefik with zero published host ports.
+   - `homelab-d` binds exclusively to loopback (`127.0.0.1`) and the node Tailscale IP. Public admin endpoints (such as `/webhooks/{provider}`) are routed explicitly through Traefik to `127.0.0.1:8787`, while interactive control-plane routes require Cloudflare Access / Tailscale plus TOTP-authenticated sessions.
+2. **Zero-Linger Secret Lifecycle:**
+   - Plaintext secrets and the `age` master identity are never cached in long-lived daemon state (`AppState`) and never written to persistent disk.
+   - Every secret buffer and master key uses `zeroize::Zeroizing<T>` (no `Clone` on secret wrappers, no `format!` heap copies of raw secrets).
+   - `vault.age` is decrypted strictly per operation inside the narrowest possible lexical scope so secret bytes are wiped immediately after the exact operation (HMAC check, Cloudflare API call, or runtime `.env` write) completes.
+   - Runtime stack `.env` files are materialized exclusively onto a `0700` RAM-backed `tmpfs` directory (`/run/homelab-d/env/<stack>.env` with mode `0600`).
+3. **Strict Typed Form & Input Validation:**
+   - Raw JSON input fields (`event-json`) are completely eliminated from `hl-web`.
+   - Every CLI prompt, Web UI form step, and HTTP API payload is deserialized into strongly typed Rust structs and validated server-side (and mirrored client-side) against strict allowlists (DNS hostnames, CGNAT `100.64.0.0/10` IPs, TCP ports `1..=65535`, email addresses, 5-field cron expressions, safe relative paths, and injection rejection for newlines, shell metacharacters, and HTML/YAML control sequences).
+4. **Codebase & Module Discipline:**
+   - Every `.rs` file under `crates/` and `xtask/` is `<= 250` lines.
+   - Rust 2018 module paths only (`foo.rs` and `foo/bar.rs`); `mod.rs` files are forbidden.
+   - Production code forbids `.unwrap()`, `.expect(`, `panic!`, `todo!`, `unimplemented!`, and `unsafe`.
+   - All tests live in the centralized `tests/tests/` integration suite (no inline `#[cfg(test)]` modules in `crates/`).
+   - `hl-web` remains 100% self-contained in Rust (`include_str!`) with zero Node.js/npm build dependencies and strict per-response CSP nonces.
 
 ---
 
-## Phase 3: Crash-Safe Transactional Wizard State Machine (`hl-wizard`)
+## 3. Completed Baseline (Phases 1 to 10 + Security & Refactoring)
 
-Goal: Provide a UI-agnostic finite state machine for interactive service onboarding and node initialization with enforced prerequisite gates and `.wizard.tmp` crash recovery.
-
-- [x] **State Machine & Persistence (`crates/hl-wizard/src/error.rs`, `src/machine.rs`, `src/journal.rs`)**
-  - [x] Define serializable `WizardSession` structs for `InitNodeFlow` and `AddStackFlow`
-  - [x] Persist state transitions atomically to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step
-  - [x] Implement transaction scanner (`list_pending_transactions`, `resume_transaction`, `discard_transaction`)
-- [x] **Enforced Prerequisite Gates (`crates/hl-wizard/src/gates.rs`)**
-  - [x] Implement immediate validation hooks on step transitions
-  - [x] Trigger inline admin Cloudflare credential sub-flow whenever `public` or `zero-trust` exposure is selected and `vault.age` lacks verified Cloudflare credentials
-- [x] **Step Reducers & Atomic Commit (`crates/hl-wizard/src/flows/init.rs`, `src/flows/add_stack.rs`, `src/commit.rs`)**
-  - [x] Implement `InitNodeFlow` steps (node identity, root domain, Tailscale IP, TOTP enrollment, optional Cloudflare/Restic admin credentials)
-  - [x] Implement `AddStackFlow` steps (source selection, inspected service/port multi-select, exposure tier, scoped secrets with auto-generation option, volume mappings, database backup hook)
-  - [x] Commit completed sessions atomically to `vault.age` and `homelab.toml` before deleting the `.wizard.tmp` journal
-- [x] **Centralized Tests (`tests/tests/wizard_workflow.rs`)**
-  - [x] Simulate mid-wizard crash at Step 3, verify `.wizard.tmp` recovery, verify discard cleanup, and verify Cloudflare prerequisite gate interruption/resumption
+- **Core & Secrets (`hl-core`, `hl-secrets`):** `manifest.toml` schema, `PathLayout`, atomic file writes (`0700` secrets dir, `0600` files), `age` encryption unlocked via `systemd-creds`, TOTP enrollment and verification with replay protection and persistent lockout state, and shared `hl-core::constants`.
+- **Docker, Ingress, Backup & Inspection (`hl-docker`, `hl-ingress`, `hl-backup`, `hl-inspect`):** Compose lifecycle runner, Traefik file-provider config generator (`HTTPS_PORT = 443`, `DNS_RESOLVER = "1.1.1.1:53"`), Cloudflare DNS + Tunnel + Access reconciliation with stale policy cleanup, Restic snapshot wrapper, and built-in app presets (Nextcloud, Jellyfin, Vaultwarden, Portainer, Immich, Forgejo).
+- **Daemon & Interfaces (`homelab-d`, `hl-cli`, `hl-tui`, `hl-web`, `hl-mcp`, `hl-log`):** Unprivileged `systemd` daemon (`User=homelab`), Unix domain socket IPC (`0600`), GitHub HMAC webhook receiver with delivery-ID replay cache, cron backup scheduler, TUI monitor, MCP stdio/IPC bridge with secret redaction, and CSP-hardened web console.
 
 ---
 
-## Phase 4: Docker Engine Lifecycle and Override Generator (`hl-docker`)
+## 4. Upcoming Roadmap
 
-Goal: Generate thin Compose override files and manage container builds, pulls, health checks, and metrics via Docker Engine without touching upstream repositories.
+### Phase 11: Ephemeral Secret Hardening & `tmpfs` Runtime `.env`
 
-- [x] **Compose & Override Renderer (`crates/hl-docker/src/error.rs`, `src/render.rs`)**
-  - [x] Generate `/srv/homelab/runtime/stacks/<stack>/compose.override.yml` for upstream Compose repos (attaching routed services to `proxy-net`, binding `/srv/homelab/data/<stack>/<subpath>`, injecting `.env`)
-  - [x] Generate standalone `compose.yml` files for `Dockerfile`-only repos and vendored presets
-  - [x] Ensure shared external network (`proxy-net`) exists before starting stacks
-- [x] **Docker Compose & Bollard Runtime (`crates/hl-docker/src/compose_runner.rs`, `src/engine.rs`)**
-  - [x] Execute `docker compose -f <upstream> -f <override> up -d --remove-orphans`, `pull`, `build`, and `down` cleanly
-  - [x] Connect to Docker Engine via `bollard` to query container health status, image digests, uptime, CPU%, and memory usage
-  - [x] Stream container stdout/stderr logs asynchronously for `hl-log`, `hl-tui`, and `hl-mcp`
-- [x] **Centralized Tests (`tests/tests/docker_render.rs`)**
-  - [x] Verify generated `compose.override.yml` and standalone `compose.yml` YAML structure, volume paths, and network attachments
+**Goal:** Guarantee that decrypted secrets and the `age` master identity exist in RAM only for the exact operation that requires them, are deterministically wiped on drop, and never touch persistent storage.
 
----
+**Crates & Files:**
 
-## Phase 5: Zero-Port-Forwarding Ingress and Drift Reconciler (`hl-ingress`)
+- `Cargo.toml` (workspace `zeroize` dependency)
+- `crates/hl-secrets/src/` (`vault.rs`, `totp.rs`, `env_materializer.rs`)
+- `crates/hl-ingress/src/cloudflare/client.rs`
+- `crates/hl-wizard/src/commit/`
+- `crates/homelab-d/src/` (`context.rs`, `webhook.rs`, `web/wizard.rs`, `main.rs`)
+- `deploy/homelab-d.service` (`RuntimeDirectory=homelab-d`, `RuntimeDirectoryMode=0700`)
+- `tests/tests/secrets_workflow/`
 
-Goal: Compile routes from `homelab.toml` into atomic Traefik configurations and Cloudflare Tunnel/DNS rules with zero router port forwarding and automatic drift healing.
+**Deliverables:**
 
-- [x] **Traefik `dynamic.yml` Compiler (`crates/hl-ingress/src/error.rs`, `src/traefik.rs`)**
-  - [x] Compile `public` and `zero-trust` routes onto Traefik `websecure` entrypoint with security header middlewares (`HSTS`, `nosniff`, `SAMEORIGIN`)
-  - [x] Compile `tailscale` routes onto dedicated `tailscale` entrypoint bound strictly to `node.tailscale_ip` with Cloudflare DNS-01 TLS
-  - [x] Write `/srv/homelab/runtime/traefik/dynamic.yml` atomically via `.tmp` rename for zero-downtime hot reload
-- [x] **Cloudflare Tunnel & DNS Reconciler (`crates/hl-ingress/src/cloudflare.rs`)**
-  - [x] Define `IngressProvider` trait so Cloudflare API calls can be mocked in offline CI tests
-  - [x] Implement Cloudflare REST API client (`reqwest`) to update `cfd_tunnel` ingress rules (`PUT /accounts/{id}/cfd_tunnel/{id}/configurations`)
-  - [x] Create/update proxied `CNAME` records (`<subdomain>.<domain> -> <tunnel_id>.cfargotunnel.com`) and remove orphaned records
-  - [x] Attach Cloudflare Access policies for routes marked `exposure = "zero-trust"`
-- [x] **Drift Detection Engine (`crates/hl-ingress/src/reconciler.rs`)**
-  - [x] Compute SHA-256 digest of desired routing state and reconcile discrepancies against local `dynamic.yml` and live Cloudflare Tunnel config
-- [x] **Centralized Tests (`tests/tests/ingress_workflow.rs`)**
-  - [x] Verify Traefik `dynamic.yml` generation across all 4 exposure tiers and test Cloudflare sync + orphan DNS cleanup using a mock `IngressProvider`
+1. Add `zeroize` (with `derive`) to workspace dependencies and wrap all decrypted secret values, API tokens, TOTP seeds, webhook secrets, and `age` identity strings in `Zeroizing<String>` or `Zeroizing<Vec<u8>>` without `Clone`.
+2. Refactor `hl-secrets` vault accessors into scoped closure/callback helpers (e.g., `with_secret(key, |secret: &Zeroizing<String>| -> Result<T>)`) that read the `systemd-creds` key, decrypt `vault.age`, invoke the callback, and drop/zeroize both key and plaintext immediately upon return.
+3. Remove any cached plaintext credentials from `homelab-d` `AppContext`; update Cloudflare reconciliation, webhook HMAC verification, and stack deployment to invoke `with_secret` per operation.
+4. Relocate runtime materialized `.env` files from persistent disk to `/run/homelab-d/env/<stack>.env` (`0700` parent directory, `0600` file permissions) backed by `tmpfs`, updating generated `docker-compose` / `env_file` references and cleaning up `.env` files immediately after `docker compose up -d` or on stack removal.
+
+**Acceptance Criteria:**
+
+- Zero persistent `.env` files containing plaintext secrets exist under `/srv/homelab`.
+- `cargo xtask arch` and `cargo test --workspace --no-fail-fast` pass, including regression tests verifying `tmpfs` `.env` creation, `0600` permissions, and cleanup.
 
 ---
 
-## Phase 6: Deterministic Backups and CI Disaster-Recovery Suite (`hl-backup`)
+### Phase 12: Multi-Provider Webhooks & Safe Digest-Pinned Image Updater
 
-Goal: Guarantee that wiping the server OS and restoring from a portable recovery bundle + Restic repository reconstructs every database, file volume, and route deterministically.
+**Goal:** Eliminate polling overhead for custom and vendored software via authenticated public webhook routing while automating safe, rollback-protected container image updates and host OS update visibility.
 
-- [x] **Pre-Backup Hook & Restic Runner (`crates/hl-backup/src/error.rs`, `src/snapshot.rs`)**
-  - [x] Execute stack `pre_hook` database dumps (`pg_dump`, `mysqldump`) into `/srv/homelab/staging/<stack>/`
-  - [x] Run `restic backup` against `/srv/homelab/data/` and `/srv/homelab/staging/` with credentials injected via environment variables
-  - [x] Purge `/srv/homelab/staging/` immediately after snapshot completion and apply retention pruning (`forget --prune`)
-- [x] **Deterministic Restore Engine (`crates/hl-backup/src/restore.rs`)**
-  - [x] Recreate `/srv/homelab` directory tree from a decrypted recovery bundle
-  - [x] Restore latest (or specified) Restic snapshot into `/srv/homelab/data/` and `/srv/homelab/staging/`
-  - [x] Materialize `.env` files, compile Traefik/Cloudflare routes, and boot stacks in dependency order
-- [x] **Automated CI Wipe-and-Restore Test (`tests/tests/disaster_recovery.rs`)**
-  - [x] Initialize an ephemeral `TestEnv`, populate sample data and secrets, run backup + recovery bundle export, wipe `data/` and `runtime/`, execute bootstrap restore, and assert byte-for-byte data and config hash parity
+**Crates & Files:**
 
----
+- `crates/hl-core/src/` (`manifest.rs`, `constants.rs`)
+- `crates/hl-ingress/src/` (`traefik.rs`, `cloudflare.rs`)
+- `crates/hl-docker/src/` (`engine.rs`, `updater.rs`)
+- `crates/homelab-d/src/` (`webhook.rs`, `webhook/router.rs`, `webhook/providers.rs`, `scheduler.rs`, `health.rs`)
+- `deploy/homelab-d.service`
+- `tests/tests/daemon_workflow/`
 
-## Phase 7: Interactive Operator CLI (`hl-cli`) and Production Host Migration
+**Deliverables:**
 
-Goal: Deliver the primary operator CLI built around multiple-choice `inquire` prompts and migrate the live homelab server onto `/srv/homelab`.
+1. **Configurable Admin Subdomain & Webhook Route:**
+   - Extend `IngressConfig` in `manifest.toml` with an optional `admin_subdomain` (default `"control"`, e.g., `control.<root_domain>`).
+   - Configure Cloudflare Tunnel + Traefik routing so `https://<admin_subdomain>.<domain>/webhooks/*` forwards through Traefik to `127.0.0.1:8787`, while all other paths on `<admin_subdomain>.<domain>` require Cloudflare Access Zero-Trust or Tailscale access.
+2. **Multi-Provider Webhook Verification & Dispatch (`/webhooks/{provider}`):**
+   - Support `github`, `forgejo`, `registry` (GHCR / Docker Hub / OCI push events), and `generic` (authenticated trigger for a named stack).
+   - Authenticate every request (HMAC-SHA256 signature header or constant-time bearer/query token loaded via `with_secret`) and check replay IDs BEFORE deserializing request bodies; return `401 Unauthorized` on invalid auth and `409 Conflict` on replayed delivery IDs.
+   - Route matched repository events to Git sync + redeploy and matched image events to the safe image updater.
+3. **Safe Digest-Pinned Image Updater & Auto-Rollback:**
+   - Add per-stack `update` policy in `manifest.toml` (`mode = "pinned_digest" | "manual" | "floating"`, `schedule = "0 2 * * 1"`, `pre_update_backup = true`, `health_timeout_secs = 60`).
+   - In `pinned_digest` mode, pull the updated digest for the configured tag without crossing major/minor tag boundaries, record the previous image digest, optionally trigger a Restic backup, run `docker compose up -d`, and poll container health for `health_timeout_secs`. Automatically revert to the previous digest and re-run `docker compose up -d` if any container becomes unhealthy or exits.
+   - Support optional slow-interval registry polling (e.g., every 6 hours) only for stacks explicitly opted in when upstream registries cannot send webhooks.
+4. **Host OS Maintenance Monitor:**
+   - Keep `homelab-d` unprivileged (`User=homelab`). Read `/var/run/reboot-required` and `/var/lib/update-notifier/updates-available` (when present) in `homelab-d/src/health.rs` to surface pending OS security updates and reboot-required status in `hl-web` and `hl-tui`.
 
-- [x] **CLI Command Surface (`crates/hl-cli/src/main.rs`, `src/prompts.rs`)**
-  - [x] `hl-cli init`: Guided initial node setup, `age` vault creation, and TOTP QR enrollment
-  - [x] `hl-cli add`: Multiple-choice service onboarding wizard with automatic `.wizard.tmp` resume prompt
-  - [x] `hl-cli resume` / `hl-cli discard`: Manage interrupted wizard sessions
-  - [x] `hl-cli apply` / `hl-cli status` / `hl-cli rollback <stack>`: Reconcile state, inspect health, and revert deployments
-  - [x] `hl-cli secret set|rotate|list`: Manage admin and stack secrets without exposing plaintext in shell history
-  - [x] `hl-cli backup` / `hl-cli export-bundle` / `hl-cli bootstrap`: Disaster recovery lifecycle commands
-- [ ] **Production Migration Checklist**
-  - [ ] Run `hl-cli init` on the production server to initialize `/srv/homelab`
-  - [ ] Onboard core ingress (`traefik` + `cloudflared`), self-written web applications, and vendored services via `hl-cli add`
-  - [ ] Verify public routes, Zero Trust routes, and Tailscale-only routes, then retire legacy manual scripts and root `docker-compose.yml`
+**Acceptance Criteria:**
 
----
-
-## Phase 8: Axum Control Daemon, Webhooks, and JSON State Persistence (`homelab-d`)
-
-Goal: Run a lightweight background systemd daemon that automates Git deployments, heals routing drift, schedules backups, and persists state in atomic JSON and append-only JSONL files without external database dependencies.
-
-- [x] **JSON State & Append-Only Audit Store (`crates/hl-core/src/layout.rs`, `crates/homelab-d/src/state.rs`, `src/audit.rs`)**
-  - [x] Replace `state_db_path()` in `hl_core::PathLayout` with `state_path()` (`runtime/state.json`) and `audit_log_path()` (`runtime/audit.jsonl`)
-  - [x] Implement `DaemonState` persisted atomically via `hl_core::atomic_write_str` to `runtime/state.json`, tracking capped per-stack deployment history (`DeploymentRecord` with image digests for rollback) and last reconcile/backup timestamps
-  - [x] Implement append-only `AuditLogger` writing newline-delimited JSON entries (`AuditEvent`) to `runtime/audit.jsonl` for drift repairs, webhook deployments, and TOTP-authenticated actions
-- [x] **GitHub Webhook & Git Poller (`crates/homelab-d/src/webhook.rs`, `src/git_sync.rs`)**
-  - [x] Expose `POST /webhooks/github` on Axum and verify `X-Hub-Signature-256` HMAC signatures against `admin.github_webhook_secret`
-  - [x] Trigger `docker compose pull` (`ghcr`) or shallow fetch + rebuild (`local`) exclusively for the affected stack and record the deployed image digest in `runtime/state.json`
-- [x] **Background Scheduler & Local IPC (`crates/homelab-d/src/scheduler.rs`, `src/ipc.rs`, `src/main.rs`)**
-  - [x] Run periodic ingress drift reconciliation loop (`reconcile_interval_secs`) and scheduled Restic backups, appending drift repairs to `runtime/audit.jsonl`
-  - [x] Listen on a local Unix domain socket (`/run/homelab-d.sock` on Unix, with a cross-platform IPC transport trait for Windows/CI tests) so `hl-cli` and `hl-tui` can query `DaemonState` and trigger immediate reconciliations without unauthenticated HTTP ports
-  - [x] Provide systemd unit file (`deploy/homelab-d.service`) using `LoadCredentialEncrypted` for master key injection
-- [x] **Centralized Tests (`tests/tests/daemon_workflow.rs`)**
-  - [x] Verify atomic `state.json` deployment history capping and rollback digest lookup, append-only `audit.jsonl` event logging, GitHub webhook HMAC-SHA256 verification, and local IPC reconcile requests
+- Regression tests in `tests/tests/daemon_workflow/` verify pre-parse `401` rejection across all four webhook providers, `409` replay rejection, `pinned_digest` update success, and automatic rollback on simulated unhealthy container status.
+- `cargo xtask arch` and `cargo test --workspace --no-fail-fast` pass.
 
 ---
 
-## Phase 9: Terminal Dashboard, Cross-Stack Log Tailer, and MCP Server (`hl-tui`, `hl-log`, `hl-mcp`)
+### Phase 13: Guided Web/CLI Onboarding & Strict Typed Form Validation
 
-Goal: Provide fast terminal observability and safe AI-assisted diagnostics over MCP.
+**Goal:** Deliver a beginner-friendly, end-to-end setup and service-addition workflow in both `hl-web` and `hl-cli` backed by `hl-wizard`, eliminating raw JSON inputs and enforcing strict validation against injection on every field.
 
-- [x] **Cross-Stack Log Tailer (`crates/hl-log/src/main.rs`, `src/filter.rs`)**
-  - [x] Multiplex color-coded container logs across all or selected stacks with severity filtering, regex search, and `--since` time windows
-- [x] **Ratatui Live Monitor (`crates/hl-tui/src/main.rs`, `src/ui.rs`)**
-  - [x] Display live stack health, CPU/memory bars, active Traefik/Cloudflare routes with exposure badges, recent deployments from `runtime/state.json`, and scrollable container logs
-- [x] **Model Context Protocol Server (`crates/hl-mcp/src/lib.rs`, `src/tools.rs`)**
-  - [x] Expose read-only MCP tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) and TOTP-gated action tools (`reconcile_stack`, `trigger_backup`)
-  - [x] Enforce strict redaction so MCP responses never leak `.env` values, `identity.key`, or `vault.age` contents
-- [x] **Centralized Tests (`tests/tests/observability_mcp.rs`)**
-  - [x] Verify log severity/regex filtering, TUI state snapshot rendering, MCP secret redaction, and TOTP gating on mutating MCP tools
+**Crates & Files:**
+
+- `crates/hl-core/src/validation.rs` (shared strict validators)
+- `crates/hl-inspect/src/` (`presets.rs`, `compose_scanner.rs`)
+- `crates/hl-wizard/src/` (`flows/init.rs`, `flows/add.rs`, `events.rs`, `validation.rs`)
+- `crates/hl-cli/src/wizard/` (`init.rs`, `add.rs`)
+- `crates/hl-web/src/` (`lib.rs`, `routes.rs`, `ui/index.html`, `ui/styles.css`, `ui/app.js`, `ui/wizard.js`)
+- `tests/tests/wizard_workflow/` and `tests/tests/web_console/`
+
+**Deliverables:**
+
+1. **Strict Validation Layer (`hl-core::validation`):**
+   - Implement reusable, non-panicking validators for stack names (`[a-z0-9][a-z0-9-]{0,62}`), hostnames/subdomains, Tailscale CGNAT IPs (`100.64.0.0/10`), TCP ports (`1..=65535`), email addresses, 5-field cron schedules, Git HTTPS URLs, and safe volume/mount paths (rejecting `..`, null bytes, control characters, and shell/YAML injection sequences).
+   - Remove the raw `event-json` textarea and untyped JSON wizard endpoint from `hl-web`; replace them with typed HTTP form/JSON endpoints (`POST /api/wizard/init/step`, `POST /api/wizard/add/step`) that validate every field before mutating wizard state.
+2. **Lean `init` Onboarding Flow:**
+   - Guide the operator through node name, root domain, Tailscale IP (`100.64.0.0/10`), Cloudflare API token, and Zone ID.
+   - Perform a live Cloudflare API permission/zone check before encrypting the token into `vault.age`, generate the TOTP secret + QR code for authenticator enrollment, and bootstrap Traefik + `cloudflared` + `control.<domain>`.
+3. **Full Guided `add` Service Flow & Compose Secret Scanner:**
+   - Support three service sources in both Web UI and CLI:
+     1. **Built-in App Preset** (Nextcloud, Jellyfin, Vaultwarden, Portainer, Immich, Forgejo, plus custom presets).
+     2. **Git Repository URL** (with branch and webhook provider selection).
+     3. **Uploaded / Pasted `docker-compose.yml`** (parsed and validated against dangerous host privileges unless explicitly acknowledged).
+   - Scan the resolved Compose specification for `${VAR}` placeholders, automatically generate 32-byte CSPRNG secrets for internal keys/passwords (`*_PASSWORD`, `*_SECRET`, `*_KEY`, `*_TOKEN`), prompt via masked password inputs for external credentials (SMTP, OIDC, API keys), and store all values directly in `vault.age`.
+   - Configure exposure mode (`Public`, `Cloudflare Access Zero-Trust` with validated allowed email list, or `Tailscale-only`) and maintenance schedules (update cron + backup cron), then render a human-readable diff/preview of `manifest.toml`, DNS records, and Access policies prior to applying.
+4. **Modular Zero-Build Web UI (`crates/hl-web/src/ui/`):**
+   - Split the embedded UI into `index.html`, `styles.css`, `app.js`, and `wizard.js` (each `<= 250` lines, embedded via `include_str!`), served under per-response CSP nonces with zero inline event handlers (`onclick`) and strict DOM `textContent` rendering (no `innerHTML` with user-controlled strings).
+
+**Acceptance Criteria:**
+
+- Regression tests in `tests/tests/wizard_workflow/` and `tests/tests/web_console/` verify rejection of malformed/injection payloads (newlines, HTML tags, path traversal, invalid cron/ports/emails/CIDRs), automatic Compose `${VAR}` secret extraction into `vault.age`, and end-to-end `init` + `add` state transitions.
+- `cargo xtask arch` and `cargo test --workspace --no-fail-fast` pass.
 
 ---
 
-## Phase 10: v1.x Web Console and Operator Extensions
+### Phase 14: Structured Event Journal, Filtered Logs & Verified Backup Restore
 
-- [x] **Optional Web Control Plane (`hl-web` served on Tailscale entrypoint)**
-  - [x] Expose `hl-wizard` state machine transitions over JSON endpoints in `homelab-d`
-  - [x] Build lightweight web UI for service onboarding, route inspection, log streaming, and TOTP-approved rollbacks
-- [x] **Terraform-Style Execution Plan (`hl-cli plan`)**
-  - [x] Preview exact Traefik router diffs, Cloudflare DNS changes, and container recreations prior to applying changes
-- [x] **Health-Gated Auto-Rollback**
-  - [x] Watch newly deployed containers for 60 seconds and automatically revert to the prior image digest in `runtime/state.json` (logging the rollback to `runtime/audit.jsonl`) if health checks fail
+**Goal:** Give operators fast, searchable visibility across live container logs and persistent control-plane history, paired with automated backup verification and safe TOTP-gated restores.
+
+**Crates & Files:**
+
+- `crates/hl-core/src/` (`constants.rs`, `journal.rs`)
+- `crates/hl-backup/src/` (`snapshot.rs`, `verify.rs`, `restore.rs`)
+- `crates/hl-log/src/` (`filter.rs`, `main.rs`)
+- `crates/hl-tui/src/ui.rs`
+- `crates/homelab-d/src/` (`scheduler.rs`, `web/logs.rs`, `web/backups.rs`, `web/journal.rs`)
+- `crates/hl-cli/src/commands/` (`backup.rs`, `logs.rs`)
+- `crates/hl-web/src/ui/` (`logs.js`, `backups.js`)
+- `tests/tests/backup_workflow/` and `tests/tests/web_console/`
+
+**Deliverables:**
+
+1. **Size-Rotated Control-Plane Event Journal:**
+   - Persist structured JSONL events to `/srv/homelab/logs/events.jsonl` (rotated automatically at `50 MiB`, keeping current + previous archive) for image updates, health-check rollbacks, webhook deliveries, Git syncs, backup runs, integrity checks, and restores.
+   - Expose queryable journal history in `hl-web`, `hl-tui`, and `hl-cli` so overnight failures remain inspectable even after containers are recreated.
+2. **Multi-Facet Log Filtering (`hl-web`, `hl-tui`, `hl-cli`):**
+   - Extend live SSE container log streaming and historical log queries with server-side and client-side filters for **stack**, **container**, **severity (`ERROR`, `WARN`, `INFO`)**, **time window**, and **case-insensitive substring / safe regex search** (with bounded pattern length and compilation timeout to prevent ReDoS).
+3. **Automated Weekly Restic Integrity Verification:**
+   - Extend `hl-backup` with `restic check --read-data-subset=5%` scheduled weekly after the daily backup window, recording verification status, snapshot count, and last-verified timestamp in the event journal and dashboard status API.
+4. **TOTP-Gated One-Click Per-Stack Restore:**
+   - Expose snapshot listing by stack and timestamp in `hl-web` and `hl-cli`.
+   - Execute restores as a guarded workflow requiring a valid 6-digit TOTP code: take a pre-restore safety snapshot of current stack data, stop the target stack via `hl-docker`, restore the chosen Restic snapshot to its bind-mounted paths, restart the stack, and record the outcome in `events.jsonl`.
+
+**Acceptance Criteria:**
+
+- Regression tests in `tests/tests/backup_workflow/` and `tests/tests/web_console/` verify journal rotation at the size cap, multi-facet log filtering, weekly `restic check` status reporting, and TOTP enforcement on restore endpoints.
+- `cargo xtask ci` passes cleanly with every `.rs` file `<= 250` lines.
