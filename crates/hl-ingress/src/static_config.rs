@@ -1,0 +1,68 @@
+//! Static Traefik entrypoints and cloudflared tunnel configuration.
+
+use std::path::{Path, PathBuf};
+
+use hl_core::{Manifest, PathLayout, atomic_write_str};
+
+use crate::cloudflare::plan_ingress;
+use crate::error::{IngressError, IngressResult};
+use crate::traefik::{
+    CERT_RESOLVER, TAILSCALE_ENTRYPOINT, WEBSECURE_ENTRYPOINT, tailscale_entrypoint_address,
+};
+
+/// Renders the Traefik static configuration that defines both entrypoints.
+#[must_use]
+pub fn render_static_yaml(manifest: &Manifest) -> String {
+    let domain = manifest.node.domain.trim();
+    format!(
+        "entryPoints:\n  {WEBSECURE_ENTRYPOINT}:\n    address: \":443\"\n  {TAILSCALE_ENTRYPOINT}:\n    address: \"{}\"\nproviders:\n  file:\n    directory: /etc/traefik\n    watch: true\ncertificatesResolvers:\n  {CERT_RESOLVER}:\n    acme:\n      email: \"admin@{domain}\"\n      storage: /etc/traefik/acme.json\n      dnsChallenge:\n        provider: cloudflare\n        resolvers:\n          - \"1.1.1.1:53\"\n",
+        tailscale_entrypoint_address(manifest)
+    )
+}
+
+/// Renders the cloudflared configuration for the current tunnel ID.
+#[must_use]
+pub fn render_cloudflared_yaml(manifest: &Manifest, tunnel_id: &str) -> String {
+    let desired = plan_ingress(manifest, tunnel_id);
+    let mut text = format!(
+        "tunnel: {tunnel_id}\ncredentials-file: /etc/cloudflared/credentials.json\ningress:\n"
+    );
+    for rule in &desired.tunnel.config.ingress {
+        if let Some(hostname) = &rule.hostname {
+            text.push_str(&format!(
+                "  - hostname: {hostname}\n    service: {}\n",
+                rule.service
+            ));
+        } else {
+            text.push_str(&format!("  - service: {}\n", rule.service));
+        }
+    }
+    text
+}
+
+/// Writes the static Traefik file and, when a tunnel is known, the cloudflared file.
+pub fn write_core_ingress(
+    layout: &PathLayout,
+    manifest: &Manifest,
+    tunnel_id: Option<&str>,
+) -> IngressResult<()> {
+    let traefik = layout.traefik_dir();
+    ensure_dir(&traefik)?;
+    atomic_write_str(&layout.traefik_static_path(), &render_static_yaml(manifest))?;
+    if let Some(tunnel_id) = tunnel_id {
+        let cloudflared = layout.cloudflared_dir();
+        ensure_dir(&cloudflared)?;
+        atomic_write_str(
+            &layout.cloudflared_config_path(),
+            &render_cloudflared_yaml(manifest, tunnel_id),
+        )?;
+    }
+    Ok(())
+}
+
+fn ensure_dir(directory: &Path) -> IngressResult<()> {
+    std::fs::create_dir_all(directory).map_err(|source| IngressError::Io {
+        path: PathBuf::from(directory),
+        source,
+    })
+}

@@ -1,0 +1,35 @@
+# Core ingress stack: Traefik file provider and the Cloudflare tunnel.
+# Deploy with: docker compose -f deploy/core-ingress/compose.yml up -d
+# Generated runtime files live under /srv/homelab/runtime/traefik and
+# /srv/homelab/runtime/cloudflared. The tunnel credentials file must exist.
+services:
+  traefik:
+    image: traefik:v3.3
+    restart: unless-stopped
+    command:
+      - --configFile=/etc/traefik/traefik.yml
+    environment:
+      CF_DNS_API_TOKEN_FILE: /run/secrets/cf_dns_api_token
+    ports:
+      - "443:443"
+    volumes:
+      - /srv/homelab/runtime/traefik:/etc/traefik:ro
+      - /srv/homelab/secrets/cf_dns_api_token:/run/secrets/cf_dns_api_token:ro
+    networks:
+      - proxy-net
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--config", "/etc/cloudflared/config.yml", "run"]
+    depends_on:
+      - traefik
+    volumes:
+      - /srv/homelab/runtime/cloudflared/config.yml:/etc/cloudflared/config.yml:ro
+      - /srv/homelab/secrets/cloudflared/credentials.json:/etc/cloudflared/credentials.json:ro
+    networks:
+      - proxy-net
+
+networks:
+  proxy-net:
+    external: true

@@ -84,6 +84,25 @@ impl IngressProvider for CloudflareClient {
         Ok(())
     }
 
+    async fn get_tunnel_config(
+        &self,
+        tunnel_id: &str,
+    ) -> IngressResult<Option<TunnelConfiguration>> {
+        let url = self.endpoint(&format!(
+            "/accounts/{}/cfd_tunnel/{tunnel_id}/configurations",
+            self.account_id
+        ));
+        let value = self.execute(self.http.get(url)).await?;
+        let config = value
+            .get("result")
+            .and_then(|result| result.get("config"))
+            .cloned();
+        match config {
+            Some(config) if !config.is_null() => Ok(Some(serde_json::from_value(config)?)),
+            _ => Ok(None),
+        }
+    }
+
     async fn list_dns_records(&self) -> IngressResult<Vec<DnsRecord>> {
         let url = self.endpoint(&format!("/zones/{}/dns_records", self.zone_id));
         let value = self
@@ -119,7 +138,15 @@ impl IngressProvider for CloudflareClient {
     }
 
     async fn put_access_policy(&self, policy: &AccessPolicy) -> IngressResult<()> {
-        let url = self.endpoint(&format!("/accounts/{}/access/apps", self.account_id));
+        let include: Vec<Value> = if policy.allowed_emails.is_empty() {
+            vec![json!({ "email_domain": { "domain": policy.allowed_domain } })]
+        } else {
+            policy
+                .allowed_emails
+                .iter()
+                .map(|email| json!({ "email": { "email": email } }))
+                .collect()
+        };
         let body = json!({
             "name": policy.name,
             "domain": policy.domain,
@@ -128,10 +155,34 @@ impl IngressProvider for CloudflareClient {
             "policies": [{
                 "name": policy.name,
                 "decision": policy.decision,
-                "include": [{"everyone": {}}],
+                "include": include,
             }],
         });
-        self.execute(self.http.post(url).json(&body)).await?;
+        let apps_url = self.endpoint(&format!("/accounts/{}/access/apps", self.account_id));
+        let existing = self
+            .execute(self.http.get(&apps_url).query(&[("per_page", "100")]))
+            .await?;
+        let app_id = existing
+            .get("result")
+            .and_then(Value::as_array)
+            .and_then(|apps| {
+                apps.iter()
+                    .find(|app| {
+                        app.get("domain").and_then(Value::as_str) == Some(policy.domain.as_str())
+                    })
+                    .and_then(|app| app.get("id"))
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned)
+            });
+        match app_id {
+            Some(id) => {
+                let url = self.endpoint(&format!("/accounts/{}/access/apps/{id}", self.account_id));
+                self.execute(self.http.put(url).json(&body)).await?;
+            }
+            None => {
+                self.execute(self.http.post(apps_url).json(&body)).await?;
+            }
+        }
         Ok(())
     }
 }

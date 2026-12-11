@@ -65,6 +65,10 @@ pub struct AccessPolicy {
     pub name: String,
     pub domain: String,
     pub decision: String,
+    /// Emails allowed by the policy. Empty means "same domain" restriction.
+    pub allowed_emails: Vec<String>,
+    /// Domain used for the identity restriction when `allowed_emails` is empty.
+    pub allowed_domain: String,
 }
 
 /// Desired Cloudflare state compiled from the manifest.
@@ -99,6 +103,13 @@ pub trait IngressProvider: Send + Sync {
         tunnel_id: &str,
         config: &TunnelConfiguration,
     ) -> IngressResult<()>;
+    /// Fetches the live tunnel configuration when the provider supports it.
+    async fn get_tunnel_config(
+        &self,
+        _tunnel_id: &str,
+    ) -> IngressResult<Option<TunnelConfiguration>> {
+        Ok(None)
+    }
     async fn list_dns_records(&self) -> IngressResult<Vec<DnsRecord>>;
     async fn create_dns_record(&self, record: &DnsRecord) -> IngressResult<()>;
     async fn update_dns_record(&self, id: &str, record: &DnsRecord) -> IngressResult<()>;
@@ -132,6 +143,8 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
                     name: format!("{stack_name}-{index}-{hostname}"),
                     domain: hostname,
                     decision: "allow".into(),
+                    allowed_emails: manifest.ingress.access_emails.clone(),
+                    allowed_domain: manifest.node.domain.clone(),
                 });
             }
         }
@@ -151,6 +164,9 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
 }
 
 /// Plans create, update, and orphan-delete operations for DNS records.
+///
+/// Deletes are limited to records pointing at this plan's tunnel, so unrelated
+/// CNAME records in the zone are left untouched.
 #[must_use]
 pub fn plan_dns_changes(desired: &[DnsRecord], existing: &[DnsRecord]) -> Vec<DnsChange> {
     let mut changes = Vec::new();
@@ -169,7 +185,13 @@ pub fn plan_dns_changes(desired: &[DnsRecord], existing: &[DnsRecord]) -> Vec<Dn
     }
     for found in existing {
         let managed = desired.iter().any(|wanted| wanted.name == found.name);
-        if !managed && let Some(id) = &found.id {
+        let owned = desired
+            .iter()
+            .any(|wanted| wanted.content == found.content && found.record_type == "CNAME");
+        if !managed
+            && owned
+            && let Some(id) = &found.id
+        {
             changes.push(DnsChange::Delete {
                 id: id.clone(),
                 name: found.name.clone(),
@@ -186,9 +208,16 @@ pub async fn reconcile(
     tunnel_id: &str,
 ) -> IngressResult<ReconcileReport> {
     let desired = plan_ingress(manifest, tunnel_id);
-    provider
-        .put_tunnel_config(tunnel_id, &desired.tunnel)
-        .await?;
+    let live = provider.get_tunnel_config(tunnel_id).await?;
+    let tunnel_drifted = match live {
+        Some(live) => crate::reconciler::check_tunnel_drift(&desired.tunnel, &live)?.needs_repair(),
+        None => true,
+    };
+    if tunnel_drifted {
+        provider
+            .put_tunnel_config(tunnel_id, &desired.tunnel)
+            .await?;
+    }
 
     let existing = provider.list_dns_records().await?;
     let changes = plan_dns_changes(&desired.dns, &existing);

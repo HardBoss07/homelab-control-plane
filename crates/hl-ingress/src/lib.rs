@@ -3,6 +3,7 @@
 pub mod cloudflare;
 pub mod error;
 pub mod reconciler;
+pub mod static_config;
 pub mod traefik;
 
 pub use cloudflare::{
@@ -15,6 +16,7 @@ pub use reconciler::{
     DriftStatus, check_local_drift, check_tunnel_drift, desired_digest, local_digest,
     reconcile_local, tunnel_digest,
 };
+pub use static_config::{render_cloudflared_yaml, render_static_yaml, write_core_ingress};
 pub use traefik::{
     CERT_RESOLVER, DynamicConfig, HttpConfig, SECURITY_MIDDLEWARE, TAILSCALE_ENTRYPOINT,
     WEBSECURE_ENTRYPOINT, compile_dynamic, entrypoint_for, render_dynamic_yaml,
