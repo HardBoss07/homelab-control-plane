@@ -39,7 +39,6 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.0"
 license = "Apache-2.0"
-repository = "https://github.com/HardBoss07/homelab-control-plane"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -70,7 +69,6 @@ homelab-d = { path = "crates/homelab-d" }
 tokio = { version = "1", features = ["full"] }
 axum = { version = "0.8", features = ["macros"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["trace", "cors", "limit"] }
 async-trait = "0.1"
 futures-util = "0.3"
 
@@ -90,7 +88,7 @@ regex = "1"
 
 age = { version = "0.11", features = ["armor"] }
 totp-rs = { version = "5.7", features = ["qr", "gen_secret", "serde_support"] }
-zeroize = { version = "1.8", features = ["derive"] }
+zeroize = { version = "1.8", features = ["derive", "serde"] }
 rand = "0.9"
 sha2 = "0.10"
 hmac = "0.12"
@@ -99,10 +97,7 @@ subtle = "2.6"
 
 bollard = "0.18"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "sqlite", "chrono", "uuid"] }
 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1", features = ["v4", "serde"] }
 tempfile = "3"

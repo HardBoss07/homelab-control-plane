@@ -5,11 +5,13 @@ use anyhow::{Context, Result, bail};
 
 const MAX_SOURCE_LINES: usize = 250;
 
-/// Enforces workspace modularity and centralized testing rules across `crates/`.
+/// Enforces workspace modularity and centralized testing rules across `crates/` and `tests/`.
 pub fn verify_architecture(workspace_root: &Path) -> Result<()> {
-    let crates_dir = workspace_root.join("crates");
     let mut violations = Vec::new();
-    visit_dir(&crates_dir, &mut violations)?;
+    let crates_dir = workspace_root.join("crates");
+    visit_dir(&crates_dir, true, &mut violations)?;
+    let tests_dir = workspace_root.join("tests");
+    visit_dir(&tests_dir, false, &mut violations)?;
 
     if !violations.is_empty() {
         for item in &violations {
@@ -27,7 +29,7 @@ pub fn verify_architecture(workspace_root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn visit_dir(dir: &Path, violations: &mut Vec<String>) -> Result<()> {
+fn visit_dir(dir: &Path, forbid_crate_tests: bool, violations: &mut Vec<String>) -> Result<()> {
     let entries =
         fs::read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?;
 
@@ -37,14 +39,14 @@ fn visit_dir(dir: &Path, violations: &mut Vec<String>) -> Result<()> {
         let file_type = entry.file_type()?;
 
         if file_type.is_dir() {
-            if entry.file_name() == "tests" {
+            if forbid_crate_tests && entry.file_name() == "tests" {
                 violations.push(format!(
                     "{}: per-crate tests/ directory is forbidden; move tests to root tests/tests/",
                     path.display()
                 ));
                 continue;
             }
-            visit_dir(&path, violations)?;
+            visit_dir(&path, forbid_crate_tests, violations)?;
         } else if file_type.is_file() {
             check_file(&path, violations)?;
         }
