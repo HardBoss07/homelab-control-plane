@@ -4,7 +4,6 @@ use homelab_d::{AuditEvent, AuditKind, AuditLogger, clock::now_unix};
 use serde_json::{Value, json};
 
 use crate::error::{McpError, McpResult};
-use crate::identity::verify_totp;
 use crate::server::McpServer;
 
 /// Verifies TOTP, writes an audit event, then reconciles one stack.
@@ -14,7 +13,7 @@ pub(crate) fn reconcile_stack(server: &McpServer, args: &Value) -> McpResult<Val
         return Err(McpError::UnknownStack(stack));
     }
     let code = required_totp(args)?;
-    verify_totp(&server.layout, &server.manifest, &code)?;
+    server.verify_totp(&code)?;
 
     let detail = format!("TOTP-verified reconcile of stack '{stack}'");
     audit(server, Some(stack.clone()), detail.clone())?;
@@ -31,7 +30,7 @@ pub(crate) fn reconcile_stack(server: &McpServer, args: &Value) -> McpResult<Val
 /// Verifies TOTP, writes an audit event, then triggers a backup pass.
 pub(crate) fn trigger_backup(server: &McpServer, args: &Value) -> McpResult<Value> {
     let code = required_totp(args)?;
-    verify_totp(&server.layout, &server.manifest, &code)?;
+    server.verify_totp(&code)?;
 
     audit(server, None, "TOTP-verified backup trigger".to_owned())?;
     let outcome = server.actions.backup(&server.layout)?;

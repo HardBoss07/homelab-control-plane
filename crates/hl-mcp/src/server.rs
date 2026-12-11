@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use hl_core::{Manifest, PathLayout};
+use hl_secrets::TotpGuard;
 use serde_json::{Value, json};
 
 use crate::error::{McpError, McpResult};
 use crate::providers::{
-    ActionExecutor, FileLogProvider, LogProvider, PassiveActionExecutor, StaticStatsProvider,
+    ActionExecutor, FileLogProvider, IpcActionExecutor, LogProvider, StaticStatsProvider,
     StatsProvider,
 };
 use crate::redact::Redactor;
@@ -24,14 +25,15 @@ pub struct McpServer {
     pub(crate) stats: Arc<dyn StatsProvider>,
     pub(crate) logs: Arc<dyn LogProvider>,
     pub(crate) actions: Arc<dyn ActionExecutor>,
+    pub(crate) totp_guard: TotpGuard,
 }
 
 impl McpServer {
-    /// Builds a server with default file-backed providers and a passive executor.
+    /// Builds a server with default file-backed providers and IPC actions.
     pub fn new(layout: PathLayout, manifest: Manifest) -> McpResult<Self> {
         let stats = Arc::new(StaticStatsProvider::default());
         let logs = Arc::new(FileLogProvider::for_layout(&layout));
-        let actions = Arc::new(PassiveActionExecutor);
+        let actions = Arc::new(IpcActionExecutor::from_env());
         Ok(Self {
             redactor: Redactor::load(&layout),
             layout,
@@ -39,6 +41,7 @@ impl McpServer {
             stats,
             logs,
             actions,
+            totp_guard: TotpGuard::default(),
         })
     }
 
@@ -115,6 +118,24 @@ impl McpServer {
         };
         let response = self.handle_request(&request)?;
         serde_json::to_string(&response).ok()
+    }
+
+    /// Verifies a TOTP code once against the stored seed.
+    pub(crate) fn verify_totp(&self, code: &str) -> McpResult<()> {
+        if code.trim().is_empty() {
+            return Err(McpError::TotpRequired);
+        }
+        let seed = crate::identity::load_seed(&self.layout)?;
+        let issuer = crate::identity::totp_issuer(&self.manifest);
+        self.totp_guard
+            .verify(
+                &seed,
+                &issuer,
+                crate::identity::TOTP_ACCOUNT,
+                code.trim(),
+                homelab_d::clock::now_unix(),
+            )
+            .map_err(|error| McpError::TotpInvalid(error.to_string()))
     }
 
     fn dispatch(&self, method: &str, params: &Value) -> McpResult<Value> {

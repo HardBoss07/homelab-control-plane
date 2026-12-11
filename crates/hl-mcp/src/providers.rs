@@ -7,6 +7,9 @@ use serde::Serialize;
 
 use crate::error::{McpError, McpResult};
 
+mod ipc;
+pub use ipc::IpcActionExecutor;
+
 /// Normalized container health and resource usage.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ContainerStat {
@@ -83,6 +86,11 @@ impl FileLogProvider {
     }
 
     fn read_stack(&self, stack: &str, lines: usize) -> McpResult<Vec<(String, String)>> {
+        if !hl_core::is_valid_stack_name(stack) {
+            return Err(McpError::InvalidArguments(format!(
+                "invalid stack name '{stack}'"
+            )));
+        }
         let path = self.directory.join(format!("{stack}.log"));
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
@@ -147,6 +155,9 @@ pub trait ActionExecutor: Send + Sync + std::fmt::Debug {
 }
 
 /// Default executor that records intent without touching the host.
+///
+/// Only used by tests and offline diagnostics. Production wiring uses
+/// [`IpcActionExecutor`].
 #[derive(Debug, Default)]
 pub struct PassiveActionExecutor;
 

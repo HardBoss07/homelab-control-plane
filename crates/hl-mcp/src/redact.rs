@@ -149,11 +149,11 @@ impl Redactor {
             return;
         };
         for value in vault.admin.values() {
-            self.add_secret(value.clone());
+            self.add_secret(value.to_string());
         }
         for stack in vault.stacks.values() {
             for value in stack.values() {
-                self.add_secret(value.clone());
+                self.add_secret(value.to_string());
             }
         }
     }
