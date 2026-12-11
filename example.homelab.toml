@@ -68,7 +68,7 @@ service = "backend"
 port = 8080
 
 [stacks.web_app.backup]
-pre_hook = "docker exec web_app-db-1 pg_dump -U $POSTGRES_USER $POSTGRES_DB > /srv/homelab/staging/web_app.sql"
+pre_hook = "docker exec web_app-db-1 pg_dump -U \"$POSTGRES_USER\" \"$POSTGRES_DB\" > \"$STAGING_DIR/pre_hook.sql\""
 
 # ==============================================================================
 # Example 2: Vendored Media Server (Preset Image + Tailscale-Only Access)

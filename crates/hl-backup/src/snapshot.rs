@@ -7,6 +7,8 @@ use zeroize::Zeroizing;
 use crate::error::{BackupError, BackupResult};
 use crate::runner::{CommandRunner, CommandSpec};
 
+mod env_parse;
+
 /// Restic repository URL and password loaded from the admin vault.
 pub struct BackupCredentials {
     pub repository: String,
@@ -69,7 +71,16 @@ pub fn run_backup(
             continue;
         };
 
-        let command = CommandSpec::new("sh").args(["-c", hook]);
+        let staging = layout.stack_staging_dir(stack);
+        std::fs::create_dir_all(&staging).map_err(|source| BackupError::Io {
+            path: staging.clone(),
+            source,
+        })?;
+        let command = CommandSpec::new("sh")
+            .args(["-c", hook])
+            .env("STAGING_DIR", path_string(&staging))
+            .env("COMPOSE_PROJECT_NAME", stack.clone());
+        let command = with_stack_env(command, layout, stack);
         let output = runner.run(&command)?;
         if !output.is_success() {
             return Err(BackupError::PreHookFailed(stack.clone()));
@@ -89,6 +100,7 @@ pub fn run_backup(
         .arg(path_string(&layout.data_dir()))
         .arg(path_string(&layout.staging_dir()));
     run_checked(runner, &backup, "<all>")?;
+    verify_snapshot(runner, credentials)?;
 
     purge_staging(layout)?;
     let pruned = run_retention(manifest, credentials, runner)?;
@@ -163,4 +175,36 @@ fn run_checked(runner: &dyn CommandRunner, command: &CommandSpec, stack: &str) -
 
 fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+/// Adds the stack's materialized `.env` values to a pre-hook command.
+fn with_stack_env(mut command: CommandSpec, layout: &PathLayout, stack: &str) -> CommandSpec {
+    let env_path = layout.runtime_stack_dir(stack).join(".env");
+    let Ok(text) = std::fs::read_to_string(env_path) else {
+        return command;
+    };
+    command.env.extend(env_parse::parse_env(&text));
+    command
+}
+
+/// Confirms Restic reports at least one snapshot before staging is purged.
+fn verify_snapshot(
+    runner: &dyn CommandRunner,
+    credentials: &BackupCredentials,
+) -> BackupResult<()> {
+    let command = restic_base(credentials).args(["snapshots", "--latest", "1", "--json"]);
+    let output = runner.run(&command)?;
+    if !output.is_success() {
+        return Err(BackupError::SnapshotUnverified(
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        ));
+    }
+    let snapshots: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)
+        .map_err(|error| BackupError::SnapshotUnverified(error.to_string()))?;
+    if snapshots.is_empty() {
+        return Err(BackupError::SnapshotUnverified(
+            "no snapshot reported after backup".into(),
+        ));
+    }
+    Ok(())
 }

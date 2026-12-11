@@ -15,6 +15,9 @@ pub enum BackupError {
     #[error("backup pre-hook for stack '{0}' failed")]
     PreHookFailed(String),
 
+    #[error("backup snapshot could not be verified: {0}")]
+    SnapshotUnverified(String),
+
     #[error("backup credentials are missing: {0}")]
     MissingCredential(String),
 
