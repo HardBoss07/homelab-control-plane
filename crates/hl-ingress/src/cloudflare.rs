@@ -5,13 +5,17 @@ use serde::{Deserialize, Serialize};
 use crate::error::IngressResult;
 
 pub mod client;
+pub mod reconcile;
 
 pub use client::CloudflareClient;
+pub use reconcile::reconcile;
 
 /// Default backend used by cloudflared to reach Traefik.
 pub const TRAEFIK_TUNNEL_SERVICE: &str = "https://traefik:443";
 /// Cloudflare API base URL.
 pub const CLOUDFLARE_API_BASE: &str = "https://api.cloudflare.com/client/v4";
+/// Name prefix marking Access applications owned by this control plane.
+pub const MANAGED_ACCESS_APP_PREFIX: &str = "homelab-";
 
 /// Cloudflare Tunnel configuration envelope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +75,14 @@ pub struct AccessPolicy {
     pub allowed_domain: String,
 }
 
+/// Live Cloudflare Access application reported by the provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessApplication {
+    pub id: String,
+    pub name: String,
+    pub domain: String,
+}
+
 /// Desired Cloudflare state compiled from the manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesiredIngress {
@@ -115,6 +127,14 @@ pub trait IngressProvider: Send + Sync {
     async fn update_dns_record(&self, id: &str, record: &DnsRecord) -> IngressResult<()>;
     async fn delete_dns_record(&self, id: &str) -> IngressResult<()>;
     async fn put_access_policy(&self, policy: &AccessPolicy) -> IngressResult<()>;
+    /// Lists live Access applications so stale ones can be revoked.
+    async fn list_access_applications(&self) -> IngressResult<Vec<AccessApplication>> {
+        Ok(Vec::new())
+    }
+    /// Deletes an Access application that is no longer desired.
+    async fn delete_access_application(&self, _id: &str) -> IngressResult<()> {
+        Ok(())
+    }
 }
 
 /// Compiles public and Zero Trust routes into tunnel rules, DNS records, and Access apps.
@@ -140,7 +160,7 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
             dns.push(DnsRecord::tunnel_cname(hostname.clone(), tunnel_id));
             if route.exposure == Exposure::ZeroTrust {
                 access.push(AccessPolicy {
-                    name: format!("{stack_name}-{index}-{hostname}"),
+                    name: format!("{MANAGED_ACCESS_APP_PREFIX}{stack_name}-{index}-{hostname}"),
                     domain: hostname,
                     decision: "allow".into(),
                     allowed_emails: manifest.ingress.access_emails.clone(),
@@ -199,45 +219,6 @@ pub fn plan_dns_changes(desired: &[DnsRecord], existing: &[DnsRecord]) -> Vec<Dn
         }
     }
     changes
-}
-
-/// Applies the desired Cloudflare state and returns the applied changes.
-pub async fn reconcile(
-    provider: &dyn IngressProvider,
-    manifest: &Manifest,
-    tunnel_id: &str,
-) -> IngressResult<ReconcileReport> {
-    let desired = plan_ingress(manifest, tunnel_id);
-    let live = provider.get_tunnel_config(tunnel_id).await?;
-    let tunnel_drifted = match live {
-        Some(live) => crate::reconciler::check_tunnel_drift(&desired.tunnel, &live)?.needs_repair(),
-        None => true,
-    };
-    if tunnel_drifted {
-        provider
-            .put_tunnel_config(tunnel_id, &desired.tunnel)
-            .await?;
-    }
-
-    let existing = provider.list_dns_records().await?;
-    let changes = plan_dns_changes(&desired.dns, &existing);
-    for change in &changes {
-        match change {
-            DnsChange::Create(record) => provider.create_dns_record(record).await?,
-            DnsChange::Update { id, record } => provider.update_dns_record(id, record).await?,
-            DnsChange::Delete { id, .. } => provider.delete_dns_record(id).await?,
-        }
-    }
-
-    for policy in &desired.access {
-        provider.put_access_policy(policy).await?;
-    }
-
-    Ok(ReconcileReport {
-        tunnel_rules: desired.tunnel.config.ingress.len(),
-        dns_changes: changes,
-        access_policies: desired.access.len(),
-    })
 }
 
 fn full_hostname(domain: &str, subdomain: &str) -> String {

@@ -10,8 +10,8 @@ services:
       - --configFile=/etc/traefik/traefik.yml
     environment:
       CF_DNS_API_TOKEN_FILE: /run/secrets/cf_dns_api_token
-    ports:
-      - "443:443"
+    # No host port publication. cloudflared reaches Traefik over proxy-net,
+    # so websecure stays on the internal network and cannot be bypassed.
     volumes:
       - /srv/homelab/runtime/traefik:/etc/traefik:ro
       - /srv/homelab/secrets/cf_dns_api_token:/run/secrets/cf_dns_api_token:ro
