@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
+use hl_core::TAILSCALE_CIDR;
 use hl_secrets::TotpSeed;
 use hl_wizard::{WizardEvent, WizardStep};
 
@@ -17,7 +18,7 @@ pub fn next_event(step: WizardStep, prompt: &mut dyn Prompt) -> Result<WizardEve
             domain: prompt.text("Root domain (for example example.com)", None)?,
         },
         WizardStep::TailscaleIp => WizardEvent::TailscaleIp {
-            ip: prompt.text("Tailscale IPv4 address (100.64.0.0/10)", None)?,
+            ip: prompt.text(&format!("Tailscale IPv4 address ({TAILSCALE_CIDR})"), None)?,
         },
         WizardStep::TotpEnrollment => {
             let seed = TotpSeed::generate();

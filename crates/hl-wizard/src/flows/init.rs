@@ -1,6 +1,9 @@
 use std::net::Ipv4Addr;
 use std::str::FromStr;
 
+use hl_core::{
+    TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
+};
 use zeroize::Zeroizing;
 
 use crate::data::{NodeInitData, wrap_secrets};
@@ -89,10 +92,13 @@ fn require_domain(domain: &str) -> WizardResult<String> {
 fn require_tailscale_ip(ip: &str) -> WizardResult<String> {
     let address = Ipv4Addr::from_str(ip.trim())
         .map_err(|_| WizardError::Validation("Tailscale IP must be IPv4".into()))?;
-    if address.octets()[0] != 100 {
-        return Err(WizardError::Validation(
-            "Tailscale IP must be inside the 100.64.0.0/10 range".into(),
-        ));
+    let octets = address.octets();
+    if octets[0] != TAILSCALE_FIRST_OCTET
+        || !(TAILSCALE_SECOND_OCTET_MIN..=TAILSCALE_SECOND_OCTET_MAX).contains(&octets[1])
+    {
+        return Err(WizardError::Validation(format!(
+            "Tailscale IP must be inside the {TAILSCALE_CIDR} range"
+        )));
     }
     Ok(address.to_string())
 }

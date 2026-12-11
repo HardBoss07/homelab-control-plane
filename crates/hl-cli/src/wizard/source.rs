@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
-use hl_core::{PathLayout, SourceType};
+use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH, SourceType};
 use hl_inspect::{InspectedSource, ServiceInfo, SourceStrategy, find_preset, inspect_directory};
 use hl_wizard::AddStackData;
 
@@ -54,7 +54,7 @@ pub fn ensure_git_checkout(layout: &PathLayout, stack: &str, repo: &str) -> Resu
             .with_context(|| format!("failed to create {}", parent.display()))?;
     }
     let output = Command::new("git")
-        .args(["clone", "--depth", "1"])
+        .args(["clone", "--depth", SHALLOW_CLONE_DEPTH])
         .arg(repo)
         .arg(&dir)
         .output()

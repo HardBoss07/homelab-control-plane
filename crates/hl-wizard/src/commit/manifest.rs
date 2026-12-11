@@ -1,15 +1,14 @@
 use std::collections::BTreeMap;
 
 use hl_core::{
-    BackupConfig, BuildMode, IngressConfig, Manifest, NodeConfig, RouteConfig, SourceType,
-    StackBackupConfig, StackConfig,
+    BackupConfig, BuildMode, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig, Manifest,
+    NodeConfig, RouteConfig, SourceType, StackBackupConfig, StackConfig,
 };
 
 use crate::data::{AddStackData, NodeInitData};
 use crate::error::{WizardError, WizardResult};
 
 const DEFAULT_PROXY_NETWORK: &str = "proxy-net";
-const DEFAULT_RECONCILE_SECS: u64 = 60;
 
 pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
     let node = NodeConfig {
@@ -37,7 +36,7 @@ pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
-            reconcile_interval_secs: DEFAULT_RECONCILE_SECS,
+            reconcile_interval_secs: DEFAULT_RECONCILE_INTERVAL_SECS,
             access_emails: Vec::new(),
         },
         backup,

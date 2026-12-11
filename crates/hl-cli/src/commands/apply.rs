@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use hl_core::{Manifest, PathLayout, atomic_write_str};
+use hl_core::{BYTES_PER_MIB, Manifest, PathLayout, atomic_write_str};
 use hl_docker::{
     ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, invocation_for_stack,
     override_file_path, render_compose_yaml, run_compose, standalone_file_path,
@@ -162,7 +162,7 @@ pub async fn run_status(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<
                         metric.status,
                         metric.health.as_deref().unwrap_or("none"),
                         metric.cpu_percent,
-                        metric.memory_bytes / 1_048_576
+                        metric.memory_bytes / BYTES_PER_MIB
                     ))?;
                 }
             }
