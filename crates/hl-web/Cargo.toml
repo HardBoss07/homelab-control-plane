@@ -10,3 +10,5 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+hex.workspace = true
+rand.workspace = true
