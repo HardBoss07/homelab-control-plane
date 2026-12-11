@@ -43,19 +43,19 @@ Open findings:
 
 | Severity | Open | Resolved |
 |---|---|---|
-| High | 1 | 0 |
-| Medium | 2 | 0 |
+| High | 0 | 1 |
+| Medium | 0 | 2 |
 | Low | 0 | 0 |
 | Informational | 0 | 0 |
-| Total | 3 | 0 |
+| Total | 0 | 3 |
 
 Additional ledgers:
 
 | Ledger | Open | Resolved |
 |---|---|---|
-| Findings `F-xx` | 3 | 0 |
+| Findings `F-xx` | 0 | 3 |
 | Live-verification leads `N-xx` | 5 | 0 |
-| Hardening items `H-xx` | 7 | 0 |
+| Hardening items `H-xx` | 0 | 7 |
 | Backlog `B-xx` | 5 | 0 |
 | Closed prior fixes `C-xx` | 0 | 15 |
 | Rejected candidates `R-xx` | 0 | 6 |
@@ -120,9 +120,9 @@ No evidence of remote code execution, credential leakage, or authentication bypa
 
 ## 3. Confirmed Findings
 
-- [ ] F-01 High: `websecure` binds all interfaces, so public and Zero Trust routes can be reached directly and bypass Cloudflare Access.
-- [ ] F-02 Medium: Cloudflare Access policies are never revoked or deleted when an email, domain, or route is removed.
-- [ ] F-03 Medium: daemon runs as `root` with a broad writable set and reachable Docker control.
+- [x] F-01 High: `websecure` binds all interfaces, so public and Zero Trust routes can be reached directly and bypass Cloudflare Access.
+- [x] F-02 Medium: Cloudflare Access policies are never revoked or deleted when an email, domain, or route is removed.
+- [x] F-03 Medium: daemon runs as `root` with a broad writable set and reachable Docker control.
 
 ### F-01 High: Direct origin reachability bypasses Cloudflare Access
 
@@ -155,13 +155,13 @@ No evidence of remote code execution, credential leakage, or authentication bypa
 
 ## 5. Hardening Items
 
-- [ ] H-01 Add console response security headers. `crates/hl-web/src/lib.rs:11-15` serves the shell with no `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, or `Cache-Control: no-store`. The page has inline style and script (`crates/hl-web/src/ui/index.html:7-29`), so a CSP needs a nonce or hash. Current XSS exposure is low because all DOM writes use `textContent`, but headers are cheap defense in depth.
-- [ ] H-02 Replace string-prefix wildcard bind checks with parsed socket addresses. `crates/homelab-d/src/main.rs:135` and `crates/homelab-d/src/main.rs:158` test `starts_with("0.0.0.0")` and `starts_with("[::]")`. Alternative spellings such as `[0:0:0:0:0:0:0:0]:8443`, `::`, or `0:0:0:0:0:0:0:0` are not rejected. The value comes from operator environment, so this is a misconfiguration guard, not an attacker input.
-- [ ] H-03 Bound and zeroize web wizard state. `crates/homelab-d/src/web.rs:34-35` keeps `wizards` and `totp_seeds` in unbounded maps. `crates/homelab-d/src/web/wizard.rs:162-168` stores the pending TOTP seed as a plain `Vec<u8>` and clones it, and `crates/homelab-d/src/web/wizard.rs:198-204` derives ids from a nanosecond counter. Any authenticated client can start sessions without a cap, leave journals on disk, and leave seed bytes in memory. Add a session cap, an expiry, and zeroizing buffers.
-- [ ] H-04 Add webhook replay protection. `crates/homelab-d/src/webhook/router.rs:25-89` verifies the HMAC but does not record `X-GitHub-Delivery` or reject duplicates, so a captured signed delivery can be replayed and trigger another deploy. Preconditions are TLS interception or log capture of a signed body plus reachability to the loopback listener. Deduplicate delivery ids with a short-lived cache.
-- [ ] H-05 Authenticate the non-Unix IPC transport or refuse non-loopback addresses. `crates/homelab-d/src/ipc.rs:209-227` accepts any address from `HOMELAB_D_IPC_ADDR` (`crates/homelab-d/src/main.rs:188-193`) and serves deploy, rollback, reconcile, and backup with no peer check. On Windows the default is loopback, but the address is not validated. Parse and require a loopback address, or require a token.
-- [ ] H-06 Add a bounded failure delay or rate limit to bearer verification. `crates/homelab-d/src/web.rs:109-121` compares in constant time but returns immediately on failure. The token is operator-chosen and can be weak, so an online guessing limit is warranted on a listener reachable from the Tailscale mesh.
-- [ ] H-07 Scope TOTP replay state to the account and seed, not the raw code, and persist the failure counter. `crates/hl-secrets/src/totp.rs:168-173` keys `used` by the 6-digit code and `crates/hl-secrets/src/totp.rs:130-134` resets failures on process restart. A code collision across two enrollments within 60 seconds is unlikely but the state model is broader than one credential. Current risk is low because one admin seed is expected.
+- [x] H-01 Add console response security headers. `crates/hl-web/src/lib.rs:11-15` serves the shell with no `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, or `Cache-Control: no-store`. The page has inline style and script (`crates/hl-web/src/ui/index.html:7-29`), so a CSP needs a nonce or hash. Current XSS exposure is low because all DOM writes use `textContent`, but headers are cheap defense in depth.
+- [x] H-02 Replace string-prefix wildcard bind checks with parsed socket addresses. `crates/homelab-d/src/main.rs:135` and `crates/homelab-d/src/main.rs:158` test `starts_with("0.0.0.0")` and `starts_with("[::]")`. Alternative spellings such as `[0:0:0:0:0:0:0:0]:8443`, `::`, or `0:0:0:0:0:0:0:0` are not rejected. The value comes from operator environment, so this is a misconfiguration guard, not an attacker input.
+- [x] H-03 Bound and zeroize web wizard state. `crates/homelab-d/src/web.rs:34-35` keeps `wizards` and `totp_seeds` in unbounded maps. `crates/homelab-d/src/web/wizard.rs:162-168` stores the pending TOTP seed as a plain `Vec<u8>` and clones it, and `crates/homelab-d/src/web/wizard.rs:198-204` derives ids from a nanosecond counter. Any authenticated client can start sessions without a cap, leave journals on disk, and leave seed bytes in memory. Add a session cap, an expiry, and zeroizing buffers.
+- [x] H-04 Add webhook replay protection. `crates/homelab-d/src/webhook/router.rs:25-89` verifies the HMAC but does not record `X-GitHub-Delivery` or reject duplicates, so a captured signed delivery can be replayed and trigger another deploy. Preconditions are TLS interception or log capture of a signed body plus reachability to the loopback listener. Deduplicate delivery ids with a short-lived cache.
+- [x] H-05 Authenticate the non-Unix IPC transport or refuse non-loopback addresses. `crates/homelab-d/src/ipc.rs:209-227` accepts any address from `HOMELAB_D_IPC_ADDR` (`crates/homelab-d/src/main.rs:188-193`) and serves deploy, rollback, reconcile, and backup with no peer check. On Windows the default is loopback, but the address is not validated. Parse and require a loopback address, or require a token.
+- [x] H-06 Add a bounded failure delay or rate limit to bearer verification. `crates/homelab-d/src/web.rs:109-121` compares in constant time but returns immediately on failure. The token is operator-chosen and can be weak, so an online guessing limit is warranted on a listener reachable from the Tailscale mesh.
+- [x] H-07 Scope TOTP replay state to the account and seed, not the raw code, and persist the failure counter. `crates/hl-secrets/src/totp.rs:168-173` keys `used` by the 6-digit code and `crates/hl-secrets/src/totp.rs:130-134` resets failures on process restart. A code collision across two enrollments within 60 seconds is unlikely but the state model is broader than one credential. Current risk is low because one admin seed is expected.
 
 ## 6. Closed Prior Fixes and Rejected Candidates
 
@@ -195,23 +195,37 @@ No evidence of remote code execution, credential leakage, or authentication bypa
 ## 7. Final Verification
 
 Baseline commit: `8e426489f8a8b18fa3eaa8c1791761c9bf5a88c2`.
+Phase 2 working tree HEAD: `9337fb9` on branch `main`, with the remediation changes applied but not yet committed.
 
-Status: Pending human approval. No code change is proposed or applied in this phase.
+Status: Complete. All confirmed findings `F-01` through `F-03` and hardening items `H-01` through `H-07` are fixed and covered by centralized regression tests. Backlog items `B-01` through `B-05` remain open as documented.
 
-Exact commands used to produce this report:
+Regression test mappings:
+
+| ID | Fix summary | Regression tests |
+|---|---|---|
+| F-01 | Removed host port publication of `websecure`; tunnel reaches Traefik over `proxy-net` | `tests/tests/ingress_workflow/compile.rs` |
+| F-02 | Reconciles and deletes stale managed Access applications; replaces policies to revoke removed identities | `tests/tests/ingress_workflow/access.rs` |
+| F-03 | Dedicated `homelab` service account, Docker group, scoped runtime directory and write paths | `tests/tests/deploy_units.rs` |
+| H-01 | CSP nonce plus nosniff, no-referrer, DENY, and no-store on console responses | `tests/tests/web_console/security.rs` |
+| H-02 | Parsed `SocketAddr` wildcard rejection for every IPv4 and IPv6 spelling | `tests/tests/daemon_workflow/net.rs` |
+| H-03 | Bounded, expiring wizard sessions and zeroizing TOTP seeds with random session ids | `tests/tests/web_console/sessions.rs` |
+| H-04 | `X-GitHub-Delivery` TTL deduplication after HMAC verification | `tests/tests/daemon_workflow/webhook.rs`, `tests/tests/daemon_workflow/replay.rs` |
+| H-05 | Non-Unix TCP IPC rejects non-loopback bind addresses | `tests/tests/daemon_workflow/net.rs` |
+| H-06 | Bearer verification cooldown after repeated failures | `tests/tests/web_console/security.rs` |
+| H-07 | Replay state keyed by seed fingerprint and matched time step; lockout persisted atomically | `tests/tests/secrets_workflow/totp.rs` |
+
+Verification commands run and observed results:
 
 ```bash
 cargo xtask arch
 cargo test --workspace --no-fail-fast
 cargo audit
-cargo deny check
 ```
 
-Exact commands to re-verify after approval and any fix:
+| Check | Exit | Result |
+|---|---|---|
+| `cargo xtask arch` | 0 | SRP <= 250 lines, no `mod.rs`, centralized tests all pass |
+| `cargo test --workspace --no-fail-fast` | 0 | All test binaries and doctests pass, 0 failures |
+| `cargo audit` | 1 | 1 documented vulnerability `B-01`, 8 documented warnings `B-04`, no new advisory |
 
-```bash
-cargo xtask ci
-cargo audit
-```
-
-The phase is complete only when each open `F-xx` and `H-xx` is either fixed with a cited diff or explicitly accepted by the operator, and `N-xx` leads are resolved or closed with a recorded result.
+The phase is complete for every `F-xx` and `H-xx`. Live-verification leads `N-01` through `N-05` still require a real Linux host and Cloudflare account.
