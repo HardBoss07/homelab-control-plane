@@ -1,86 +1,9 @@
 use std::sync::Mutex;
 
 use anyhow::Result;
-use async_trait::async_trait;
-use hl_ingress::{
-    AccessPolicy, DnsChange, DnsRecord, IngressProvider, TunnelConfiguration, check_tunnel_drift,
-    plan_ingress, reconcile,
-};
+use hl_ingress::{DnsChange, DnsRecord, check_tunnel_drift, plan_ingress, reconcile};
 
-use super::common::make_manifest;
-
-#[derive(Default)]
-struct MockProvider {
-    existing: Vec<DnsRecord>,
-    live: Option<TunnelConfiguration>,
-    calls: Mutex<Vec<String>>,
-}
-
-impl MockProvider {
-    fn record(&self, call: String) {
-        if let Ok(mut calls) = self.calls.lock() {
-            calls.push(call);
-        }
-    }
-
-    fn calls(&self) -> Vec<String> {
-        self.calls
-            .lock()
-            .map(|calls| calls.clone())
-            .unwrap_or_default()
-    }
-}
-
-#[async_trait]
-impl IngressProvider for MockProvider {
-    async fn put_tunnel_config(
-        &self,
-        tunnel_id: &str,
-        config: &TunnelConfiguration,
-    ) -> hl_ingress::IngressResult<()> {
-        self.record(format!(
-            "tunnel:{tunnel_id}:{}",
-            config.config.ingress.len()
-        ));
-        Ok(())
-    }
-
-    async fn get_tunnel_config(
-        &self,
-        _tunnel_id: &str,
-    ) -> hl_ingress::IngressResult<Option<TunnelConfiguration>> {
-        Ok(self.live.clone())
-    }
-
-    async fn list_dns_records(&self) -> hl_ingress::IngressResult<Vec<DnsRecord>> {
-        self.record("list".into());
-        Ok(self.existing.clone())
-    }
-
-    async fn create_dns_record(&self, record: &DnsRecord) -> hl_ingress::IngressResult<()> {
-        self.record(format!("create:{}", record.name));
-        Ok(())
-    }
-
-    async fn update_dns_record(
-        &self,
-        id: &str,
-        record: &DnsRecord,
-    ) -> hl_ingress::IngressResult<()> {
-        self.record(format!("update:{id}:{}", record.name));
-        Ok(())
-    }
-
-    async fn delete_dns_record(&self, id: &str) -> hl_ingress::IngressResult<()> {
-        self.record(format!("delete:{id}"));
-        Ok(())
-    }
-
-    async fn put_access_policy(&self, policy: &AccessPolicy) -> hl_ingress::IngressResult<()> {
-        self.record(format!("access:{}", policy.domain));
-        Ok(())
-    }
-}
+use super::common::{MockProvider, make_manifest};
 
 #[tokio::test]
 async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
@@ -127,6 +50,8 @@ async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
                 proxied: false,
             },
         ],
+        apps: Vec::new(),
+        policies: Mutex::new(Vec::new()),
         calls: Mutex::new(Vec::new()),
     };
 
@@ -165,6 +90,8 @@ async fn skips_tunnel_put_when_live_config_matches() -> Result<()> {
     let provider = MockProvider {
         existing: desired.dns.clone(),
         live: Some(desired.tunnel.clone()),
+        apps: Vec::new(),
+        policies: Mutex::new(Vec::new()),
         calls: Mutex::new(Vec::new()),
     };
 

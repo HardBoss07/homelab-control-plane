@@ -6,5 +6,9 @@ mod common;
 mod logs;
 #[path = "web_console/rollback.rs"]
 mod rollback;
+#[path = "web_console/security.rs"]
+mod security;
+#[path = "web_console/sessions.rs"]
+mod sessions;
 #[path = "web_console/wizard.rs"]
 mod wizard;

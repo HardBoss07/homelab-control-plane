@@ -83,6 +83,55 @@ fn totp_guard_rejects_replays_and_locks_out_after_failures() -> Result<()> {
 }
 
 #[test]
+fn totp_replay_state_is_scoped_to_seed_and_time_step() {
+    let first = TotpSeed::generate();
+    let second = TotpSeed::generate();
+
+    let step_start = (NOW / 30) * 30;
+    assert_eq!(
+        TotpGuard::replay_key(&first, step_start),
+        TotpGuard::replay_key(&first, step_start + 29)
+    );
+    assert_ne!(
+        TotpGuard::replay_key(&first, step_start),
+        TotpGuard::replay_key(&first, step_start + 30)
+    );
+    assert_ne!(
+        TotpGuard::replay_key(&first, step_start),
+        TotpGuard::replay_key(&second, step_start)
+    );
+}
+
+#[test]
+fn totp_lockout_survives_restart() -> Result<()> {
+    let env = TestEnv::new()?;
+    let seed = TotpSeed::generate();
+    let issuer = "Homelab Control Plane";
+    let wrong = mutate_code(&seed.generate_code(issuer, "admin", NOW)?);
+
+    let guard = TotpGuard::load(env.layout());
+    for _ in 0..TOTP_MAX_ATTEMPTS {
+        assert!(
+            guard
+                .verify(&seed, issuer, "admin", &wrong, NOW)
+                .is_err()
+        );
+    }
+    drop(guard);
+    assert!(env.layout().runtime_dir().join("totp_guard.toml").is_file());
+
+    let reloaded = TotpGuard::load(env.layout());
+    let valid = seed.generate_code(issuer, "admin", NOW + 1)?;
+    assert!(
+        reloaded
+            .verify(&seed, issuer, "admin", &valid, NOW + 1)
+            .is_err(),
+        "a persisted lockout must reject a valid code after restart"
+    );
+    Ok(())
+}
+
+#[test]
 fn totp_seed_is_encrypted_at_rest() -> Result<()> {
     let env = TestEnv::new()?;
     let identity = hl_secrets::VaultIdentity::generate();

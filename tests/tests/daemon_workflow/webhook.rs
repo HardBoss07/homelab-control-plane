@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 use axum::body::{Body, to_bytes};
@@ -11,9 +11,21 @@ use tower::ServiceExt;
 use crate::common::{RecordingDeployer, signature, test_manifest};
 
 fn push_request(body: &[u8], event: Option<&str>, secret: &str) -> Result<Request<Body>> {
+    static DELIVERIES: AtomicUsize = AtomicUsize::new(0);
+    let id = format!("delivery-{}", DELIVERIES.fetch_add(1, Ordering::SeqCst));
+    push_request_with_id(body, event, secret, &id)
+}
+
+fn push_request_with_id(
+    body: &[u8],
+    event: Option<&str>,
+    secret: &str,
+    delivery: &str,
+) -> Result<Request<Body>> {
     let mut builder = Request::builder()
         .method("POST")
         .uri("/webhooks/github")
+        .header("x-github-delivery", delivery)
         .header("x-hub-signature-256", signature(secret, body)?);
     if let Some(event) = event {
         builder = builder.header("x-github-event", event);
@@ -62,6 +74,45 @@ async fn webhook_verifies_hmac_and_deploys_matching_stack() -> Result<()> {
         Some("digest-web_app")
     );
     assert_eq!(AuditLogger::for_layout(env.layout()).read_all()?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn webhook_rejects_missing_and_replayed_delivery_ids() -> Result<()> {
+    let env = TestEnv::new()?;
+    let deployer = Arc::new(RecordingDeployer::default());
+    let context = Arc::new(
+        DaemonContext::new(env.layout().clone(), test_manifest(true), deployer.clone())?
+            .with_webhook_secret("super-secret"),
+    );
+    let app = homelab_d::webhook::router(context);
+    let body = br#"{"repository":{"full_name":"owner/web-app"},"ref":"refs/heads/main"}"#;
+
+    let missing = Request::builder()
+        .method("POST")
+        .uri("/webhooks/github")
+        .header("x-hub-signature-256", signature("super-secret", body)?)
+        .body(Body::from(body.to_vec()))?;
+    assert_eq!(
+        app.clone().oneshot(missing).await?.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(deployer.calls.load(Ordering::SeqCst), 0);
+
+    let first = push_request_with_id(body, None, "super-secret", "delivery-dup")?;
+    assert_eq!(app.clone().oneshot(first).await?.status(), StatusCode::OK);
+    assert_eq!(deployer.calls.load(Ordering::SeqCst), 1);
+
+    let replay = push_request_with_id(body, None, "super-secret", "delivery-dup")?;
+    assert_eq!(
+        app.clone().oneshot(replay).await?.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(deployer.calls.load(Ordering::SeqCst), 1);
+
+    let fresh = push_request_with_id(body, None, "super-secret", "delivery-fresh")?;
+    assert_eq!(app.oneshot(fresh).await?.status(), StatusCode::OK);
+    assert_eq!(deployer.calls.load(Ordering::SeqCst), 2);
     Ok(())
 }
 

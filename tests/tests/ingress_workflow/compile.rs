@@ -8,6 +8,29 @@ use homelab_tests::TestEnv;
 use super::common::make_manifest;
 
 #[test]
+fn core_ingress_does_not_publish_websecure_on_the_host() -> Result<()> {
+    let compose_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../deploy/core-ingress/compose.yml");
+    let compose = std::fs::read_to_string(&compose_path)
+        .with_context(|| format!("read {}", compose_path.display()))?;
+    assert!(
+        !compose.contains("443:443"),
+        "core ingress must not publish host port 443:\n{compose}"
+    );
+    assert!(
+        !compose.contains("\"80:80\""),
+        "core ingress must not publish host port 80:\n{compose}"
+    );
+
+    let static_yaml = hl_ingress::render_static_yaml(&make_manifest());
+    assert!(
+        static_yaml.contains("websecure:\n    address: \":443\""),
+        "websecure must bind inside the container network only:\n{static_yaml}"
+    );
+    Ok(())
+}
+
+#[test]
 fn compiles_all_exposure_tiers_and_repairs_local_drift() -> Result<()> {
     let manifest = make_manifest();
     let config = compile_dynamic(&manifest)?;

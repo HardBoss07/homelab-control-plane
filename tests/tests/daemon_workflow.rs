@@ -6,6 +6,10 @@ mod common;
 mod deploy;
 #[path = "daemon_workflow/ipc.rs"]
 mod ipc;
+#[path = "daemon_workflow/net.rs"]
+mod net;
+#[path = "daemon_workflow/replay.rs"]
+mod replay;
 #[path = "daemon_workflow/rollback.rs"]
 mod rollback;
 #[path = "daemon_workflow/state.rs"]

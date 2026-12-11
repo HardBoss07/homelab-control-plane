@@ -1,5 +1,7 @@
 //! Traefik compilation and Cloudflare reconciliation across exposure tiers.
 
+#[path = "ingress_workflow/access.rs"]
+mod access;
 #[path = "ingress_workflow/common.rs"]
 mod common;
 #[path = "ingress_workflow/compile.rs"]
