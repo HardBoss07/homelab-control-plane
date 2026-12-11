@@ -1,6 +1,4 @@
-use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard};
 
 use hl_core::{PathLayout, atomic_write_secret};
 use rand::RngCore;
@@ -13,8 +11,12 @@ use crate::vault::{VaultIdentity, decrypt_with_identity, encrypt_with_identity, 
 
 const TOTP_DIGITS: usize = 6;
 const TOTP_SKEW: u8 = 1;
-const TOTP_STEP_SECONDS: u64 = 30;
+pub(crate) const TOTP_STEP_SECONDS: u64 = 30;
 const TOTP_SEED_BYTES: usize = 20;
+
+mod guard;
+
+pub use guard::{TOTP_LOCKOUT_SECONDS, TOTP_MAX_ATTEMPTS, TotpGuard};
 
 /// RFC 6238 seed material kept in zeroizing memory.
 pub struct TotpSeed {
@@ -41,6 +43,18 @@ impl TotpSeed {
         }
         Ok(Self {
             secret: Zeroizing::new(secret),
+        })
+    }
+
+    /// Wraps existing seed bytes without an intermediate plaintext buffer.
+    pub fn from_slice(secret: &[u8]) -> SecretsResult<Self> {
+        if secret.len() < TOTP_SEED_BYTES {
+            return Err(SecretsError::InvalidTotpSeed(format!(
+                "seed must contain at least {TOTP_SEED_BYTES} bytes"
+            )));
+        }
+        Ok(Self {
+            secret: Zeroizing::new(secret.to_vec()),
         })
     }
 
@@ -81,21 +95,34 @@ impl TotpSeed {
         code: &str,
         unix_time: u64,
     ) -> SecretsResult<()> {
+        self.verify_code_step(issuer, account, code, unix_time)
+            .map(|_| ())
+    }
+
+    /// Verifies a code and returns the 30-second step it matched.
+    pub fn verify_code_step(
+        &self,
+        issuer: &str,
+        account: &str,
+        code: &str,
+        unix_time: u64,
+    ) -> SecretsResult<u64> {
         if code.len() != TOTP_DIGITS || !code.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(SecretsError::InvalidTotpCode(
                 "code must contain exactly 6 digits".to_owned(),
             ));
         }
         let totp = self.totp(issuer, account)?;
-        let minimum_time = TOTP_STEP_SECONDS * u64::from(TOTP_SKEW);
-        let checked_time = unix_time.max(minimum_time);
-        if totp.check(code, checked_time) {
-            Ok(())
-        } else {
-            Err(SecretsError::InvalidTotpCode(
-                "code does not match the current time window".to_owned(),
-            ))
+        let current = unix_time / TOTP_STEP_SECONDS;
+        let skew = u64::from(TOTP_SKEW);
+        for step in current.saturating_sub(skew)..=current.saturating_add(skew) {
+            if totp.check(code, step * TOTP_STEP_SECONDS) {
+                return Ok(step);
+            }
         }
+        Err(SecretsError::InvalidTotpCode(
+            "code does not match the current time window".to_owned(),
+        ))
     }
 
     fn totp(&self, issuer: &str, account: &str) -> SecretsResult<TOTP> {
@@ -118,78 +145,6 @@ impl fmt::Debug for TotpSeed {
             .debug_struct("TotpSeed")
             .field("bytes", &self.secret.len())
             .finish()
-    }
-}
-
-/// Number of failed attempts before a temporary lockout.
-pub const TOTP_MAX_ATTEMPTS: u32 = 5;
-/// Lockout duration after repeated failures, in seconds.
-pub const TOTP_LOCKOUT_SECONDS: u64 = 60;
-
-#[derive(Debug, Default)]
-struct GuardState {
-    used: HashMap<String, u64>,
-    failures: u32,
-    locked_until: u64,
-}
-
-/// Tracks accepted codes and failed attempts to block replay and brute force.
-#[derive(Debug, Default)]
-pub struct TotpGuard {
-    state: Mutex<GuardState>,
-}
-
-impl TotpGuard {
-    /// Verifies a code once, rejecting replays and enforcing a failure lockout.
-    pub fn verify(
-        &self,
-        seed: &TotpSeed,
-        issuer: &str,
-        account: &str,
-        code: &str,
-        unix_time: u64,
-    ) -> SecretsResult<()> {
-        {
-            let state = self.lock();
-            if unix_time < state.locked_until {
-                return Err(SecretsError::InvalidTotpCode(format!(
-                    "too many failed attempts; retry after {}",
-                    state.locked_until
-                )));
-            }
-        }
-        let result = seed.verify_code(issuer, account, code, unix_time);
-        let mut state = self.lock();
-        match result {
-            Ok(()) => {
-                state
-                    .used
-                    .retain(|_, seen| unix_time.saturating_sub(*seen) < TOTP_LOCKOUT_SECONDS);
-                if state.used.contains_key(code) {
-                    return Err(SecretsError::InvalidTotpCode(
-                        "code was already used".to_owned(),
-                    ));
-                }
-                state.used.insert(code.to_owned(), unix_time);
-                state.failures = 0;
-                Ok(())
-            }
-            Err(error) => {
-                state.failures = state.failures.saturating_add(1);
-                if state.failures >= TOTP_MAX_ATTEMPTS {
-                    state.failures = 0;
-                    state.locked_until = unix_time.saturating_add(TOTP_LOCKOUT_SECONDS);
-                }
-                Err(error)
-            }
-        }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, GuardState> {
-        match self.state.lock() {
-            Ok(state) => state,
-            Err(poisoned) => poisoned.into_inner(),
-        }
     }
 }
 
