@@ -7,6 +7,9 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
 
+/// POSIX mode enforced on materialized secret files.
+pub const SECRET_FILE_MODE: u32 = 0o600;
+
 /// Writes bytes to `target` atomically via a temporary sibling file and `sync_all`.
 pub fn atomic_write(target: &Path, contents: &[u8]) -> CoreResult<()> {
     write_atomic_inner(target, contents, false)
@@ -54,7 +57,7 @@ fn write_atomic_inner(target: &Path, contents: &[u8], restrict_perms: bool) -> C
     #[cfg(unix)]
     if restrict_perms {
         use std::os::unix::fs::PermissionsExt;
-        let perms = fs::Permissions::from_mode(0o600);
+        let perms = fs::Permissions::from_mode(SECRET_FILE_MODE);
         file.set_permissions(perms)
             .map_err(|source| CoreError::Io {
                 path: tmp_path.clone(),

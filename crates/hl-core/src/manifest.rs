@@ -37,8 +37,11 @@ pub struct IngressConfig {
     pub access_emails: Vec<String>,
 }
 
+/// Default ingress reconcile interval when the manifest omits one.
+pub const DEFAULT_RECONCILE_INTERVAL_SECS: u64 = 60;
+
 const fn default_reconcile_interval() -> u64 {
-    60
+    DEFAULT_RECONCILE_INTERVAL_SECS
 }
 
 /// Global Restic backup schedule and retention settings.

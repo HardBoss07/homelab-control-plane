@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{CoreError, CoreResult};
 
+/// POSIX mode enforced on the secrets directory.
+pub const SECRETS_DIR_MODE: u32 = 0o700;
+
 /// Standardized directory layout for the homelab control plane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathLayout {
@@ -165,7 +168,7 @@ impl PathLayout {
         {
             use std::os::unix::fs::PermissionsExt;
             let secrets = self.secrets_dir();
-            let perms = fs::Permissions::from_mode(0o700);
+            let perms = fs::Permissions::from_mode(SECRETS_DIR_MODE);
             fs::set_permissions(&secrets, perms).map_err(|source| CoreError::Io {
                 path: secrets,
                 source,
