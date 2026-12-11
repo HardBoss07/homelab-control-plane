@@ -6,8 +6,8 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::cloudflare::{
-    AccessApplication, AccessPolicy, CLOUDFLARE_API_BASE, DnsRecord, IngressProvider,
-    TunnelConfiguration,
+    AccessApplication, AccessPolicy, CF_PAGE_SIZE, CLOUDFLARE_API_BASE, DnsRecord,
+    IngressProvider, TunnelConfiguration,
 };
 use crate::error::{IngressError, IngressResult};
 
@@ -112,7 +112,7 @@ impl IngressProvider for CloudflareClient {
             .execute(
                 self.http
                     .get(url)
-                    .query(&[("type", "CNAME"), ("per_page", "100")]),
+                    .query(&[("type", "CNAME"), ("per_page", CF_PAGE_SIZE)]),
             )
             .await?;
         let result = value
@@ -148,7 +148,7 @@ impl IngressProvider for CloudflareClient {
     async fn list_access_applications(&self) -> IngressResult<Vec<AccessApplication>> {
         let url = self.endpoint(&format!("/accounts/{}/access/apps", self.account_id));
         let value = self
-            .execute(self.http.get(url).query(&[("per_page", "100")]))
+            .execute(self.http.get(url).query(&[("per_page", CF_PAGE_SIZE)]))
             .await?;
         let result = value
             .get("result")

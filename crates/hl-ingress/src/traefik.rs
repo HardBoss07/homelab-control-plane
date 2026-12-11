@@ -2,9 +2,16 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use hl_core::{Exposure, Manifest, PathLayout, RouteConfig, atomic_write_str};
-use serde::{Deserialize, Serialize};
 
 use crate::error::{IngressError, IngressResult};
+
+mod config;
+
+pub use config::{
+    BackendServer, DynamicConfig, Headers, HttpConfig, LoadBalancer, Middleware, Router,
+    RouterTls, Service,
+};
+
 /// Name of the shared security header middleware in the file provider.
 pub const SECURITY_MIDDLEWARE: &str = "security-headers";
 /// Entry point for Cloudflare-fronted public and Zero Trust traffic.
@@ -13,76 +20,10 @@ pub const WEBSECURE_ENTRYPOINT: &str = "websecure";
 pub const TAILSCALE_ENTRYPOINT: &str = "tailscale";
 /// ACME certificate resolver backed by Cloudflare DNS-01.
 pub const CERT_RESOLVER: &str = "cloudflare";
-
-/// Traefik file-provider configuration document.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DynamicConfig {
-    pub http: HttpConfig,
-}
-
-/// HTTP routers, services, and middlewares.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HttpConfig {
-    pub routers: BTreeMap<String, Router>,
-    pub services: BTreeMap<String, Service>,
-    pub middlewares: BTreeMap<String, Middleware>,
-}
-
-/// Traefik router definition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Router {
-    pub rule: String,
-    pub entry_points: Vec<String>,
-    pub service: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub middlewares: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls: Option<RouterTls>,
-}
-
-/// Per-router TLS settings resolved by the Cloudflare DNS-01 resolver.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RouterTls {
-    pub cert_resolver: String,
-}
-
-/// Traefik service definition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Service {
-    pub load_balancer: LoadBalancer,
-}
-
-/// Load balancer with one container backend.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LoadBalancer {
-    pub servers: Vec<BackendServer>,
-}
-
-/// Single backend URL.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackendServer {
-    pub url: String,
-}
-
-/// Middleware wrapper.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Middleware {
-    pub headers: Headers,
-}
-
-/// Security response headers applied to every routed service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Headers {
-    pub sts_seconds: u64,
-    pub force_sts_header: bool,
-    pub content_type_nosniff: bool,
-    pub custom_frame_options_value: String,
-}
+/// HTTPS port used by Traefik entrypoints and tunnel backends.
+pub const HTTPS_PORT: u16 = 443;
+/// DNS resolver used for the ACME DNS-01 challenge.
+pub const DNS_RESOLVER: &str = "1.1.1.1:53";
 
 /// Returns the static entrypoint address that binds Tailscale traffic to the node IP.
 ///
@@ -90,7 +31,7 @@ pub struct Headers {
 /// value into its static configuration while this crate owns the route-level attachment.
 #[must_use]
 pub fn tailscale_entrypoint_address(manifest: &Manifest) -> String {
-    format!("{}:443", manifest.node.tailscale_ip.trim())
+    format!("{}:{HTTPS_PORT}", manifest.node.tailscale_ip.trim())
 }
 
 /// Compiles the manifest into a Traefik file-provider configuration.

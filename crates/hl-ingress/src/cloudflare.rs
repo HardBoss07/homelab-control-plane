@@ -3,6 +3,7 @@ use hl_core::{Exposure, Manifest};
 use serde::{Deserialize, Serialize};
 
 use crate::error::IngressResult;
+use crate::traefik::HTTPS_PORT;
 
 pub mod client;
 pub mod reconcile;
@@ -10,12 +11,18 @@ pub mod reconcile;
 pub use client::CloudflareClient;
 pub use reconcile::reconcile;
 
-/// Default backend used by cloudflared to reach Traefik.
-pub const TRAEFIK_TUNNEL_SERVICE: &str = "https://traefik:443";
+/// Host name of the Traefik container reached through the tunnel.
+pub const TRAEFIK_TUNNEL_HOST: &str = "traefik";
 /// Cloudflare API base URL.
 pub const CLOUDFLARE_API_BASE: &str = "https://api.cloudflare.com/client/v4";
 /// Name prefix marking Access applications owned by this control plane.
 pub const MANAGED_ACCESS_APP_PREFIX: &str = "homelab-";
+/// Page size requested from Cloudflare list endpoints.
+pub const CF_PAGE_SIZE: &str = "100";
+/// Lifetime of a Cloudflare Access application session.
+pub const ACCESS_SESSION_DURATION: &str = "24h";
+/// HTTP status served by the catch-all tunnel rule.
+pub const FALLBACK_HTTP_STATUS: u16 = 404;
 
 /// Cloudflare Tunnel configuration envelope.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +162,7 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
             let hostname = full_hostname(&manifest.node.domain, &route.subdomain);
             rules.push(TunnelRule {
                 hostname: Some(hostname.clone()),
-                service: TRAEFIK_TUNNEL_SERVICE.into(),
+                service: format!("https://{TRAEFIK_TUNNEL_HOST}:{HTTPS_PORT}"),
             });
             dns.push(DnsRecord::tunnel_cname(hostname.clone(), tunnel_id));
             if route.exposure == Exposure::ZeroTrust {
@@ -172,7 +179,7 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
 
     rules.push(TunnelRule {
         hostname: None,
-        service: "http_status:404".into(),
+        service: format!("http_status:{FALLBACK_HTTP_STATUS}"),
     });
     DesiredIngress {
         tunnel: TunnelConfiguration {

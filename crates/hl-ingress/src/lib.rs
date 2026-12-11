@@ -9,7 +9,7 @@ pub mod traefik;
 pub use cloudflare::{
     AccessApplication, AccessPolicy, CLOUDFLARE_API_BASE, CloudflareClient, DesiredIngress,
     DnsChange, DnsRecord, IngressProvider, MANAGED_ACCESS_APP_PREFIX, ReconcileReport,
-    TRAEFIK_TUNNEL_SERVICE, TunnelConfig, TunnelConfiguration, TunnelRule, plan_dns_changes,
+    TRAEFIK_TUNNEL_HOST, TunnelConfig, TunnelConfiguration, TunnelRule, plan_dns_changes,
     plan_ingress, reconcile,
 };
 pub use error::{IngressError, IngressResult};

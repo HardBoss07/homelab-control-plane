@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::CloudflareClient;
-use crate::cloudflare::AccessPolicy;
+use crate::cloudflare::{ACCESS_SESSION_DURATION, AccessPolicy, CF_PAGE_SIZE};
 use crate::error::{IngressError, IngressResult};
 
 impl CloudflareClient {
@@ -15,7 +15,7 @@ impl CloudflareClient {
         let body = app_body(policy);
         let apps_url = self.endpoint(&format!("/accounts/{}/access/apps", self.account_id));
         let existing = self
-            .execute(self.http.get(&apps_url).query(&[("per_page", "100")]))
+            .execute(self.http.get(&apps_url).query(&[("per_page", CF_PAGE_SIZE)]))
             .await?;
         let app_id = existing
             .get("result")
@@ -63,7 +63,7 @@ impl CloudflareClient {
             self.account_id
         ));
         let existing = self
-            .execute(self.http.get(&url).query(&[("per_page", "100")]))
+            .execute(self.http.get(&url).query(&[("per_page", CF_PAGE_SIZE)]))
             .await?;
         if let Some(policies) = existing.get("result").and_then(Value::as_array) {
             for stale in policies {
@@ -84,7 +84,7 @@ fn app_body(policy: &AccessPolicy) -> Value {
         "name": policy.name,
         "domain": policy.domain,
         "type": "self_hosted",
-        "session_duration": "24h",
+        "session_duration": ACCESS_SESSION_DURATION,
     })
 }
 

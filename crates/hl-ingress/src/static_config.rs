@@ -7,7 +7,8 @@ use hl_core::{Manifest, PathLayout, atomic_write_str};
 use crate::cloudflare::plan_ingress;
 use crate::error::{IngressError, IngressResult};
 use crate::traefik::{
-    CERT_RESOLVER, TAILSCALE_ENTRYPOINT, WEBSECURE_ENTRYPOINT, tailscale_entrypoint_address,
+    CERT_RESOLVER, DNS_RESOLVER, HTTPS_PORT, TAILSCALE_ENTRYPOINT, WEBSECURE_ENTRYPOINT,
+    tailscale_entrypoint_address,
 };
 
 /// Renders the Traefik static configuration that defines both entrypoints.
@@ -15,7 +16,7 @@ use crate::traefik::{
 pub fn render_static_yaml(manifest: &Manifest) -> String {
     let domain = manifest.node.domain.trim();
     format!(
-        "entryPoints:\n  {WEBSECURE_ENTRYPOINT}:\n    address: \":443\"\n  {TAILSCALE_ENTRYPOINT}:\n    address: \"{}\"\nproviders:\n  file:\n    directory: /etc/traefik\n    watch: true\ncertificatesResolvers:\n  {CERT_RESOLVER}:\n    acme:\n      email: \"admin@{domain}\"\n      storage: /etc/traefik/acme.json\n      dnsChallenge:\n        provider: cloudflare\n        resolvers:\n          - \"1.1.1.1:53\"\n",
+        "entryPoints:\n  {WEBSECURE_ENTRYPOINT}:\n    address: \":{HTTPS_PORT}\"\n  {TAILSCALE_ENTRYPOINT}:\n    address: \"{}\"\nproviders:\n  file:\n    directory: /etc/traefik\n    watch: true\ncertificatesResolvers:\n  {CERT_RESOLVER}:\n    acme:\n      email: \"admin@{domain}\"\n      storage: /etc/traefik/acme.json\n      dnsChallenge:\n        provider: cloudflare\n        resolvers:\n          - \"{DNS_RESOLVER}\"\n",
         tailscale_entrypoint_address(manifest)
     )
 }
