@@ -20,15 +20,33 @@ pub const DEFAULT_SOCKET_PATH: &str = "/run/homelab-d.sock";
 pub enum IpcRequest {
     Status,
     Reconcile,
+    DeployStack { stack: String },
+    Rollback { stack: String, actor: String },
+    Backup,
 }
 
 /// Response returned by the daemon for one request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "kebab-case")]
 pub enum IpcResponse {
-    Status { state: DaemonState },
-    Reconcile { summary: ReconcileSummary },
-    Error { message: String },
+    Status {
+        state: DaemonState,
+    },
+    Reconcile {
+        summary: ReconcileSummary,
+    },
+    Deployed {
+        record: crate::state::DeploymentRecord,
+    },
+    RolledBack {
+        record: crate::state::DeploymentRecord,
+    },
+    Backup {
+        detail: String,
+    },
+    Error {
+        message: String,
+    },
 }
 
 /// Continues serving JSON line requests until the peer closes the stream.
@@ -91,6 +109,44 @@ async fn handle_request(context: &Arc<DaemonContext>, request: IpcRequest) -> Ip
                 message: error.to_string(),
             },
         },
+        IpcRequest::DeployStack { stack } => {
+            match context
+                .deploy_stack(&stack, crate::state::TriggerSource::Manual)
+                .await
+            {
+                Ok(record) => IpcResponse::Deployed { record },
+                Err(error) => IpcResponse::Error {
+                    message: error.to_string(),
+                },
+            }
+        }
+        IpcRequest::Rollback { stack, actor } => match context.rollback_stack(&stack, &actor).await
+        {
+            Ok(record) => IpcResponse::RolledBack { record },
+            Err(error) => IpcResponse::Error {
+                message: error.to_string(),
+            },
+        },
+        IpcRequest::Backup => {
+            let Some(credentials) = context.backup_credentials() else {
+                return IpcResponse::Error {
+                    message: "backup credentials are not configured".into(),
+                };
+            };
+            let repository = credentials.repository.clone();
+            let password = zeroize::Zeroizing::new(credentials.password.as_str().to_owned());
+            match crate::scheduler::backup_pass(context, repository, password).await {
+                Ok(report) => IpcResponse::Backup {
+                    detail: format!(
+                        "backup completed for {} hooked stack(s)",
+                        report.stacks_hooked.len()
+                    ),
+                },
+                Err(error) => IpcResponse::Error {
+                    message: error.to_string(),
+                },
+            }
+        }
     }
 }
 

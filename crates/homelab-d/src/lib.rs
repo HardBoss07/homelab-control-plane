@@ -16,9 +16,9 @@ pub mod webhook;
 
 pub use audit::{AuditEvent, AuditKind, AuditLogger};
 pub use context::{CloudflareRuntime, DaemonContext};
-pub use deploy::{DeployOutcome, DockerDeployer, StackDeployer};
+pub use deploy::{DeployOutcome, DockerDeployer, StackDeployer, pinned_image};
 pub use error::{DaemonError, DaemonResult};
-pub use git_sync::fast_forward;
+pub use git_sync::{checkout, fast_forward};
 pub use health::HealthStatus;
 pub use ipc::{IpcRequest, IpcResponse, request, serve_stream};
 pub use scheduler::{ReconcileSummary, backup_pass, reconcile_pass, spawn};

@@ -1,7 +1,6 @@
 //! `homelab-d` entrypoint: webhook server, local IPC, and background scheduler.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use hl_backup::BackupCredentials;
@@ -79,7 +78,11 @@ fn build_context(layout: PathLayout, manifest: Manifest) -> Result<DaemonContext
         if let Some((repository, password)) = backup_credentials(&manifest, vault) {
             let credentials = BackupCredentials::new(repository, password)
                 .context("invalid Restic credentials in the vault")?;
-            context = context.with_backup(credentials, Duration::from_secs(6 * 60 * 60));
+            let schedule = manifest
+                .backup
+                .as_ref()
+                .map_or("0 */6 * * *", |policy| policy.schedule.as_str());
+            context = context.with_backup(credentials, scheduler::backup_interval(schedule));
         }
     }
 
@@ -96,6 +99,7 @@ fn webhook_secret(vault: Option<&VaultData>) -> String {
             vault
                 .admin_value("github_webhook_secret")
                 .or_else(|| vault.admin_value("GITHUB_WEBHOOK_SECRET"))
+                .map(ToOwned::to_owned)
         })
         .or_else(|| std::env::var("GITHUB_WEBHOOK_SECRET").ok())
         .unwrap_or_default()
@@ -109,7 +113,7 @@ fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<Cloudfla
     let tunnel = vault.admin_value(&ingress.cf_tunnel_id_key)?;
     Some(CloudflareRuntime {
         client: CloudflareClient::new(token, account, zone),
-        tunnel_id: tunnel,
+        tunnel_id: tunnel.to_owned(),
     })
 }
 
@@ -120,12 +124,19 @@ fn backup_credentials(manifest: &Manifest, vault: &VaultData) -> Option<(String,
     }
     let repository = vault.admin_value(&policy.repository_key)?;
     let password = vault.admin_value(&policy.password_key)?;
-    Some((repository, password))
+    Some((repository.to_owned(), password.to_owned()))
 }
 
 async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
     let address =
         std::env::var("HOMELAB_D_WEBHOOK_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".to_owned());
+    let allow_public = std::env::var("HOMELAB_ALLOW_PUBLIC_WEBHOOK")
+        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+    if !allow_public && (address.starts_with("0.0.0.0") || address.starts_with("[::]")) {
+        anyhow::bail!(
+            "HOMELAB_D_WEBHOOK_ADDR must bind loopback, not {address}; set HOMELAB_ALLOW_PUBLIC_WEBHOOK=1 to override"
+        );
+    }
     let listener = tokio::net::TcpListener::bind(&address)
         .await
         .with_context(|| format!("failed to bind webhook listener on {address}"))?;
@@ -152,6 +163,11 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
         .with_context(|| format!("failed to bind web console on {address}"))?;
     tracing::info!(%address, "operator web console listening");
     let state = Arc::new(WebState::new(context));
+    if !state.token_configured() {
+        tracing::warn!(
+            "HOMELAB_WEB_TOKEN and vault key WEB_API_TOKEN are unset; every web request will be rejected"
+        );
+    }
     axum::serve(listener, homelab_d::web_router(state))
         .await
         .context("web console server failed")

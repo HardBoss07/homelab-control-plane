@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use hl_core::StackConfig;
+use hl_core::{BuildMode, StackConfig};
 
 use super::{DaemonContext, env};
 use crate::audit::{AuditEvent, AuditKind};
@@ -27,7 +27,8 @@ impl DaemonContext {
         stack_name: &str,
         trigger: TriggerSource,
     ) -> DaemonResult<DeploymentRecord> {
-        let _guard = self.deploy_lock.lock().await;
+        let lock = self.stack_lock(stack_name).await;
+        let _guard = lock.lock().await;
         let stack = self.load_stack(stack_name).await?;
         env::materialize(&self.layout, stack_name, &stack, self.vault.as_ref())?;
 
@@ -88,7 +89,8 @@ impl DaemonContext {
         stack_name: &str,
         actor: &str,
     ) -> DaemonResult<DeploymentRecord> {
-        let _guard = self.deploy_lock.lock().await;
+        let lock = self.stack_lock(stack_name).await;
+        let _guard = lock.lock().await;
         let stack = self.load_stack(stack_name).await?;
         let target = {
             let state = self.state.lock().await;
@@ -189,12 +191,17 @@ impl DaemonContext {
         stack: &StackConfig,
         target: &DeploymentRecord,
     ) -> DaemonResult<DeploymentRecord> {
-        let mut reverted_stack = stack.clone();
-        reverted_stack.image = Some(pinned_image(target));
-        let outcome = self
-            .deployer
-            .deploy(&self.layout, stack_name, &reverted_stack)
-            .await?;
+        let outcome = if matches!(stack.build_mode, BuildMode::Local) {
+            self.deployer
+                .deploy_commit(&self.layout, stack_name, stack, &target.digest)
+                .await?
+        } else {
+            let mut reverted_stack = stack.clone();
+            reverted_stack.image = Some(pinned_image(target));
+            self.deployer
+                .deploy(&self.layout, stack_name, &reverted_stack)
+                .await?
+        };
         let record = DeploymentRecord {
             image: outcome.image,
             digest: outcome.digest,

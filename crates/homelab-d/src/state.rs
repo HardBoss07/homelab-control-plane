@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use hl_core::{PathLayout, atomic_write_str};
 use serde::{Deserialize, Serialize};
@@ -44,21 +45,62 @@ pub struct DaemonState {
 }
 
 impl DaemonState {
-    /// Loads `runtime/state.json`, returning empty state when the file is absent.
+    /// Loads `runtime/state.json`, recovering from a corrupt file when possible.
     pub fn load(layout: &PathLayout) -> DaemonResult<Self> {
         let path = layout.state_path();
         match std::fs::read_to_string(&path) {
-            Ok(text) => Ok(serde_json::from_str(&text)?),
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(state) => Ok(state),
+                Err(error) => Self::recover_corrupt(layout, &path, &error),
+            },
             Err(source) if source.kind() == ErrorKind::NotFound => Ok(Self::default()),
             Err(source) => Err(DaemonError::Io { path, source }),
         }
     }
 
-    /// Persists the state atomically to `runtime/state.json`.
+    /// Quarantines a corrupt `state.json`, then restores the backup or empty state.
+    fn recover_corrupt(
+        layout: &PathLayout,
+        path: &std::path::Path,
+        error: &serde_json::Error,
+    ) -> DaemonResult<Self> {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_secs());
+        let quarantine = layout
+            .runtime_dir()
+            .join(format!("state.json.corrupt.{stamp}"));
+        if let Err(source) = std::fs::rename(path, &quarantine) {
+            tracing::error!(%error, %source, "corrupt state.json could not be quarantined");
+        } else {
+            tracing::error!(%error, path = %quarantine.display(), "quarantined corrupt state.json");
+        }
+
+        let backup = backup_path(layout);
+        match std::fs::read_to_string(&backup) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(state) => {
+                    tracing::warn!("recovered daemon state from state.json.bak");
+                    Ok(state)
+                }
+                Err(backup_error) => {
+                    tracing::error!(%backup_error, "state.json.bak is corrupt; starting empty");
+                    Ok(Self::default())
+                }
+            },
+            Err(_) => {
+                tracing::error!("no usable state.json.bak; starting with empty daemon state");
+                Ok(Self::default())
+            }
+        }
+    }
+
+    /// Persists the state atomically to `runtime/state.json` and a backup copy.
     pub fn save(&self, layout: &PathLayout) -> DaemonResult<()> {
         let mut text = serde_json::to_string_pretty(self)?;
         text.push('\n');
         atomic_write_str(&layout.state_path(), &text)?;
+        atomic_write_str(&backup_path(layout), &text)?;
         Ok(())
     }
 
@@ -138,4 +180,8 @@ impl DaemonState {
     pub fn mark_backup(&mut self, timestamp: u64) {
         self.last_backup = Some(timestamp);
     }
+}
+
+fn backup_path(layout: &PathLayout) -> std::path::PathBuf {
+    layout.state_path().with_extension("json.bak")
 }

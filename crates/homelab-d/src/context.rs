@@ -4,6 +4,7 @@ mod deploy;
 mod env;
 mod refresh;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,7 +34,7 @@ pub struct DaemonContext {
     layout: PathLayout,
     manifest: RwLock<Manifest>,
     state: Mutex<DaemonState>,
-    deploy_lock: Mutex<()>,
+    deploy_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     audit: AuditLogger,
     deployer: Arc<dyn StackDeployer>,
     clock: Arc<dyn Clock>,
@@ -70,7 +71,7 @@ impl DaemonContext {
             layout,
             manifest: RwLock::new(manifest),
             state: Mutex::new(state),
-            deploy_lock: Mutex::new(()),
+            deploy_locks: Mutex::new(HashMap::new()),
             audit,
             deployer,
             clock: Arc::new(SystemClock),
@@ -169,6 +170,16 @@ impl DaemonContext {
     /// Clones the current manifest snapshot.
     pub async fn manifest_snapshot(&self) -> Manifest {
         self.manifest.read().await.clone()
+    }
+
+    /// Returns the deploy lock for one stack so unrelated stacks deploy concurrently.
+    pub(crate) async fn stack_lock(&self, stack: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.deploy_locks.lock().await;
+        Arc::clone(
+            locks
+                .entry(stack.to_owned())
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
     }
 
     /// Clones the current daemon state snapshot.

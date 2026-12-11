@@ -17,6 +17,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use hl_core::PathLayout;
+use hl_secrets::TotpGuard;
 use hl_wizard::WizardEngine;
 use serde_json::json;
 use subtle::ConstantTimeEq;
@@ -32,6 +33,7 @@ pub struct WebState {
     token: Zeroizing<String>,
     wizards: Mutex<HashMap<String, WizardEngine>>,
     totp_seeds: Mutex<HashMap<String, Vec<u8>>>,
+    pub(crate) totp_guard: TotpGuard,
 }
 
 impl std::fmt::Debug for WebState {
@@ -56,6 +58,7 @@ impl WebState {
                     vault
                         .admin_value("WEB_API_TOKEN")
                         .or_else(|| vault.admin_value("web_api_token"))
+                        .map(ToOwned::to_owned)
                 })
             })
             .unwrap_or_default();
@@ -70,7 +73,14 @@ impl WebState {
             token: Zeroizing::new(token.into()),
             wizards: Mutex::new(HashMap::new()),
             totp_seeds: Mutex::new(HashMap::new()),
+            totp_guard: TotpGuard::default(),
         }
+    }
+
+    /// Returns true when a bearer token was configured.
+    #[must_use]
+    pub fn token_configured(&self) -> bool {
+        !self.token.is_empty()
     }
 
     /// Returns the control plane layout.
@@ -98,7 +108,7 @@ pub fn router(state: Arc<WebState>) -> Router {
 
 async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: Next) -> Response {
     let expected = state.token.as_bytes();
-    let provided = bearer(&request).or_else(|| query_token(&request));
+    let provided = bearer(&request);
     let allowed = match provided {
         Some(value) if !expected.is_empty() => value.as_bytes().ct_eq(expected).into(),
         _ => false,
@@ -116,18 +126,6 @@ fn bearer(request: &Request) -> Option<String> {
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .map(|value| value.trim().to_owned())
-}
-
-fn query_token(request: &Request) -> Option<String> {
-    request
-        .uri()
-        .query()
-        .and_then(|query| {
-            query
-                .split('&')
-                .find_map(|pair| pair.strip_prefix("token="))
-        })
         .map(|value| value.trim().to_owned())
 }
 

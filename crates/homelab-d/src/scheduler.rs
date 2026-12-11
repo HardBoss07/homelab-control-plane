@@ -12,6 +12,65 @@ use crate::clock::now_unix;
 use crate::context::DaemonContext;
 use crate::error::{DaemonError, DaemonResult};
 
+/// Derives a scheduler interval from the manifest's five-field cron expression.
+///
+/// Supports the common daily, weekly, hourly, and per-minute shapes. Unrecognized
+/// expressions fall back to the previous six-hour cadence with a warning.
+#[must_use]
+pub fn backup_interval(schedule: &str) -> Duration {
+    let fields: Vec<&str> = schedule.split_whitespace().collect();
+    if fields.len() != 5 {
+        tracing::warn!(%schedule, "unrecognized backup schedule; using 6h cadence");
+        return Duration::from_secs(6 * 60 * 60);
+    }
+    let day_month_weekday = &fields[2..];
+    if day_month_weekday.iter().all(|field| *field == "*") {
+        return interval_from_minute_hour(schedule, fields[0], fields[1]);
+    }
+    if fields[2] == "*" && fields[3] == "*" {
+        return Duration::from_secs(7 * 24 * 60 * 60);
+    }
+    unrecognized(schedule)
+}
+
+fn interval_from_minute_hour(schedule: &str, minute: &str, hour: &str) -> Duration {
+    if hour == "*" {
+        if minute == "*" {
+            return Duration::from_secs(60);
+        }
+        if minute.starts_with("*/") {
+            return match step_count(minute) {
+                Some(step) => Duration::from_secs(step * 60),
+                None => return unrecognized(schedule),
+            };
+        }
+        return Duration::from_secs(60 * 60);
+    }
+    if minute != "*" && !minute.starts_with("*/") {
+        if hour.starts_with("*/") {
+            return match step_count(hour) {
+                Some(step) => Duration::from_secs(step * 3600),
+                None => return unrecognized(schedule),
+            };
+        }
+        return Duration::from_secs(24 * 60 * 60);
+    }
+    unrecognized(schedule)
+}
+
+fn step_count(field: &str) -> Option<u64> {
+    field
+        .strip_prefix("*/")?
+        .parse::<u64>()
+        .ok()
+        .filter(|step| *step > 0)
+}
+
+fn unrecognized(schedule: &str) -> Duration {
+    tracing::warn!(%schedule, "unrecognized backup schedule; using 6h cadence");
+    Duration::from_secs(6 * 60 * 60)
+}
+
 /// Summary of one ingress reconciliation pass.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReconcileSummary {
@@ -26,6 +85,10 @@ pub async fn reconcile_pass(context: &DaemonContext) -> DaemonResult<ReconcileSu
     context.refresh_manifest().await;
     let manifest = context.manifest_snapshot().await;
     let local_repaired = hl_ingress::reconcile_local(context.layout(), &manifest)?;
+    let tunnel_id = context
+        .cloudflare()
+        .map(|runtime| runtime.tunnel_id.clone());
+    hl_ingress::write_core_ingress(context.layout(), &manifest, tunnel_id.as_deref())?;
     if local_repaired {
         context.audit().append(&AuditEvent::new(
             AuditKind::DriftRepair,

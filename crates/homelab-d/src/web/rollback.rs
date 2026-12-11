@@ -51,6 +51,8 @@ async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiError> {
     let identity = crate::identity::load_identity(layout).map_err(ApiError::from)?;
     let seed = hl_secrets::load_totp(layout, &identity).map_err(ApiError::from)?;
     let manifest = state.context.manifest_snapshot().await;
-    seed.verify_code(&manifest.node.name, "admin", code.trim(), now_unix())
+    state
+        .totp_guard
+        .verify(&seed, &manifest.node.name, "admin", code.trim(), now_unix())
         .map_err(|error| ApiError::forbidden(format!("TOTP verification failed: {error}")))
 }

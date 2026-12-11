@@ -34,6 +34,24 @@ pub async fn fast_forward(
     Ok(commit.trim().to_owned())
 }
 
+/// Checks out an exact commit so a local-build rollback rebuilds prior code.
+pub async fn checkout(layout: &PathLayout, stack_name: &str, commit: &str) -> DaemonResult<()> {
+    let directory = layout.stack_source_dir(stack_name);
+    if !directory.is_dir() {
+        return Err(DaemonError::Git(format!(
+            "source directory {} does not exist",
+            directory.display()
+        )));
+    }
+    if commit.trim().is_empty() {
+        return Err(DaemonError::Git(
+            "local rollback requires a recorded commit".into(),
+        ));
+    }
+    run_git(&directory, &["checkout", "--force", commit]).await?;
+    Ok(())
+}
+
 async fn run_git(directory: &Path, args: &[&str]) -> DaemonResult<String> {
     let output = tokio::process::Command::new("git")
         .arg("-C")

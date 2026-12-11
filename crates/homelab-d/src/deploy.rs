@@ -8,9 +8,11 @@ use hl_docker::{
 };
 
 use crate::error::{DaemonError, DaemonResult};
-use crate::git_sync;
 use crate::health::HealthStatus;
 use crate::state::DeploymentRecord;
+
+mod docker;
+use docker::{deploy_local, image_digest, resolve_container};
 
 /// Image reference and digest produced by a deployment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +30,19 @@ pub trait StackDeployer: Send + Sync + std::fmt::Debug {
         stack_name: &str,
         stack: &StackConfig,
     ) -> DaemonResult<DeployOutcome>;
+
+    /// Applies the exact commit stored for a local-build rollback, then deploys.
+    ///
+    /// The default forwards to `deploy` so in-memory test deployers stay simple.
+    async fn deploy_commit(
+        &self,
+        layout: &PathLayout,
+        stack_name: &str,
+        stack: &StackConfig,
+        _commit: &str,
+    ) -> DaemonResult<DeployOutcome> {
+        self.deploy(layout, stack_name, stack).await
+    }
 
     /// Reports container health for the post-deploy gate.
     ///
@@ -55,17 +70,7 @@ impl StackDeployer for DockerDeployer {
         stack: &StackConfig,
     ) -> DaemonResult<DeployOutcome> {
         if matches!(stack.build_mode, BuildMode::Local) {
-            let commit =
-                git_sync::fast_forward(layout, stack_name, stack.branch.as_deref()).await?;
-            write_stack_compose(layout, stack_name, stack)?;
-            let invocation = resolve_invocation(layout, stack_name, stack);
-            run_compose(&invocation, ComposeAction::Build).await?;
-            run_compose(&invocation, ComposeAction::Up).await?;
-            let image = stack.image.clone().unwrap_or_else(|| stack_name.to_owned());
-            return Ok(DeployOutcome {
-                image,
-                digest: commit,
-            });
+            return deploy_local(layout, stack_name, stack, None).await;
         }
 
         write_stack_compose(layout, stack_name, stack)?;
@@ -75,12 +80,25 @@ impl StackDeployer for DockerDeployer {
 
         let outcome = match stack.image.clone() {
             Some(image) => {
-                let digest = image_digest(&image).await;
+                let digest = image_digest(&image).await?;
                 DeployOutcome { image, digest }
             }
             None => resolve_container(&invocation, stack_name).await,
         };
         Ok(outcome)
+    }
+
+    async fn deploy_commit(
+        &self,
+        layout: &PathLayout,
+        stack_name: &str,
+        stack: &StackConfig,
+        commit: &str,
+    ) -> DaemonResult<DeployOutcome> {
+        if matches!(stack.build_mode, BuildMode::Local) {
+            return deploy_local(layout, stack_name, stack, Some(commit)).await;
+        }
+        self.deploy(layout, stack_name, stack).await
     }
 
     async fn health(
@@ -94,18 +112,26 @@ impl StackDeployer for DockerDeployer {
 }
 
 /// Pins an image reference to a stored digest so a rollback runs the prior image.
+///
+/// Accepts both `sha256:...` and `repo@sha256:...` digest formats.
 #[must_use]
-pub(crate) fn pinned_image(record: &DeploymentRecord) -> String {
-    let digest = record.digest.trim();
-    if digest.starts_with("sha256:") {
-        let repository = record.image.split('@').next().unwrap_or(&record.image);
-        let repository = match repository.rsplit_once(':') {
-            Some((head, tail)) if !tail.contains('/') => head,
-            _ => repository,
-        };
-        return format!("{repository}@{digest}");
-    }
-    record.image.clone()
+pub fn pinned_image(record: &DeploymentRecord) -> String {
+    let Some(digest) = normalize_digest(&record.digest) else {
+        return record.image.clone();
+    };
+    let repository = record.image.split('@').next().unwrap_or(&record.image);
+    let repository = match repository.rsplit_once(':') {
+        Some((head, tail)) if !tail.contains('/') => head,
+        _ => repository,
+    };
+    format!("{repository}@{digest}")
+}
+
+/// Extracts a normalized `sha256:...` digest from `repo@sha256:...` or bare input.
+pub(crate) fn normalize_digest(value: &str) -> Option<String> {
+    let value = value.trim();
+    let digest = value.rsplit('@').next().unwrap_or(value);
+    digest.starts_with("sha256:").then(|| digest.to_owned())
 }
 
 pub(crate) fn resolve_invocation(
@@ -118,100 +144,6 @@ pub(crate) fn resolve_invocation(
         ComposeStrategy::Standalone
     );
     invocation_for_stack(layout, stack_name, standalone)
-}
-
-fn compose_args(invocation: &ComposeInvocation, tail: &[&str]) -> Vec<String> {
-    let mut args = vec![
-        "compose".to_owned(),
-        "--project-name".to_owned(),
-        invocation.project.clone(),
-    ];
-    for file in &invocation.files {
-        args.push("-f".to_owned());
-        args.push(file.display().to_string());
-    }
-    if let Some(env_file) = &invocation.env_file {
-        args.push("--env-file".to_owned());
-        args.push(env_file.display().to_string());
-    }
-    args.extend(tail.iter().map(|arg| (*arg).to_owned()));
-    args
-}
-
-async fn compose_container_id(invocation: &ComposeInvocation) -> Option<String> {
-    let args = compose_args(invocation, &["ps", "-q"]);
-    let output = tokio::process::Command::new("docker")
-        .args(&args)
-        .current_dir(&invocation.workdir)
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(str::to_owned)
-}
-
-async fn resolve_container(invocation: &ComposeInvocation, fallback: &str) -> DeployOutcome {
-    let fallback_outcome = || DeployOutcome {
-        image: fallback.to_owned(),
-        digest: fallback.to_owned(),
-    };
-    let Some(container) = compose_container_id(invocation).await else {
-        return fallback_outcome();
-    };
-    let format = "{{.Config.Image}}|{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}";
-    let output = tokio::process::Command::new("docker")
-        .args(["inspect", "--format", format, &container])
-        .output()
-        .await;
-    let text = match output {
-        Ok(output) if output.status.success() => {
-            String::from_utf8_lossy(&output.stdout).trim().to_owned()
-        }
-        _ => return fallback_outcome(),
-    };
-    match text.split_once('|') {
-        Some((image, digest)) if !image.is_empty() => DeployOutcome {
-            image: image.to_owned(),
-            digest: if digest.is_empty() {
-                image.to_owned()
-            } else {
-                digest.to_owned()
-            },
-        },
-        _ => fallback_outcome(),
-    }
-}
-
-async fn image_digest(image: &str) -> String {
-    let output = tokio::process::Command::new("docker")
-        .args([
-            "image",
-            "inspect",
-            "--format",
-            "{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}",
-            image,
-        ])
-        .output()
-        .await;
-
-    match output {
-        Ok(output) if output.status.success() => {
-            let digest = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-            if digest.is_empty() {
-                image.to_owned()
-            } else {
-                digest
-            }
-        }
-        Ok(_) => image.to_owned(),
-        Err(_) => image.to_owned(),
-    }
 }
 
 /// Fails when a stack is not configured for automatic deployment.

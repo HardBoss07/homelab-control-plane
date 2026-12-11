@@ -103,7 +103,7 @@
   tokenInput.addEventListener("change", () => sessionStorage.setItem("hl-token", tokenInput.value));
 
   let wizardId = null;
-  let stream = null;
+  let streamController = null;
 
   function token() { return tokenInput.value.trim(); }
   function setStatus(text, ok) {
@@ -220,27 +220,50 @@
     return [line.timestamp || "-", line.stack, line.severity, line.message].join(" ");
   }
 
-  document.getElementById("stream-logs").addEventListener("click", () => {
-    if (stream) stream.close();
-    const params = logQuery();
-    params.set("token", token());
-    stream = new EventSource("/api/logs/stream?" + params.toString());
-    stream.onmessage = (event) => {
+  document.getElementById("stream-logs").addEventListener("click", async () => {
+    if (streamController) streamController.abort();
+    const controller = new AbortController();
+    streamController = controller;
+    try {
+      const response = await fetch("/api/logs/stream?" + logQuery().toString(), {
+        headers: { "Authorization": "Bearer " + token() },
+        signal: controller.signal
+      });
+      if (!response.ok) throw new Error(response.status + " " + response.statusText);
       const output = document.getElementById("logs-output");
-      if (output.textContent === "No log lines loaded." || output.textContent === "No matching log lines.") {
-        output.textContent = event.data;
-      } else {
-        output.textContent += "\n" + event.data;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const chunk of events) {
+          const data = chunk.split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).replace(/^ /, ""))
+            .join("\n");
+          if (!data) continue;
+          if (output.textContent === "No log lines loaded." || output.textContent === "No matching log lines.") {
+            output.textContent = data;
+          } else {
+            output.textContent += "\n" + data;
+          }
+          setStatus("Log stream connected.", true);
+        }
+        output.scrollTop = output.scrollHeight;
       }
-      output.scrollTop = output.scrollHeight;
-      setStatus("Log stream connected.", true);
-    };
-    stream.onerror = () => setStatus("Log stream reconnecting.", false);
+      setStatus("Log stream ended.", true);
+    } catch (error) {
+      if (error.name !== "AbortError") setStatus(error.message, false);
+    }
   });
 
   document.getElementById("stop-logs").addEventListener("click", () => {
-    if (stream) stream.close();
-    stream = null;
+    if (streamController) streamController.abort();
+    streamController = null;
     setStatus("Log stream stopped.", true);
   });
 

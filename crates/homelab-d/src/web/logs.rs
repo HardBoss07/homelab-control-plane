@@ -109,6 +109,11 @@ fn filter(query: &LogQuery) -> Result<LogFilter, ApiError> {
         .unwrap_or(Severity::Info);
     let mut filter = LogFilter::new(severity);
     if let Some(stack) = &query.stack {
+        if !hl_core::is_valid_stack_name(stack) {
+            return Err(ApiError::bad_request(format!(
+                "invalid stack name '{stack}'"
+            )));
+        }
         filter.set_stacks([stack.clone()]);
     }
     if let Some(pattern) = &query.pattern {
