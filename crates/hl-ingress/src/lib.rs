@@ -16,7 +16,7 @@ pub use reconciler::{
     reconcile_local, tunnel_digest,
 };
 pub use traefik::{
-    CERT_RESOLVER, DynamicConfig, SECURITY_MIDDLEWARE, TAILSCALE_ENTRYPOINT, WEBSECURE_ENTRYPOINT,
-    compile_dynamic, entrypoint_for, render_dynamic_yaml, tailscale_entrypoint_address,
-    write_dynamic,
+    CERT_RESOLVER, DynamicConfig, HttpConfig, SECURITY_MIDDLEWARE, TAILSCALE_ENTRYPOINT,
+    WEBSECURE_ENTRYPOINT, compile_dynamic, entrypoint_for, render_dynamic_yaml,
+    tailscale_entrypoint_address, write_dynamic,
 };

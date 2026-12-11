@@ -33,6 +33,15 @@ pub enum CliCommand {
     },
     /// Show manifest, drift, and container health.
     Status,
+    /// Show a read-only execution diff without mutating anything.
+    Plan {
+        /// Emit machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+        /// Exit with code 2 when the plan is not empty.
+        #[arg(long)]
+        detailed_exitcode: bool,
+    },
     /// Restore the previous generated Compose file for one stack.
     Rollback {
         /// Stack name to roll back.

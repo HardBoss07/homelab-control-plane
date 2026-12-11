@@ -24,6 +24,16 @@ pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> 
             commands::apply::run_apply(&layout, prompt, no_start).await
         }
         CliCommand::Status => commands::apply::run_status(&layout, prompt).await,
+        CliCommand::Plan {
+            json,
+            detailed_exitcode,
+        } => {
+            let code = commands::plan::run(&layout, json, detailed_exitcode).await?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+            Ok(())
+        }
         CliCommand::Rollback { stack, no_start } => {
             commands::apply::run_rollback(&layout, prompt, &stack, no_start).await
         }
