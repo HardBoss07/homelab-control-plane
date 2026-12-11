@@ -9,6 +9,8 @@ use hl_docker::{
 
 use crate::error::{DaemonError, DaemonResult};
 use crate::git_sync;
+use crate::health::HealthStatus;
+use crate::state::DeploymentRecord;
 
 /// Image reference and digest produced by a deployment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +28,18 @@ pub trait StackDeployer: Send + Sync + std::fmt::Debug {
         stack_name: &str,
         stack: &StackConfig,
     ) -> DaemonResult<DeployOutcome>;
+
+    /// Reports container health for the post-deploy gate.
+    ///
+    /// The default verdict is healthy so in-memory test deployers stay simple.
+    async fn health(
+        &self,
+        _layout: &PathLayout,
+        _stack_name: &str,
+        _stack: &StackConfig,
+    ) -> DaemonResult<HealthStatus> {
+        Ok(HealthStatus::healthy("no health probe configured"))
+    }
 }
 
 /// Deploys stacks through `docker compose` and optional Git fast-forwards.
@@ -68,9 +82,33 @@ impl StackDeployer for DockerDeployer {
         };
         Ok(outcome)
     }
+
+    async fn health(
+        &self,
+        layout: &PathLayout,
+        stack_name: &str,
+        stack: &StackConfig,
+    ) -> DaemonResult<HealthStatus> {
+        crate::health::docker_health(layout, stack_name, stack).await
+    }
 }
 
-fn resolve_invocation(
+/// Pins an image reference to a stored digest so a rollback runs the prior image.
+#[must_use]
+pub(crate) fn pinned_image(record: &DeploymentRecord) -> String {
+    let digest = record.digest.trim();
+    if digest.starts_with("sha256:") {
+        let repository = record.image.split('@').next().unwrap_or(&record.image);
+        let repository = match repository.rsplit_once(':') {
+            Some((head, tail)) if !tail.contains('/') => head,
+            _ => repository,
+        };
+        return format!("{repository}@{digest}");
+    }
+    record.image.clone()
+}
+
+pub(crate) fn resolve_invocation(
     layout: &PathLayout,
     stack_name: &str,
     stack: &StackConfig,

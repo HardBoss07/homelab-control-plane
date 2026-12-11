@@ -1,5 +1,6 @@
 //! Shared daemon context: manifest, state, audit, deployer, and credentials.
 
+mod deploy;
 mod env;
 mod refresh;
 
@@ -7,17 +8,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hl_backup::BackupCredentials;
-use hl_core::{Manifest, PathLayout, StackConfig};
+use hl_core::{Manifest, PathLayout};
 use hl_ingress::CloudflareClient;
 use hl_secrets::VaultData;
 use tokio::sync::{Mutex, RwLock};
 use zeroize::Zeroizing;
 
-use crate::audit::{AuditEvent, AuditKind, AuditLogger};
-use crate::clock::now_unix;
-use crate::deploy::{DeployOutcome, StackDeployer};
-use crate::error::{DaemonError, DaemonResult};
-use crate::state::{DaemonState, DeploymentRecord, TriggerSource};
+use crate::audit::AuditLogger;
+use crate::clock::{Clock, SystemClock};
+use crate::deploy::StackDeployer;
+use crate::error::DaemonResult;
+use crate::state::DaemonState;
 use crate::webhook::payload::{self, GitHubPayload, WebhookEvent};
 
 /// Cloudflare credentials required for remote drift reconciliation.
@@ -35,6 +36,7 @@ pub struct DaemonContext {
     deploy_lock: Mutex<()>,
     audit: AuditLogger,
     deployer: Arc<dyn StackDeployer>,
+    clock: Arc<dyn Clock>,
     webhook_secret: Zeroizing<String>,
     vault: Option<VaultData>,
     cloudflare: Option<CloudflareRuntime>,
@@ -71,12 +73,26 @@ impl DaemonContext {
             deploy_lock: Mutex::new(()),
             audit,
             deployer,
+            clock: Arc::new(SystemClock),
             webhook_secret: Zeroizing::new(String::new()),
             vault: None,
             cloudflare: None,
             backup_credentials: None,
             backup_interval: Duration::from_secs(6 * 60 * 60),
         })
+    }
+
+    /// Replaces the wall clock used by the post-deploy health gate.
+    #[must_use]
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// Returns the injected clock.
+    #[must_use]
+    pub fn clock(&self) -> &dyn Clock {
+        self.clock.as_ref()
     }
 
     /// Sets the GitHub webhook HMAC secret.
@@ -126,6 +142,12 @@ impl DaemonContext {
         &self.audit
     }
 
+    /// Returns the decrypted vault when one was provided at startup.
+    #[must_use]
+    pub fn vault(&self) -> Option<&VaultData> {
+        self.vault.as_ref()
+    }
+
     /// Returns remote Cloudflare configuration when the vault provided it.
     #[must_use]
     pub fn cloudflare(&self) -> Option<&CloudflareRuntime> {
@@ -168,50 +190,6 @@ impl DaemonContext {
             .collect()
     }
 
-    /// Deploys one stack, persists the record, and appends an audit event.
-    pub async fn deploy_stack(
-        &self,
-        stack_name: &str,
-        trigger: TriggerSource,
-    ) -> DaemonResult<DeploymentRecord> {
-        let _guard = self.deploy_lock.lock().await;
-        self.refresh_manifest().await;
-        let stack: StackConfig = {
-            let manifest = self.manifest.read().await;
-            manifest
-                .stacks
-                .get(stack_name)
-                .cloned()
-                .ok_or_else(|| DaemonError::UnknownStack(stack_name.to_owned()))?
-        };
-
-        env::materialize(&self.layout, stack_name, &stack, self.vault.as_ref())?;
-
-        let outcome: DeployOutcome = self
-            .deployer
-            .deploy(&self.layout, stack_name, &stack)
-            .await?;
-        let record = DeploymentRecord {
-            image: outcome.image,
-            digest: outcome.digest,
-            timestamp: now_unix(),
-            trigger,
-        };
-
-        {
-            let mut state = self.state.lock().await;
-            state.record_deployment(stack_name, record.clone());
-            state.save(&self.layout)?;
-        }
-
-        self.audit.append(&AuditEvent::new(
-            audit_kind(trigger),
-            Some(stack_name.to_owned()),
-            format!("deployed {} digest {}", record.image, record.digest),
-        ))?;
-        Ok(record)
-    }
-
     /// Persists the latest successful reconciliation timestamp.
     pub async fn mark_reconcile(&self, timestamp: u64) -> DaemonResult<()> {
         let mut state = self.state.lock().await;
@@ -224,13 +202,5 @@ impl DaemonContext {
         let mut state = self.state.lock().await;
         state.mark_backup(timestamp);
         state.save(&self.layout)
-    }
-}
-
-const fn audit_kind(trigger: TriggerSource) -> AuditKind {
-    match trigger {
-        TriggerSource::Webhook => AuditKind::WebhookDeploy,
-        TriggerSource::Rollback => AuditKind::Rollback,
-        TriggerSource::Manual | TriggerSource::Scheduler => AuditKind::Reconcile,
     }
 }

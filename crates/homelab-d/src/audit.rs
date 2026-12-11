@@ -19,6 +19,7 @@ pub enum AuditKind {
     Reconcile,
     Backup,
     Rollback,
+    AutoRollback,
     TotpAction,
 }
 
@@ -29,6 +30,8 @@ pub struct AuditEvent {
     pub kind: AuditKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stack: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor: Option<String>,
     pub detail: String,
 }
 
@@ -40,8 +43,16 @@ impl AuditEvent {
             timestamp: now_unix(),
             kind,
             stack,
+            actor: None,
             detail: detail.into(),
         }
+    }
+
+    /// Attaches the operator identity that performed the action.
+    #[must_use]
+    pub fn with_actor(mut self, actor: impl Into<String>) -> Self {
+        self.actor = Some(actor.into());
+        self
     }
 }
 

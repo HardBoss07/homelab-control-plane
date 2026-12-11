@@ -35,6 +35,8 @@ pub struct DeploymentRecord {
 #[serde(default)]
 pub struct DaemonState {
     pub deployments: BTreeMap<String, Vec<DeploymentRecord>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rollback_targets: BTreeMap<String, DeploymentRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_reconcile: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -96,12 +98,35 @@ impl DaemonState {
         self.history(stack).last()
     }
 
+    /// Returns the deployment before the most recent one.
+    #[must_use]
+    pub fn previous_record(&self, stack: &str) -> Option<&DeploymentRecord> {
+        let history = self.history(stack);
+        let index = history.len().checked_sub(2)?;
+        history.get(index)
+    }
+
     /// Returns the digest of the deployment before the most recent one.
     #[must_use]
     pub fn previous_digest(&self, stack: &str) -> Option<&str> {
-        let history = self.history(stack);
-        let index = history.len().checked_sub(2)?;
-        Some(history[index].digest.as_str())
+        self.previous_record(stack)
+            .map(|record| record.digest.as_str())
+    }
+
+    /// Persists the pre-deployment record so a failed health gate can revert.
+    pub fn set_rollback_target(&mut self, stack: &str, record: DeploymentRecord) {
+        self.rollback_targets.insert(stack.to_owned(), record);
+    }
+
+    /// Returns the saved pre-deployment record, if any.
+    #[must_use]
+    pub fn rollback_target(&self, stack: &str) -> Option<&DeploymentRecord> {
+        self.rollback_targets.get(stack)
+    }
+
+    /// Removes and returns the saved pre-deployment record.
+    pub fn take_rollback_target(&mut self, stack: &str) -> Option<DeploymentRecord> {
+        self.rollback_targets.remove(stack)
     }
 
     /// Records the latest successful ingress reconciliation timestamp.

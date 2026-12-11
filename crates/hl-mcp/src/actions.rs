@@ -48,6 +48,7 @@ fn audit(server: &McpServer, stack: Option<String>, detail: String) -> McpResult
         timestamp: now_unix(),
         kind: AuditKind::TotpAction,
         stack,
+        actor: None,
         detail,
     };
     AuditLogger::for_layout(&server.layout).append(&event)?;
