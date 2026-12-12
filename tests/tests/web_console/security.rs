@@ -57,9 +57,68 @@ async fn console_responses_carry_security_headers_and_bound_nonce() -> Result<()
         "no inline event handlers allowed"
     );
     assert!(
+        !body.contains("style="),
+        "no inline style attributes allowed"
+    );
+    assert!(!body.contains("<style"), "no inline style blocks allowed");
+    assert!(
         csp.contains("script-src 'self'"),
         "split assets load from self"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn console_exposes_restore_journal_and_status_views() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    let response = app
+        .oneshot(Request::builder().uri("/").body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
+    let body = String::from_utf8(body.to_vec())?;
+
+    for view in ["restore", "journal", "status"] {
+        assert!(
+            body.contains(&format!("data-view=\"{view}\"")),
+            "missing nav button for {view}"
+        );
+        assert!(
+            body.contains(&format!("id=\"view-{view}\"")),
+            "missing section for {view}"
+        );
+    }
+
+    for id in [
+        "restore-stack",
+        "load-snapshots",
+        "restore-snapshot",
+        "restore-actor",
+        "restore-code",
+        "do-restore",
+        "restore-output",
+        "journal-stack",
+        "journal-kind",
+        "journal-pattern",
+        "journal-mode",
+        "journal-since",
+        "journal-until",
+        "load-journal",
+        "journal-output",
+        "load-status",
+        "status-output",
+    ] {
+        assert!(
+            body.contains(&format!("id=\"{id}\"")),
+            "missing element #{id}"
+        );
+    }
+
+    assert!(!body.contains("onclick="));
+    assert!(!body.contains("style="));
     Ok(())
 }
 
@@ -88,6 +147,8 @@ async fn split_console_assets_are_embedded_and_served() -> Result<()> {
         );
         let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
         assert!(!body.is_empty(), "{path} must carry a body");
+        let text = String::from_utf8(body.to_vec())?;
+        assert!(!text.contains("innerHTML"), "{path} must not use innerHTML");
     }
     Ok(())
 }
