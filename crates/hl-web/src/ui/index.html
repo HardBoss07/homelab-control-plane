@@ -4,40 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Homelab Control Plane</title>
-<style nonce="__CSP_NONCE__">
-  :root { color-scheme: dark; }
-  body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #101418; color: #d5dde5; }
-  header { padding: 16px 20px; background: #161d24; border-bottom: 1px solid #26313c; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  header h1 { font-size: 16px; margin: 0 12px 0 0; }
-  main { padding: 20px; display: grid; gap: 20px; max-width: 1100px; }
-  section { background: #161d24; border: 1px solid #26313c; border-radius: 8px; padding: 16px; }
-  h2 { font-size: 14px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 1px; color: #8fb4d8; }
-  label { display: block; font-size: 12px; margin: 8px 0 4px; color: #9fb0c0; }
-  input, select, textarea, button { font: inherit; background: #0d1116; color: #d5dde5; border: 1px solid #33414f; border-radius: 4px; padding: 6px 8px; }
-  input { min-width: 260px; }
-  textarea { width: 100%; min-height: 120px; box-sizing: border-box; }
-  button { cursor: pointer; background: #1d4f7a; border-color: #2d6b9c; margin-right: 6px; }
-  button.secondary { background: #222c36; border-color: #33414f; }
-  pre { white-space: pre-wrap; word-break: break-word; background: #0d1116; border: 1px solid #26313c; padding: 10px; border-radius: 4px; max-height: 360px; overflow: auto; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
-  .muted { color: #7f8c98; font-size: 12px; }
-  .error { color: #ff8f8f; }
-  .ok { color: #86d99b; }
-  nav button { background: #161d24; border-color: #26313c; }
-  nav button.active { background: #1d4f7a; }
-  .hidden { display: none; }
-</style>
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header>
   <h1>Homelab Control Plane</h1>
-  <label for="token" style="margin:0">API token</label>
+  <label for="token" class="inline">API token</label>
   <input id="token" type="password" placeholder="HOMELAB_WEB_TOKEN" autocomplete="off">
   <nav>
-    <button data-view="onboarding" class="active">Onboarding</button>
-    <button data-view="routes">Routes</button>
-    <button data-view="logs">Logs</button>
-    <button data-view="rollback">Rollback</button>
+    <button data-view="onboarding" class="active" type="button">Onboarding</button>
+    <button data-view="routes" type="button">Routes</button>
+    <button data-view="logs" type="button">Logs</button>
+    <button data-view="rollback" type="button">Rollback</button>
   </nav>
 </header>
 <main>
@@ -49,22 +27,24 @@
       <div><label for="flow">Flow</label>
         <select id="flow"><option value="add">add stack</option><option value="init">init node</option></select>
       </div>
-      <button id="start-wizard">Start session</button>
-      <button id="abort-wizard" class="secondary">Abort session</button>
+      <button id="start-wizard" type="button">Start session</button>
+      <button id="abort-wizard" class="secondary" type="button">Abort session</button>
+      <button id="commit-wizard" type="button">Commit session</button>
     </div>
     <p class="muted">Session: <span id="wizard-id">none</span> | Step: <span id="wizard-step">none</span></p>
-    <label for="event-json">Wizard event JSON for the current step</label>
-    <textarea id="event-json" spellcheck="false"></textarea>
-    <div class="row">
-      <button id="submit-event">Submit event</button>
-      <button id="commit-wizard">Commit session</button>
-    </div>
+    <form id="wizard-form" class="hidden" autocomplete="off">
+      <div id="wizard-fields"></div>
+      <div class="row">
+        <button id="submit-step" type="submit">Submit step</button>
+        <button id="wizard-back" class="secondary" type="button">Back</button>
+      </div>
+    </form>
     <pre id="wizard-output">No wizard session yet.</pre>
   </section>
 
   <section id="view-routes" class="hidden">
     <h2>Route inspection</h2>
-    <button id="load-routes">Refresh routes</button>
+    <button id="load-routes" type="button">Refresh routes</button>
     <pre id="routes-output">Press Refresh routes.</pre>
   </section>
 
@@ -72,13 +52,19 @@
     <h2>Log streaming</h2>
     <div class="row">
       <div><label for="log-stack">Stack (blank means all)</label><input id="log-stack" placeholder="web_app"></div>
+      <div><label for="log-container">Container (blank means all)</label><input id="log-container" placeholder="web_app-web-1"></div>
       <div><label for="log-level">Minimum level</label>
         <select id="log-level"><option>TRACE</option><option>DEBUG</option><option selected>INFO</option><option>WARN</option><option>ERROR</option></select>
       </div>
-      <div><label for="log-pattern">Regex (optional)</label><input id="log-pattern" placeholder="error|timeout"></div>
-      <button id="load-logs">Snapshot</button>
-      <button id="stream-logs" class="secondary">Start stream</button>
-      <button id="stop-logs" class="secondary">Stop</button>
+      <div><label for="log-pattern">Search (optional)</label><input id="log-pattern" placeholder="error|timeout"></div>
+      <div><label for="log-mode">Search mode</label>
+        <select id="log-mode"><option value="regex" selected>regex</option><option value="substring">substring</option></select>
+      </div>
+      <div><label for="log-since">Since (ISO 8601)</label><input id="log-since" placeholder="2026-12-12T00:00:00Z"></div>
+      <div><label for="log-until">Until (ISO 8601)</label><input id="log-until" placeholder="2026-12-13T00:00:00Z"></div>
+      <button id="load-logs" type="button">Snapshot</button>
+      <button id="stream-logs" class="secondary" type="button">Start stream</button>
+      <button id="stop-logs" class="secondary" type="button">Stop</button>
     </div>
     <pre id="logs-output">No log lines loaded.</pre>
   </section>
@@ -89,202 +75,12 @@
       <div><label for="rollback-stack">Stack</label><input id="rollback-stack" placeholder="web_app"></div>
       <div><label for="rollback-actor">Actor</label><input id="rollback-actor" placeholder="admin"></div>
       <div><label for="rollback-code">TOTP code</label><input id="rollback-code" inputmode="numeric"></div>
-      <button id="do-rollback">Roll back</button>
+      <button id="do-rollback" type="button">Roll back</button>
     </div>
     <pre id="rollback-output">No rollback requested.</pre>
   </section>
 </main>
-<script nonce="__CSP_NONCE__">
-(function () {
-  const TOTP_CODE_LENGTH = 6;
-  const tokenInput = document.getElementById("token");
-  const status = document.getElementById("status");
-  document.getElementById("rollback-code").maxLength = TOTP_CODE_LENGTH;
-  const stored = sessionStorage.getItem("hl-token");
-  if (stored) tokenInput.value = stored;
-  tokenInput.addEventListener("change", () => sessionStorage.setItem("hl-token", tokenInput.value));
-
-  let wizardId = null;
-  let streamController = null;
-
-  function token() { return tokenInput.value.trim(); }
-  function setStatus(text, ok) {
-    status.textContent = text;
-    status.className = ok ? "ok" : "error";
-  }
-  function show(view) {
-    for (const section of document.querySelectorAll("main > section")) {
-      section.classList.toggle("hidden", section.id !== "view-" + view);
-    }
-    for (const button of document.querySelectorAll("nav button")) {
-      button.classList.toggle("active", button.dataset.view === view);
-    }
-  }
-  document.querySelectorAll("nav button").forEach((button) => {
-    button.addEventListener("click", () => show(button.dataset.view));
-  });
-
-  async function api(path, options) {
-    const init = Object.assign({ headers: {} }, options || {});
-    init.headers = Object.assign({ "Authorization": "Bearer " + token() }, init.headers);
-    if (init.body && !init.headers["Content-Type"]) init.headers["Content-Type"] = "application/json";
-    const response = await fetch(path, init);
-    const text = await response.text();
-    let data;
-    try { data = text ? JSON.parse(text) : {}; } catch (error) { data = { raw: text }; }
-    if (!response.ok) throw new Error(data.error || response.status + " " + response.statusText);
-    return data;
-  }
-
-  function print(id, value) {
-    document.getElementById(id).textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  }
-
-  document.getElementById("start-wizard").addEventListener("click", async () => {
-    try {
-      const flow = document.getElementById("flow").value;
-      const data = await api("/api/wizard", { method: "POST", body: JSON.stringify({ flow }) });
-      wizardId = data.session_id;
-      document.getElementById("wizard-id").textContent = wizardId;
-      document.getElementById("wizard-step").textContent = data.step || "commit";
-      showWizard(data);
-      setStatus("Wizard session started.", true);
-    } catch (error) { setStatus(error.message, false); }
-  });
-
-  function showWizard(data) {
-    document.getElementById("wizard-step").textContent = data.step || "commit";
-    const template = data.event_template || {};
-    document.getElementById("event-json").value = JSON.stringify(template, null, 2);
-    print("wizard-output", data);
-  }
-
-  document.getElementById("submit-event").addEventListener("click", async () => {
-    try {
-      if (!wizardId) throw new Error("start a wizard session first");
-      const event = JSON.parse(document.getElementById("event-json").value);
-      const data = await api("/api/wizard/" + encodeURIComponent(wizardId) + "/input", { method: "POST", body: JSON.stringify(event) });
-      if (data.needs_cloudflare) setStatus("Cloudflare credentials are required for this exposure tier.", false);
-      else setStatus("Step accepted.", true);
-      showWizard(data);
-    } catch (error) { setStatus(error.message, false); }
-  });
-
-  document.getElementById("commit-wizard").addEventListener("click", async () => {
-    try {
-      if (!wizardId) throw new Error("start a wizard session first");
-      const data = await api("/api/wizard/" + encodeURIComponent(wizardId) + "/commit", { method: "POST" });
-      print("wizard-output", data);
-      setStatus("Session committed.", true);
-      wizardId = null;
-      document.getElementById("wizard-id").textContent = "none";
-    } catch (error) { setStatus(error.message, false); }
-  });
-
-  document.getElementById("abort-wizard").addEventListener("click", async () => {
-    try {
-      if (!wizardId) throw new Error("start a wizard session first");
-      const data = await api("/api/wizard/" + encodeURIComponent(wizardId) + "/abort", { method: "POST" });
-      print("wizard-output", data);
-      setStatus("Session discarded.", true);
-      wizardId = null;
-      document.getElementById("wizard-id").textContent = "none";
-    } catch (error) { setStatus(error.message, false); }
-  });
-
-  document.getElementById("load-routes").addEventListener("click", async () => {
-    try {
-      const data = await api("/api/routes");
-      print("routes-output", data);
-      setStatus("Routes loaded.", true);
-    } catch (error) { setStatus(error.message, false); }
-  });
-
-  function logQuery() {
-    const params = new URLSearchParams();
-    const stack = document.getElementById("log-stack").value.trim();
-    if (stack) params.set("stack", stack);
-    params.set("level", document.getElementById("log-level").value);
-    const pattern = document.getElementById("log-pattern").value.trim();
-    if (pattern) params.set("pattern", pattern);
-    return params;
-  }
-
-  document.getElementById("load-logs").addEventListener("click", async () => {
-    try {
-      const data = await api("/api/logs?" + logQuery().toString());
-      print("logs-output", data.lines.map(formatLine).join("\n") || "No matching log lines.");
-      setStatus("Log snapshot loaded.", true);
-    } catch (error) { setStatus(error.message, false); }
-  });
-
-  function formatLine(line) {
-    return [line.timestamp || "-", line.stack, line.severity, line.message].join(" ");
-  }
-
-  document.getElementById("stream-logs").addEventListener("click", async () => {
-    if (streamController) streamController.abort();
-    const controller = new AbortController();
-    streamController = controller;
-    try {
-      const response = await fetch("/api/logs/stream?" + logQuery().toString(), {
-        headers: { "Authorization": "Bearer " + token() },
-        signal: controller.signal
-      });
-      if (!response.ok) throw new Error(response.status + " " + response.statusText);
-      const output = document.getElementById("logs-output");
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split("\n\n");
-        buffer = events.pop() || "";
-        for (const chunk of events) {
-          const data = chunk.split("\n")
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).replace(/^ /, ""))
-            .join("\n");
-          if (!data) continue;
-          if (output.textContent === "No log lines loaded." || output.textContent === "No matching log lines.") {
-            output.textContent = data;
-          } else {
-            output.textContent += "\n" + data;
-          }
-          setStatus("Log stream connected.", true);
-        }
-        output.scrollTop = output.scrollHeight;
-      }
-      setStatus("Log stream ended.", true);
-    } catch (error) {
-      if (error.name !== "AbortError") setStatus(error.message, false);
-    }
-  });
-
-  document.getElementById("stop-logs").addEventListener("click", () => {
-    if (streamController) streamController.abort();
-    streamController = null;
-    setStatus("Log stream stopped.", true);
-  });
-
-  document.getElementById("do-rollback").addEventListener("click", async () => {
-    try {
-      const stack = document.getElementById("rollback-stack").value.trim();
-      const actor = document.getElementById("rollback-actor").value.trim() || "web";
-      const code = document.getElementById("rollback-code").value.trim();
-      if (!stack) throw new Error("stack is required");
-      const data = await api("/api/rollback/" + encodeURIComponent(stack), {
-        method: "POST",
-        headers: { "X-Homelab-Actor": actor },
-        body: JSON.stringify({ code })
-      });
-      print("rollback-output", data);
-      setStatus("Rollback applied.", true);
-    } catch (error) { setStatus(error.message, false); }
-  });
-})();
-</script>
+<script nonce="__CSP_NONCE__" src="/wizard.js"></script>
+<script nonce="__CSP_NONCE__" src="/app.js"></script>
 </body>
 </html>

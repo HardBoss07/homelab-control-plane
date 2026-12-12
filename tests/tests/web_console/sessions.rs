@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use homelab_d::web::sessions::{MAX_ACTIVE_SESSIONS, SESSION_TTL_SECS, TotpSeeds, WizardSessions};
 use hl_wizard::WizardEngine;
+use homelab_d::web::sessions::{MAX_ACTIVE_SESSIONS, SESSION_TTL_SECS, TotpSeeds, WizardSessions};
 use homelab_tests::TestEnv;
 use serde_json::json;
 
@@ -26,9 +26,7 @@ fn wizard_sessions_are_capped_and_expire() -> Result<()> {
     assert!(sessions.insert("overflow".into(), overflow, 0).is_err());
     assert_eq!(sessions.len(), MAX_ACTIVE_SESSIONS);
     assert!(
-        sessions
-            .get_mut("session-0", SESSION_TTL_SECS)
-            .is_none(),
+        sessions.get_mut("session-0", SESSION_TTL_SECS).is_none(),
         "idle sessions must expire at the TTL boundary"
     );
     assert_eq!(sessions.len(), 0);

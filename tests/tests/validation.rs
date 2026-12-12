@@ -1,0 +1,90 @@
+//! Strict allowlist validators for names, hosts, addresses, and paths.
+
+use anyhow::Result;
+use hl_core::validation::{
+    validate_cgnat_ip, validate_cron, validate_email, validate_git_https_url, validate_hostname,
+    validate_port, validate_socket_addr, validate_stack_name, validate_volume_path,
+};
+
+#[test]
+fn stack_names_and_hostnames_follow_the_allowlist() -> Result<()> {
+    assert!(validate_stack_name("web_app-1").is_ok());
+    for bad in ["", "Web_App", "web app", "web/app", "../web", "wéb"] {
+        assert!(validate_stack_name(bad).is_err(), "{bad} must be rejected");
+    }
+
+    assert!(validate_hostname("app.example.com").is_ok());
+    assert!(validate_hostname("control").is_ok());
+    for bad in [
+        "",
+        "-app.example.com",
+        "app..example.com",
+        "app_example.com",
+        "app.",
+    ] {
+        assert!(validate_hostname(bad).is_err(), "{bad} must be rejected");
+    }
+    Ok(())
+}
+
+#[test]
+fn cgnat_ports_and_emails_are_bounded() -> Result<()> {
+    assert!(validate_cgnat_ip("100.64.0.10").is_ok());
+    assert!(validate_cgnat_ip("100.127.255.254").is_ok());
+    for bad in ["100.63.0.1", "100.128.0.1", "192.168.1.2", "not-an-ip"] {
+        assert!(validate_cgnat_ip(bad).is_err(), "{bad} must be rejected");
+    }
+
+    assert!(validate_port(1).is_ok());
+    assert!(validate_port(65535).is_ok());
+    assert!(validate_port(0).is_err());
+    assert!(validate_socket_addr("100.64.0.1:8443").is_ok());
+    assert!(validate_socket_addr("100.64.0.1:0").is_err());
+
+    assert!(validate_email("alice@example.com").is_ok());
+    for bad in [
+        "alice",
+        "alice@@example.com",
+        ".alice@example.com",
+        "alice@exa_mple.com",
+    ] {
+        assert!(validate_email(bad).is_err(), "{bad} must be rejected");
+    }
+    Ok(())
+}
+
+#[test]
+fn cron_https_urls_and_volume_paths_are_strict() -> Result<()> {
+    assert!(validate_cron("0 2 * * 1").is_ok());
+    assert!(validate_cron("*/5 * * * *").is_ok());
+    assert!(validate_cron("0-30/5 0 1,15 * *").is_ok());
+    for bad in [
+        "* * * *",
+        "60 * * * *",
+        "* 24 * * *",
+        "* * 0 * *",
+        "*/0 * * * *",
+    ] {
+        assert!(validate_cron(bad).is_err(), "{bad} must be rejected");
+    }
+
+    assert!(validate_git_https_url("https://github.com/acme/app.git").is_ok());
+    for bad in [
+        "http://github.com/acme/app.git",
+        "https://user:pass@github.com/acme/app.git",
+        "https://github.com",
+        "ssh://github.com/acme/app.git",
+    ] {
+        assert!(
+            validate_git_https_url(bad).is_err(),
+            "{bad} must be rejected"
+        );
+    }
+
+    assert!(validate_volume_path("/var/lib/postgresql/data").is_ok());
+    assert!(validate_volume_path("db").is_ok());
+    for bad in ["", "../etc", "/srv/data/../../etc", "~/secrets"] {
+        assert!(validate_volume_path(bad).is_err(), "{bad} must be rejected");
+    }
+    Ok(())
+}

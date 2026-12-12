@@ -35,10 +35,10 @@ impl WizardSessions {
         id: String,
         engine: WizardEngine,
         now: u64,
-    ) -> Result<(), WizardEngine> {
+    ) -> Result<(), Box<WizardEngine>> {
         self.evict(now);
         if self.entries.len() >= MAX_ACTIVE_SESSIONS {
-            return Err(engine);
+            return Err(Box::new(engine));
         }
         self.entries.insert(
             id,
@@ -70,6 +70,12 @@ impl WizardSessions {
         self.entries.len()
     }
 
+    /// Returns true when no live session is stored.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     fn evict(&mut self, now: u64) {
         self.entries
             .retain(|_, stored| now.saturating_sub(stored.touched) < SESSION_TTL_SECS);
@@ -95,20 +101,23 @@ impl TotpSeeds {
     /// Returns the seed for a session, generating one on first use.
     pub fn get_or_create(&mut self, id: &str, now: u64) -> Zeroizing<Vec<u8>> {
         self.evict(now);
-        if !self.entries.contains_key(id) && self.entries.len() >= MAX_ACTIVE_SESSIONS {
-            if let Some(oldest) = self
+        if !self.entries.contains_key(id)
+            && self.entries.len() >= MAX_ACTIVE_SESSIONS
+            && let Some(oldest) = self
                 .entries
                 .iter()
                 .min_by_key(|(_, stored)| stored.touched)
                 .map(|(key, _)| key.clone())
-            {
-                self.entries.remove(&oldest);
-            }
+        {
+            self.entries.remove(&oldest);
         }
-        let stored = self.entries.entry(id.to_owned()).or_insert_with(|| StoredSeed {
-            seed: Zeroizing::new(TotpSeed::generate().secret_bytes().to_vec()),
-            touched: now,
-        });
+        let stored = self
+            .entries
+            .entry(id.to_owned())
+            .or_insert_with(|| StoredSeed {
+                seed: Zeroizing::new(TotpSeed::generate().secret_bytes().to_vec()),
+                touched: now,
+            });
         stored.touched = now;
         stored.seed.clone()
     }
@@ -122,6 +131,12 @@ impl TotpSeeds {
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    /// Returns true when no live seed is stored.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     fn evict(&mut self, now: u64) {

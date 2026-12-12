@@ -149,10 +149,7 @@ fn tailscale_ip_validation_enforces_cgnat_range() -> Result<()> {
             },
             None,
         )?;
-        session.apply_event(
-            WizardEvent::TailscaleIp { ip: ip.to_owned() },
-            None,
-        )?;
+        session.apply_event(WizardEvent::TailscaleIp { ip: ip.to_owned() }, None)?;
         assert_eq!(
             session
                 .node_data()

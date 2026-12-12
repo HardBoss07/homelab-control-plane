@@ -47,9 +47,48 @@ async fn console_responses_carry_security_headers_and_bound_nonce() -> Result<()
 
     let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
     let body = String::from_utf8(body.to_vec())?;
-    assert!(body.contains(&format!("<style nonce=\"{nonce}\">")));
-    assert!(body.contains(&format!("<script nonce=\"{nonce}\">")));
+    assert!(body.contains(&format!("<script nonce=\"{nonce}\" src=\"/app.js\">")));
+    assert!(body.contains(&format!("<script nonce=\"{nonce}\" src=\"/wizard.js\">")));
+    assert!(body.contains("<link rel=\"stylesheet\" href=\"/styles.css\">"));
     assert!(!body.contains("__CSP_NONCE__"));
+    assert!(!body.contains("event-json"), "raw JSON editor must be gone");
+    assert!(
+        !body.contains("onclick="),
+        "no inline event handlers allowed"
+    );
+    assert!(
+        csp.contains("script-src 'self'"),
+        "split assets load from self"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn split_console_assets_are_embedded_and_served() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    for (path, marker) in [
+        ("/styles.css", "text/css"),
+        ("/app.js", "text/javascript"),
+        ("/wizard.js", "text/javascript"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(
+            response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.starts_with(marker)),
+            Some(true)
+        );
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
+        assert!(!body.is_empty(), "{path} must carry a body");
+    }
     Ok(())
 }
 

@@ -1,5 +1,8 @@
 //! Upstream repository inspection and preset catalog behavior.
 
+#[path = "inspect_workflow/compose_scanner.rs"]
+mod compose_scanner;
+
 use anyhow::Result;
 use hl_inspect::{
     DatabaseEngine, EnvVariable, EnvVariableClass, InspectedSource, ServiceInfo, SourceStrategy,

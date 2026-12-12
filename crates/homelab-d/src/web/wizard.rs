@@ -1,5 +1,7 @@
 //! JSON endpoints wrapping the shared `hl-wizard` state machine.
 
+mod step;
+
 use std::sync::Arc;
 
 use axum::Json;
@@ -7,12 +9,14 @@ use axum::extract::{Path as RoutePath, State};
 use axum::http::StatusCode;
 use hl_core::RANDOM_ID_BYTES;
 use hl_secrets::TotpSeed;
-use hl_wizard::{StepOutcome, WizardEngine, WizardEvent, WizardStep};
+use hl_wizard::{WizardEngine, WizardStep};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, WebState, inspect};
 use crate::clock::now_unix;
+
+pub(crate) use step::submit;
 
 /// Request body for starting a wizard flow.
 #[derive(Debug, Deserialize)]
@@ -55,35 +59,6 @@ pub(super) async fn inspect_session(
         .get_mut(&id, now_unix())
         .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
     let value = describe(&state, &id, engine, false).await?;
-    Ok(Json(value))
-}
-
-pub(super) async fn submit(
-    State(state): State<Arc<WebState>>,
-    RoutePath(id): RoutePath<String>,
-    Json(event): Json<WizardEvent>,
-) -> Result<Json<Value>, ApiError> {
-    let outcome = {
-        let mut guard = state.wizards.lock().await;
-        let engine = guard
-            .get_mut(&id, now_unix())
-            .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
-        engine.apply(event, state.context.vault())?
-    };
-    if outcome != StepOutcome::NeedsCloudflareCredentials {
-        state.totp_seeds.lock().await.remove(&id);
-    }
-    let mut guard = state.wizards.lock().await;
-    let engine = guard
-        .get_mut(&id, now_unix())
-        .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
-    let value = describe(
-        &state,
-        &id,
-        engine,
-        outcome == StepOutcome::NeedsCloudflareCredentials,
-    )
-    .await?;
     Ok(Json(value))
 }
 

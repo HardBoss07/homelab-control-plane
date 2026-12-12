@@ -35,14 +35,33 @@ async fn wizard_requires_bearer_and_journals_each_step() -> Result<()> {
         &app,
         request(
             "POST",
-            &format!("/api/wizard/{id}/input"),
+            "/api/wizard/init/step",
             Some("test-token"),
-            Some(json!({ "NodeIdentity": { "name": "node" } })),
+            Some(json!({
+                "session_id": id,
+                "step": "node-identity",
+                "name": "node"
+            })),
         )?,
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(advanced["step"], "root-domain");
+
+    let (status, _) = call(
+        &app,
+        request(
+            "POST",
+            "/api/wizard/init/step",
+            Some("test-token"),
+            Some(json!({
+                "session_id": id,
+                "step": "root-domain"
+            })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let (status, aborted) = call(
         &app,
