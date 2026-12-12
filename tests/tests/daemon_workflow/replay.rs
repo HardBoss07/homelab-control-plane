@@ -1,8 +1,6 @@
 //! Webhook delivery replay cache bounds and expiry.
 
-use homelab_d::webhook::replay::{
-    DELIVERY_TTL_SECS, DeliveryCache, MAX_TRACKED_DELIVERIES,
-};
+use homelab_d::webhook::replay::{DELIVERY_TTL_SECS, DeliveryCache, MAX_TRACKED_DELIVERIES};
 
 #[test]
 fn delivery_cache_rejects_replays_and_expires_entries() {

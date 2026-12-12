@@ -88,6 +88,7 @@ fn manifest() -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 60,
             access_emails: Vec::new(),
         },

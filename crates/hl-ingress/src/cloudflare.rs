@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::IngressResult;
 use crate::traefik::HTTPS_PORT;
 
+mod admin;
 pub mod client;
 pub mod reconcile;
 
@@ -176,6 +177,8 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
             }
         }
     }
+
+    admin::push_admin_ingress(manifest, tunnel_id, &mut rules, &mut dns, &mut access);
 
     rules.push(TunnelRule {
         hostname: None,

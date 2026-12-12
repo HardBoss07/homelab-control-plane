@@ -8,14 +8,15 @@ use crate::error::{IngressError, IngressResult};
 
 impl CloudflareClient {
     /// Creates or updates the Access application for a policy and returns its id.
-    pub(super) async fn upsert_access_app(
-        &self,
-        policy: &AccessPolicy,
-    ) -> IngressResult<String> {
+    pub(super) async fn upsert_access_app(&self, policy: &AccessPolicy) -> IngressResult<String> {
         let body = app_body(policy);
         let apps_url = self.endpoint(&format!("/accounts/{}/access/apps", self.account_id));
         let existing = self
-            .execute(self.http.get(&apps_url).query(&[("per_page", CF_PAGE_SIZE)]))
+            .execute(
+                self.http
+                    .get(&apps_url)
+                    .query(&[("per_page", CF_PAGE_SIZE)]),
+            )
             .await?;
         let app_id = existing
             .get("result")

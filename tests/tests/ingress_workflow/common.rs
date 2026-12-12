@@ -38,6 +38,7 @@ pub fn make_manifest() -> Manifest {
                     port: 8080,
                 }],
                 backup: None,
+                update: Default::default(),
             },
         );
     }
@@ -55,6 +56,7 @@ pub fn make_manifest() -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".into(),
             cf_zone_id_key: "CF_ZONE_ID".into(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".into(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 60,
             access_emails: Vec::new(),
         },
@@ -140,9 +142,7 @@ impl IngressProvider for MockProvider {
         Ok(())
     }
 
-    async fn list_access_applications(
-        &self,
-    ) -> hl_ingress::IngressResult<Vec<AccessApplication>> {
+    async fn list_access_applications(&self) -> hl_ingress::IngressResult<Vec<AccessApplication>> {
         Ok(self.apps.clone())
     }
 

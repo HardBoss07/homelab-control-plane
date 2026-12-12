@@ -33,6 +33,7 @@ fn manifest() -> Manifest {
                 port: 8080,
             }],
             backup: None,
+            update: Default::default(),
         },
     );
     Manifest {
@@ -48,6 +49,7 @@ fn manifest() -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 3_600,
             access_emails: Vec::new(),
         },
@@ -67,7 +69,7 @@ async fn plan_is_read_only_and_reports_pending_recreations() -> Result<()> {
     let first = plan::build(layout, &manifest, &vault).await?;
     assert!(first.changed);
     assert!(!first.ingress.current_present);
-    assert_eq!(first.ingress.routers_added.len(), 1);
+    assert_eq!(first.ingress.routers_added.len(), 2);
     assert!(first.stacks[0].recreate);
     assert!(first.dns.skipped, "no Cloudflare credentials must skip DNS");
 

@@ -43,7 +43,9 @@ async fn revokes_stale_access_apps_and_narrows_identities() -> Result<()> {
     assert!(calls.iter().any(|call| call == "delete-access:stale-app"));
     assert!(!calls.iter().any(|call| call == "delete-access:live-app"));
     assert!(
-        !calls.iter().any(|call| call == "delete-access:dashboard-app"),
+        !calls
+            .iter()
+            .any(|call| call == "delete-access:dashboard-app"),
         "apps without the managed prefix must be left alone: {calls:?}"
     );
 
@@ -52,7 +54,7 @@ async fn revokes_stale_access_apps_and_narrows_identities() -> Result<()> {
         .lock()
         .map(|policies| policies.clone())
         .unwrap_or_default();
-    assert_eq!(policies.len(), 1);
+    assert_eq!(policies.len(), 3);
     assert_eq!(policies[0].allowed_emails, vec!["alice@example.com"]);
     Ok(())
 }
@@ -77,6 +79,9 @@ async fn removing_zero_trust_route_deletes_its_access_app() -> Result<()> {
     reconcile(&provider, &manifest, "tunnel-123").await?;
     let calls = provider.calls();
     assert!(calls.iter().any(|call| call == "delete-access:removed-app"));
-    assert!(!calls.iter().any(|call| call.starts_with("access:")));
+    assert!(
+        !calls.iter().any(|call| call == "access:admin.example.com"),
+        "the removed route's Access app must not be reapplied"
+    );
     Ok(())
 }

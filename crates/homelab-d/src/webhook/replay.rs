@@ -40,4 +40,10 @@ impl DeliveryCache {
     pub fn len(&self) -> usize {
         self.seen.len()
     }
+
+    /// Returns true when no delivery id is tracked.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
 }

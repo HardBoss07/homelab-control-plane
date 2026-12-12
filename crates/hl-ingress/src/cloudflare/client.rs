@@ -6,14 +6,15 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::cloudflare::{
-    AccessApplication, AccessPolicy, CF_PAGE_SIZE, CLOUDFLARE_API_BASE, DnsRecord,
-    IngressProvider, TunnelConfiguration,
+    AccessApplication, AccessPolicy, CF_PAGE_SIZE, CLOUDFLARE_API_BASE, DnsRecord, IngressProvider,
+    TunnelConfiguration,
 };
 use crate::error::{IngressError, IngressResult};
 
 mod access;
 
 /// Cloudflare REST API client authenticated with a scoped API token.
+#[derive(Clone)]
 pub struct CloudflareClient {
     http: Client,
     api_token: Zeroizing<String>,
@@ -44,6 +45,14 @@ impl CloudflareClient {
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
         self
+    }
+
+    /// Confirms the token can read the configured zone. Used before storing
+    /// onboarding credentials so an invalid token fails immediately.
+    pub async fn verify_zone(&self) -> IngressResult<()> {
+        let url = self.endpoint(&format!("/zones/{}", self.zone_id));
+        self.execute(self.http.get(url)).await?;
+        Ok(())
     }
 
     fn endpoint(&self, suffix: &str) -> String {
@@ -158,8 +167,7 @@ impl IngressProvider for CloudflareClient {
     }
 
     async fn delete_access_application(&self, id: &str) -> IngressResult<()> {
-        let url =
-            self.endpoint(&format!("/accounts/{}/access/apps/{id}", self.account_id));
+        let url = self.endpoint(&format!("/accounts/{}/access/apps/{id}", self.account_id));
         self.execute(self.http.delete(url)).await?;
         Ok(())
     }

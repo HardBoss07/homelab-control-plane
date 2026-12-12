@@ -21,6 +21,16 @@ pub struct GitHubPayload {
     pub deleted: bool,
     #[serde(default)]
     pub action: Option<String>,
+    /// Docker Distribution notification events.
+    #[serde(default)]
+    pub events: Vec<RegistryEvent>,
+}
+
+/// One Docker Distribution notification event.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RegistryEvent {
+    #[serde(default)]
+    pub target: Option<RepositoryRef>,
 }
 
 /// Repository references present in GitHub webhook payloads.
@@ -36,6 +46,8 @@ pub struct RepositoryRef {
     pub ssh_url: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(default)]
+    pub repository: Option<String>,
 }
 
 impl RepositoryRef {
@@ -48,6 +60,7 @@ impl RepositoryRef {
             self.clone_url.as_deref(),
             self.ssh_url.as_deref(),
             self.name.as_deref(),
+            self.repository.as_deref(),
         ]
         .into_iter()
         .flatten()
@@ -85,7 +98,10 @@ pub fn matching_stacks<'a>(
         return Vec::new();
     }
     let Some(repository) = &payload.repository else {
-        return Vec::new();
+        if payload.events.is_empty() {
+            return Vec::new();
+        }
+        return matching_registry_stacks(manifest, payload);
     };
     if event == WebhookEvent::Push && payload.git_ref.is_none() {
         return Vec::new();
@@ -120,6 +136,29 @@ pub fn matching_stacks<'a>(
                 git_ref == format!("refs/heads/{branch}")
             }
             WebhookEvent::Package => true,
+        })
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
+
+/// Matches registry notification events to `auto_deploy` stacks by repository slug.
+fn matching_registry_stacks<'a>(manifest: &'a Manifest, payload: &GitHubPayload) -> Vec<&'a str> {
+    let wanted: Vec<String> = payload
+        .events
+        .iter()
+        .filter_map(|event| event.target.as_ref())
+        .flat_map(RepositoryRef::references)
+        .map(normalize_repository)
+        .collect();
+    manifest
+        .stacks
+        .iter()
+        .filter(|(_, stack)| stack.auto_deploy)
+        .filter(|(_, stack)| {
+            stack
+                .repo
+                .as_deref()
+                .is_some_and(|repo| wanted.contains(&normalize_repository(repo)))
         })
         .map(|(name, _)| name.as_str())
         .collect()

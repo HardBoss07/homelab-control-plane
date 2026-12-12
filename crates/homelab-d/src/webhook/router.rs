@@ -1,68 +1,68 @@
-//! Axum router for `POST /webhooks/github`.
+//! Axum router for provider webhooks under `POST /webhooks/<provider>`.
 
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Path as UrlPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::json;
 
+use super::Provider;
 use super::payload::{GitHubPayload, WebhookEvent};
-use super::verify_signature;
+use super::verify_hmac;
 use crate::context::DaemonContext;
 use crate::state::TriggerSource;
 
 /// Builds the webhook router with shared daemon state.
 pub fn router(context: Arc<DaemonContext>) -> Router {
     Router::new()
-        .route("/webhooks/github", post(handle))
+        .route("/webhooks/{provider}", post(handle))
         .with_state(context)
 }
 
 async fn handle(
     State(context): State<Arc<DaemonContext>>,
+    UrlPath(name): UrlPath<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let signature = headers
-        .get(super::SIGNATURE_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-
-    if !verify_signature(context.webhook_secret(), &body, signature) {
+    let Some(provider) = Provider::from_path(&name) else {
+        return error_response(StatusCode::NOT_FOUND, "unknown webhook provider");
+    };
+    let signature = header(&headers, provider.signature_header()).unwrap_or_default();
+    let authorized = match context.with_secret_bytes(provider.secret_keys(), |secret| {
+        verify_hmac(secret, &body, &signature, provider.signature_has_prefix())
+    }) {
+        Ok(authorized) => authorized,
+        Err(error) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+    };
+    if !authorized {
         return error_response(StatusCode::UNAUTHORIZED, "invalid signature");
     }
 
-    let delivery = headers
-        .get(super::DELIVERY_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    let Some(delivery) = delivery else {
-        return error_response(
-            StatusCode::BAD_REQUEST,
-            "missing X-GitHub-Delivery header",
-        );
+    let Some(delivery) = provider
+        .delivery_headers()
+        .iter()
+        .find_map(|header_name| header(&headers, header_name))
+    else {
+        return error_response(StatusCode::BAD_REQUEST, "missing delivery id header");
     };
-    if !context.record_delivery(delivery).await {
-        return error_response(StatusCode::CONFLICT, "duplicate GitHub delivery");
+    if !context.record_delivery(&delivery).await {
+        return error_response(StatusCode::CONFLICT, "duplicate webhook delivery");
     }
 
-    let event = headers
-        .get("x-github-event")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
+    let event = header(&headers, provider.event_header()).unwrap_or_default();
     if event == "ping" {
         return (StatusCode::OK, Json(json!({ "pong": true }))).into_response();
     }
-
-    let event_kind = match event {
-        "" | "push" => WebhookEvent::Push,
-        "package" | "registry_package" => WebhookEvent::Package,
-        other => {
+    let event_kind = match (provider, event.as_str()) {
+        (Provider::Registry, "") => WebhookEvent::Package,
+        (_, "" | "push") => WebhookEvent::Push,
+        (_, "package" | "registry_package" | "registry") => WebhookEvent::Package,
+        (_, other) => {
             return (
                 StatusCode::OK,
                 Json(json!({ "ignored": true, "event": other })),
@@ -101,6 +101,15 @@ async fn handle(
         "failed": failed,
     }))
     .into_response()
+}
+
+fn header(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 fn error_response(status: StatusCode, message: &str) -> Response {

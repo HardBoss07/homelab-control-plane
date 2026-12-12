@@ -8,8 +8,8 @@ use crate::error::{IngressError, IngressResult};
 mod config;
 
 pub use config::{
-    BackendServer, DynamicConfig, Headers, HttpConfig, LoadBalancer, Middleware, Router,
-    RouterTls, Service,
+    BackendServer, DynamicConfig, Headers, HttpConfig, LoadBalancer, Middleware, Router, RouterTls,
+    Service,
 };
 
 /// Name of the shared security header middleware in the file provider.
@@ -24,6 +24,17 @@ pub const CERT_RESOLVER: &str = "cloudflare";
 pub const HTTPS_PORT: u16 = 443;
 /// DNS resolver used for the ACME DNS-01 challenge.
 pub const DNS_RESOLVER: &str = "1.1.1.1:53";
+/// Loopback backend for the daemon webhook listener.
+///
+/// shortcut: assumes core ingress runs with host networking; upgrade to the bridge gateway alias
+/// if Traefik moves to a bridge-only deployment.
+pub const ADMIN_WEBHOOK_BACKEND: &str = "http://127.0.0.1:8787";
+/// Path prefix reserved for provider webhooks.
+pub const ADMIN_WEBHOOK_PATH: &str = "/webhooks";
+/// Traefik router name for the admin webhook ingress.
+pub const ADMIN_WEBHOOK_ROUTER: &str = "admin-webhooks-router";
+/// Traefik service name for the admin webhook ingress.
+pub const ADMIN_WEBHOOK_SERVICE: &str = "admin-webhooks-service";
 
 /// Returns the static entrypoint address that binds Tailscale traffic to the node IP.
 ///
@@ -75,6 +86,31 @@ pub fn compile_dynamic(manifest: &Manifest) -> IngressResult<DynamicConfig> {
             );
         }
     }
+
+    let admin_host = manifest.ingress.admin_hostname(&manifest.node.domain);
+    routers.insert(
+        ADMIN_WEBHOOK_ROUTER.to_owned(),
+        Router {
+            rule: format!("(Host(`{admin_host}`) && PathPrefix(`{ADMIN_WEBHOOK_PATH}`))"),
+            entry_points: vec![WEBSECURE_ENTRYPOINT.to_owned()],
+            service: ADMIN_WEBHOOK_SERVICE.to_owned(),
+            middlewares: vec![format!("{SECURITY_MIDDLEWARE}@file")],
+            priority: Some(100),
+            tls: Some(RouterTls {
+                cert_resolver: CERT_RESOLVER.into(),
+            }),
+        },
+    );
+    services.insert(
+        ADMIN_WEBHOOK_SERVICE.to_owned(),
+        Service {
+            load_balancer: LoadBalancer {
+                servers: vec![BackendServer {
+                    url: ADMIN_WEBHOOK_BACKEND.to_owned(),
+                }],
+            },
+        },
+    );
 
     let mut middlewares = BTreeMap::new();
     middlewares.insert(

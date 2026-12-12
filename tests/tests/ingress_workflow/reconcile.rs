@@ -9,7 +9,7 @@ use super::common::{MockProvider, make_manifest};
 async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
     let manifest = make_manifest();
     let desired = plan_ingress(&manifest, "tunnel-123");
-    assert_eq!(desired.tunnel.config.ingress.len(), 3);
+    assert_eq!(desired.tunnel.config.ingress.len(), 4);
     assert_eq!(
         desired
             .tunnel
@@ -19,8 +19,8 @@ async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
             .map(|rule| rule.service.as_str()),
         Some("http_status:404")
     );
-    assert_eq!(desired.dns.len(), 2);
-    assert_eq!(desired.access.len(), 1);
+    assert_eq!(desired.dns.len(), 3);
+    assert_eq!(desired.access.len(), 3);
     assert_eq!(desired.access[0].domain, "admin.example.com");
     assert_eq!(desired.access[0].allowed_domain, "example.com");
     assert!(desired.access[0].allowed_emails.is_empty());
@@ -56,9 +56,9 @@ async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
     };
 
     let report = reconcile(&provider, &manifest, "tunnel-123").await?;
-    assert_eq!(report.tunnel_rules, 3);
-    assert_eq!(report.dns_changes.len(), 3);
-    assert_eq!(report.access_policies, 1);
+    assert_eq!(report.tunnel_rules, 4);
+    assert_eq!(report.dns_changes.len(), 4);
+    assert_eq!(report.access_policies, 3);
 
     assert!(report.dns_changes.iter().any(|change| matches!(
         change,
@@ -75,11 +75,21 @@ async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
     )));
 
     let calls = provider.calls();
-    assert!(calls.iter().any(|call| call == "tunnel:tunnel-123:3"));
+    assert!(calls.iter().any(|call| call == "tunnel:tunnel-123:4"));
     assert!(calls.iter().any(|call| call == "create:admin.example.com"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "create:control.example.com")
+    );
     assert!(calls.iter().any(|call| call == "delete:dns-old"));
     assert!(!calls.iter().any(|call| call == "delete:dns-mail"));
     assert!(calls.iter().any(|call| call == "access:admin.example.com"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "access:control.example.com/webhooks")
+    );
     Ok(())
 }
 

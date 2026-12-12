@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::fs_atomic::sha256_hex;
+use crate::validation::{
+    validate_cgnat_ip, validate_cron, validate_email, validate_hostname, validate_port,
+    validate_stack_name, validate_volume_path,
+};
 
 use self::route::Exposure;
 use self::stack::{BuildMode, SourceType, StackConfig};
@@ -28,6 +32,9 @@ pub struct IngressConfig {
     pub cf_account_id_key: String,
     pub cf_zone_id_key: String,
     pub cf_tunnel_id_key: String,
+    /// Subdomain that serves the admin webhook ingress. Defaults to `control`.
+    #[serde(default = "default_admin_subdomain")]
+    pub admin_subdomain: String,
     #[serde(default = "default_reconcile_interval")]
     pub reconcile_interval_secs: u64,
     /// Email addresses allowed through Cloudflare Access for Zero Trust routes.
@@ -35,6 +42,32 @@ pub struct IngressConfig {
     /// When empty, Access allows any email on the node domain.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub access_emails: Vec<String>,
+}
+
+/// Default admin subdomain when the manifest omits one.
+pub const DEFAULT_ADMIN_SUBDOMAIN: &str = "control";
+
+fn default_admin_subdomain() -> String {
+    DEFAULT_ADMIN_SUBDOMAIN.to_owned()
+}
+
+impl IngressConfig {
+    /// Returns the configured admin subdomain or the default.
+    #[must_use]
+    pub fn resolved_admin_subdomain(&self) -> &str {
+        let trimmed = self.admin_subdomain.trim();
+        if trimmed.is_empty() {
+            DEFAULT_ADMIN_SUBDOMAIN
+        } else {
+            trimmed
+        }
+    }
+
+    /// Returns the fully qualified admin hostname.
+    #[must_use]
+    pub fn admin_hostname(&self, domain: &str) -> String {
+        format!("{}.{}", self.resolved_admin_subdomain(), domain.trim())
+    }
 }
 
 /// Default ingress reconcile interval when the manifest omits one.
@@ -94,6 +127,11 @@ impl Manifest {
         if self.node.domain.trim().is_empty() {
             return Err(CoreError::Validation("node.domain cannot be empty".into()));
         }
+        validate_hostname(&self.node.domain)?;
+        validate_cgnat_ip(&self.node.tailscale_ip)?;
+        for email in &self.ingress.access_emails {
+            validate_email(email)?;
+        }
         if self.ingress.reconcile_interval_secs == 0 {
             return Err(CoreError::Validation(
                 "ingress.reconcile_interval_secs must be greater than zero".into(),
@@ -123,6 +161,14 @@ fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
             "invalid stack name '{name}': use lowercase ASCII, digits, '_' or '-'"
         )));
     }
+    validate_stack_name(name)?;
+    if let Some(schedule) = &stack.update.schedule {
+        validate_cron(schedule)?;
+    }
+    for volume in &stack.volumes {
+        validate_volume_path(&volume.host_subpath)?;
+        validate_volume_path(&volume.container_path)?;
+    }
 
     if stack.source_type == SourceType::Git && stack.repo.as_deref().unwrap_or("").is_empty() {
         return Err(CoreError::Validation(format!(
@@ -144,12 +190,16 @@ fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
                 "stack '{name}' has a non-internal route with an empty subdomain"
             )));
         }
+        if !route.subdomain.trim().is_empty() {
+            validate_hostname(&route.subdomain)?;
+        }
         if route.port == 0 {
             return Err(CoreError::Validation(format!(
                 "stack '{name}' route '{}' has invalid port 0",
                 route.service
             )));
         }
+        validate_port(route.port)?;
     }
 
     Ok(())
