@@ -1,5 +1,7 @@
 //! Local IPC protocol, in-process stream server, and platform transports.
 
+mod handler;
+
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 
 use crate::context::DaemonContext;
 use crate::error::{DaemonError, DaemonResult};
-use crate::scheduler::{ReconcileSummary, reconcile_pass};
+use crate::scheduler::ReconcileSummary;
 use crate::state::DaemonState;
 
 /// Default Unix domain socket path used by systemd deployments.
@@ -24,6 +26,7 @@ pub enum IpcRequest {
     Status,
     Reconcile,
     DeployStack { stack: String },
+    UpdateStack { stack: String },
     Rollback { stack: String, actor: String },
     Backup,
 }
@@ -40,6 +43,9 @@ pub enum IpcResponse {
     },
     Deployed {
         record: crate::state::DeploymentRecord,
+    },
+    Updated {
+        outcome: crate::context::UpdateOutcome,
     },
     RolledBack {
         record: crate::state::DeploymentRecord,
@@ -66,7 +72,7 @@ where
         }
 
         let response = match serde_json::from_str::<IpcRequest>(&line) {
-            Ok(request) => handle_request(&context, request).await,
+            Ok(request) => handler::handle_request(&context, request).await,
             Err(error) => IpcResponse::Error {
                 message: error.to_string(),
             },
@@ -98,65 +104,6 @@ where
         None => Err(DaemonError::Ipc(
             "peer closed the connection before responding".into(),
         )),
-    }
-}
-
-async fn handle_request(context: &Arc<DaemonContext>, request: IpcRequest) -> IpcResponse {
-    match request {
-        IpcRequest::Status => IpcResponse::Status {
-            state: context.state_snapshot().await,
-        },
-        IpcRequest::Reconcile => match reconcile_pass(context).await {
-            Ok(summary) => IpcResponse::Reconcile { summary },
-            Err(error) => IpcResponse::Error {
-                message: error.to_string(),
-            },
-        },
-        IpcRequest::DeployStack { stack } => {
-            match context
-                .deploy_stack(&stack, crate::state::TriggerSource::Manual)
-                .await
-            {
-                Ok(record) => IpcResponse::Deployed { record },
-                Err(error) => IpcResponse::Error {
-                    message: error.to_string(),
-                },
-            }
-        }
-        IpcRequest::Rollback { stack, actor } => match context.rollback_stack(&stack, &actor).await
-        {
-            Ok(record) => IpcResponse::RolledBack { record },
-            Err(error) => IpcResponse::Error {
-                message: error.to_string(),
-            },
-        },
-        IpcRequest::Backup => {
-            let credentials = match context.backup_credentials_now().await {
-                Ok(Some(credentials)) => credentials,
-                Ok(None) => {
-                    return IpcResponse::Error {
-                        message: "backup credentials are not configured".into(),
-                    };
-                }
-                Err(error) => {
-                    return IpcResponse::Error {
-                        message: error.to_string(),
-                    };
-                }
-            };
-            let (repository, password) = (credentials.repository, credentials.password);
-            match crate::scheduler::backup_pass(context, repository, password).await {
-                Ok(report) => IpcResponse::Backup {
-                    detail: format!(
-                        "backup completed for {} hooked stack(s)",
-                        report.stacks_hooked.len()
-                    ),
-                },
-                Err(error) => IpcResponse::Error {
-                    message: error.to_string(),
-                },
-            }
-        }
     }
 }
 

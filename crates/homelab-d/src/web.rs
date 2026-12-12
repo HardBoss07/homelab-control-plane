@@ -9,6 +9,7 @@ mod rollback;
 mod routes;
 pub mod sessions;
 mod status;
+mod update;
 mod wizard;
 
 use std::sync::Arc;
@@ -122,6 +123,7 @@ pub fn router(state: Arc<WebState>) -> Router {
         .route("/api/snapshots/{stack}", get(restore::snapshots))
         .route("/api/restore/{stack}", post(restore::apply))
         .route("/api/rollback/{stack}", post(rollback::apply))
+        .route("/api/update/{stack}", post(update::apply))
         .layer(middleware::from_fn_with_state(state.clone(), authorize))
         .with_state(state);
     api.merge(hl_web::router())
