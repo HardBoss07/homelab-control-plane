@@ -46,6 +46,9 @@ pub struct DaemonState {
     pub last_verify: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verified_snapshots: Option<usize>,
+    /// Unix timestamp of the last scheduled update per stack.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub update_runs: BTreeMap<String, u64>,
 }
 
 impl DaemonState {
@@ -189,6 +192,17 @@ impl DaemonState {
     pub fn mark_verify(&mut self, timestamp: u64, snapshots: usize) {
         self.last_verify = Some(timestamp);
         self.verified_snapshots = Some(snapshots);
+    }
+
+    /// Records the latest scheduled update attempt for a stack.
+    pub fn mark_update(&mut self, stack: &str, timestamp: u64) {
+        self.update_runs.insert(stack.to_owned(), timestamp);
+    }
+
+    /// Returns the latest scheduled update attempt for a stack.
+    #[must_use]
+    pub fn last_update(&self, stack: &str) -> Option<u64> {
+        self.update_runs.get(stack).copied()
     }
 }
 

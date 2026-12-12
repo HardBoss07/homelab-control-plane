@@ -24,4 +24,11 @@ impl DaemonContext {
         state.mark_verify(timestamp, snapshots);
         state.save(&self.layout)
     }
+
+    /// Persists the latest scheduled update attempt for one stack.
+    pub async fn mark_update(&self, stack: &str, timestamp: u64) -> DaemonResult<()> {
+        let mut state = self.state.lock().await;
+        state.mark_update(stack, timestamp);
+        state.save(&self.layout)
+    }
 }

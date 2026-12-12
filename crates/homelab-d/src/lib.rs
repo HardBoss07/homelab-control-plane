@@ -22,7 +22,9 @@ pub use error::{DaemonError, DaemonResult};
 pub use git_sync::{checkout, fast_forward};
 pub use health::{HealthStatus, OsUpdateStatus, os_update_status, read_os_update_status};
 pub use ipc::{IpcRequest, IpcResponse, request, serve_stream};
-pub use scheduler::{ReconcileSummary, backup_pass, reconcile_pass, spawn, verify_pass};
+pub use scheduler::{
+    ReconcileSummary, backup_pass, reconcile_pass, spawn, update_pass, verify_pass,
+};
 pub use state::{DaemonState, DeploymentRecord, MAX_DEPLOYMENTS_PER_STACK, TriggerSource};
 pub use web::{WebState, router as web_router};
 pub use webhook::{matching_stacks, router, verify_signature};

@@ -1,6 +1,7 @@
 //! Digest-pinned image updates with optional pre-update backup and rollback.
 
 use hl_core::UpdateMode;
+use serde::{Deserialize, Serialize};
 
 use super::DaemonContext;
 use crate::audit::{AuditEvent, AuditKind};
@@ -8,7 +9,7 @@ use crate::error::{DaemonError, DaemonResult};
 use crate::state::TriggerSource;
 
 /// Result of one image update attempt.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateOutcome {
     pub stack: String,
     pub previous_digest: Option<String>,
