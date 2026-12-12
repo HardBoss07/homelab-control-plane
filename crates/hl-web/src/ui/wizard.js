@@ -1,5 +1,9 @@
 (function () {
   const MAX_LINES = 200;
+  const MAX_LINE_LENGTH = 200;
+  const DEFAULT_PUBLISHED_PORT = "80";
+  const TEXTAREA_ROWS = 4;
+  const VOLUME_SPEC_PARTS = 3;
   const STEP_TAGS = {
     "node-identity": "node-identity",
     "root-domain": "root-domain",
@@ -32,7 +36,7 @@
     ],
     "service-selection": [
       { name: "services", label: "Services to expose", type: "checks" },
-      { name: "published_port", label: "Published port", type: "number", value: "80" }
+      { name: "published_port", label: "Published port", type: "number", value: DEFAULT_PUBLISHED_PORT }
     ],
     "exposure-tier": [
       { name: "exposure", label: "Exposure", type: "select", options: ["public", "zero-trust", "tailscale", "internal"] },
@@ -149,8 +153,8 @@
       if (spec.type === "lines") {
         const area = el("textarea");
         area.dataset.name = spec.name;
-        area.rows = 4;
-        area.maxLength = MAX_LINES * 200;
+        area.rows = TEXTAREA_ROWS;
+        area.maxLength = MAX_LINES * MAX_LINE_LENGTH;
         wrapper.appendChild(area);
       } else if (spec.type === "select") {
         const select = el("select");
@@ -217,7 +221,7 @@
       if (name === "volumes") {
         return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
           const parts = line.split(/\s+/);
-          if (parts.length !== 3) throw new Error("each volume line needs: service container_path host_subpath");
+          if (parts.length !== VOLUME_SPEC_PARTS) throw new Error("each volume line needs: service container_path host_subpath");
           return { container_service: parts[0], container_path: parts[1], host_subpath: parts[2] };
         });
       }
