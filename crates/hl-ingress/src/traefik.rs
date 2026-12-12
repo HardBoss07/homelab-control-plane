@@ -35,6 +35,8 @@ pub const ADMIN_WEBHOOK_PATH: &str = "/webhooks";
 pub const ADMIN_WEBHOOK_ROUTER: &str = "admin-webhooks-router";
 /// Traefik service name for the admin webhook ingress.
 pub const ADMIN_WEBHOOK_SERVICE: &str = "admin-webhooks-service";
+/// Traefik router priority for the admin webhook ingress.
+pub const ADMIN_WEBHOOK_ROUTER_PRIORITY: u32 = 100;
 
 /// Returns the static entrypoint address that binds Tailscale traffic to the node IP.
 ///
@@ -95,7 +97,7 @@ pub fn compile_dynamic(manifest: &Manifest) -> IngressResult<DynamicConfig> {
             entry_points: vec![WEBSECURE_ENTRYPOINT.to_owned()],
             service: ADMIN_WEBHOOK_SERVICE.to_owned(),
             middlewares: vec![format!("{SECURITY_MIDDLEWARE}@file")],
-            priority: Some(100),
+            priority: Some(ADMIN_WEBHOOK_ROUTER_PRIORITY),
             tls: Some(RouterTls {
                 cert_resolver: CERT_RESOLVER.into(),
             }),

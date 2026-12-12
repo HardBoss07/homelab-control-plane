@@ -1,4 +1,4 @@
-use hl_core::{MAX_LOG_SEARCH_LEN, MAX_LOG_WINDOW_LEN};
+use hl_core::{MAX_LOG_SEARCH_LEN, MAX_LOG_WINDOW_LEN, MIN_LOG_WINDOW_LEN};
 use regex::Regex;
 
 use crate::error::{LogError, LogResult};
@@ -57,7 +57,7 @@ impl Search {
 /// Validates a bounded ISO 8601 style time window value.
 pub fn validate_window(value: &str) -> LogResult<()> {
     let trimmed = value.trim();
-    let valid = (10..=MAX_LOG_WINDOW_LEN).contains(&trimmed.len())
+    let valid = (MIN_LOG_WINDOW_LEN..=MAX_LOG_WINDOW_LEN).contains(&trimmed.len())
         && trimmed
             .chars()
             .all(|c| c.is_ascii_digit() || matches!(c, '-' | ':' | 'T' | '.' | 'Z' | '+'));

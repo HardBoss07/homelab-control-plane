@@ -28,6 +28,8 @@ pub const DEFAULT_LOG_LINES: usize = 200;
 pub const MAX_LOG_LINES: usize = 5_000;
 /// Maximum length of a bounded log or journal search pattern.
 pub const MAX_LOG_SEARCH_LEN: usize = 256;
+/// Minimum length of a validated log time window value.
+pub const MIN_LOG_WINDOW_LEN: usize = 10;
 /// Maximum length of a validated log time window value.
 pub const MAX_LOG_WINDOW_LEN: usize = 64;
 

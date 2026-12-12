@@ -10,6 +10,15 @@ pub const MAX_HOSTNAME_LEN: usize = 253;
 pub const MAX_LABEL_LEN: usize = 63;
 /// Highest port number.
 pub const MAX_PORT: u16 = 65_535;
+const CGNAT_FIRST_OCTET: u8 = 100;
+const CGNAT_SECOND_OCTET_MIN: u8 = 64;
+const CGNAT_SECOND_OCTET_MAX: u8 = 127;
+const CRON_FIELD_COUNT: usize = 5;
+const CRON_MINUTE_RANGE: (u32, u32) = (0, 59);
+const CRON_HOUR_RANGE: (u32, u32) = (0, 23);
+const CRON_DAY_OF_MONTH_RANGE: (u32, u32) = (1, 31);
+const CRON_MONTH_RANGE: (u32, u32) = (1, 12);
+const CRON_DAY_OF_WEEK_RANGE: (u32, u32) = (0, 6);
 
 /// Validates a stack name that becomes a directory segment.
 pub fn validate_stack_name(name: &str) -> CoreResult<()> {
@@ -65,7 +74,9 @@ pub fn validate_cgnat_ip(raw: &str) -> CoreResult<()> {
         .parse()
         .map_err(|_| invalid("CGNAT address must be an IPv4 literal"))?;
     let octets = address.octets();
-    if octets[0] == 100 && (64..=127).contains(&octets[1]) {
+    if octets[0] == CGNAT_FIRST_OCTET
+        && (CGNAT_SECOND_OCTET_MIN..=CGNAT_SECOND_OCTET_MAX).contains(&octets[1])
+    {
         return Ok(());
     }
     Err(invalid("address must be inside 100.64.0.0/10"))
@@ -116,13 +127,16 @@ pub fn validate_email(email: &str) -> CoreResult<()> {
 /// Validates a five-field cron expression with numeric ranges.
 pub fn validate_cron(expression: &str) -> CoreResult<()> {
     let fields: Vec<&str> = expression.split_whitespace().collect();
-    if fields.len() != 5 {
+    if fields.len() != CRON_FIELD_COUNT {
         return Err(invalid("cron expression must have exactly five fields"));
     }
-    for (field, (min, max)) in fields
-        .iter()
-        .zip([(0, 59), (0, 23), (1, 31), (1, 12), (0, 6)])
-    {
+    for (field, (min, max)) in fields.iter().zip([
+        CRON_MINUTE_RANGE,
+        CRON_HOUR_RANGE,
+        CRON_DAY_OF_MONTH_RANGE,
+        CRON_MONTH_RANGE,
+        CRON_DAY_OF_WEEK_RANGE,
+    ]) {
         for term in field.split(',') {
             validate_cron_term(term, min, max)?;
         }
