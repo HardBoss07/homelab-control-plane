@@ -10,6 +10,7 @@ use crate::runner::{CommandRunner, CommandSpec};
 mod env_parse;
 
 /// Restic repository URL and password loaded from the admin vault.
+#[derive(Clone)]
 pub struct BackupCredentials {
     pub repository: String,
     pub password: Zeroizing<String>,
@@ -160,7 +161,11 @@ pub fn run_retention(
     Ok(true)
 }
 
-fn run_checked(runner: &dyn CommandRunner, command: &CommandSpec, stack: &str) -> BackupResult<()> {
+pub(crate) fn run_checked(
+    runner: &dyn CommandRunner,
+    command: &CommandSpec,
+    stack: &str,
+) -> BackupResult<()> {
     let output = runner.run(command)?;
     if output.is_success() {
         Ok(())
@@ -179,7 +184,7 @@ fn path_string(path: &Path) -> String {
 
 /// Adds the stack's materialized `.env` values to a pre-hook command.
 fn with_stack_env(mut command: CommandSpec, layout: &PathLayout, stack: &str) -> CommandSpec {
-    let env_path = layout.runtime_stack_dir(stack).join(".env");
+    let env_path = layout.runtime_env_dir().join(format!("{stack}.env"));
     let Ok(text) = std::fs::read_to_string(env_path) else {
         return command;
     };

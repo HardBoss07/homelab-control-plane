@@ -18,6 +18,7 @@ use tower::ServiceExt;
 #[derive(Debug, Default)]
 pub struct ImageDeployer {
     pub images: Mutex<Vec<String>>,
+    pub stops: Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -36,6 +37,18 @@ impl StackDeployer for ImageDeployer {
             image,
             digest: "sha256:next".to_owned(),
         })
+    }
+
+    async fn stop(
+        &self,
+        _layout: &PathLayout,
+        stack_name: &str,
+        _stack: &StackConfig,
+    ) -> DaemonResult<()> {
+        if let Ok(mut stops) = self.stops.lock() {
+            stops.push(stack_name.to_owned());
+        }
+        Ok(())
     }
 }
 
@@ -62,6 +75,7 @@ pub fn manifest() -> Manifest {
                 port: 8080,
             }],
             backup: None,
+            update: Default::default(),
         },
     );
     Manifest {
@@ -77,6 +91,7 @@ pub fn manifest() -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 3_600,
             access_emails: Vec::new(),
         },

@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hl_backup::{BackupCredentials, BackupReport, SystemRunner, run_backup};
+use hl_backup::{
+    BackupCredentials, BackupReport, SystemRunner, VerifyReport, run_backup, run_integrity_check,
+};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -96,9 +98,8 @@ pub async fn reconcile_pass(context: &DaemonContext) -> DaemonResult<ReconcileSu
     context.refresh_manifest().await;
     let manifest = context.manifest_snapshot().await;
     let local_repaired = hl_ingress::reconcile_local(context.layout(), &manifest)?;
-    let tunnel_id = context
-        .cloudflare()
-        .map(|runtime| runtime.tunnel_id.clone());
+    let runtime = context.cloudflare_snapshot(&manifest)?;
+    let tunnel_id = runtime.as_ref().map(|runtime| runtime.tunnel_id.clone());
     hl_ingress::write_core_ingress(context.layout(), &manifest, tunnel_id.as_deref())?;
     if local_repaired {
         context.audit().append(&AuditEvent::new(
@@ -113,7 +114,7 @@ pub async fn reconcile_pass(context: &DaemonContext) -> DaemonResult<ReconcileSu
         ..ReconcileSummary::default()
     };
 
-    if let Some(runtime) = context.cloudflare() {
+    if let Some(runtime) = runtime {
         let report = hl_ingress::reconcile(&runtime.client, &manifest, &runtime.tunnel_id).await?;
         summary.tunnel_rules = report.tunnel_rules;
         summary.dns_changes = report.dns_changes.len();
@@ -160,11 +161,30 @@ pub async fn backup_pass(
     Ok(report)
 }
 
+/// Runs a blocking weekly Restic integrity check and records the outcome.
+pub async fn verify_pass(
+    context: &DaemonContext,
+    repository: String,
+    password: Zeroizing<String>,
+) -> DaemonResult<VerifyReport> {
+    let credentials = BackupCredentials::new(repository, password.as_str().to_owned())?;
+    let report =
+        tokio::task::spawn_blocking(move || run_integrity_check(&credentials, &SystemRunner))
+            .await
+            .map_err(|error| DaemonError::Task(error.to_string()))??;
+    context.audit().append(&AuditEvent::new(
+        AuditKind::IntegrityCheck,
+        None,
+        format!("restic check verified {} snapshot(s)", report.snapshots),
+    ))?;
+    context.mark_verify(now_unix(), report.snapshots).await?;
+    Ok(report)
+}
+
 /// Spawns the perpetual scheduler loop.
 pub fn spawn(context: Arc<DaemonContext>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(run_loop(context))
 }
-
 async fn run_loop(context: Arc<DaemonContext>) {
     let reconcile_secs = context
         .manifest_snapshot()
@@ -182,6 +202,13 @@ async fn run_loop(context: Arc<DaemonContext>) {
     );
     backup_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
+    let verify_interval = Duration::from_secs(SECONDS_PER_WEEK);
+    let mut verify_tick = tokio::time::interval_at(
+        tokio::time::Instant::now() + verify_interval,
+        verify_interval,
+    );
+    verify_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
     loop {
         tokio::select! {
             _ = reconcile_tick.tick() => {
@@ -190,12 +217,29 @@ async fn run_loop(context: Arc<DaemonContext>) {
                 }
             }
             _ = backup_tick.tick() => {
-                if let Some(credentials) = context.backup_credentials() {
-                    let repository = credentials.repository.clone();
-                    let password = Zeroizing::new(credentials.password.as_str().to_owned());
-                    if let Err(error) = backup_pass(&context, repository, password).await {
-                        tracing::warn!(%error, "scheduled backup failed");
+                match context.backup_credentials_now().await {
+                    Ok(Some(credentials)) => {
+                        let repository = credentials.repository;
+                        let password = credentials.password;
+                        if let Err(error) = backup_pass(&context, repository, password).await {
+                            tracing::warn!(%error, "scheduled backup failed");
+                        }
                     }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(%error, "failed to load backup credentials"),
+                }
+            }
+            _ = verify_tick.tick() => {
+                match context.backup_credentials_now().await {
+                    Ok(Some(credentials)) => {
+                        let repository = credentials.repository;
+                        let password = credentials.password;
+                        if let Err(error) = verify_pass(&context, repository, password).await {
+                            tracing::warn!(%error, "scheduled integrity check failed");
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(%error, "failed to load backup credentials"),
                 }
             }
         }

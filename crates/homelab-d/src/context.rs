@@ -2,13 +2,20 @@
 
 mod deploy;
 mod env;
+mod marks;
 mod refresh;
+mod restore;
+mod secrets;
+mod update;
+
+pub use restore::RestoreOutcome;
+pub use update::UpdateOutcome;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hl_backup::BackupCredentials;
+use hl_backup::{BackupCredentials, CommandRunner, SystemRunner};
 use hl_core::{Manifest, PathLayout};
 use hl_ingress::CloudflareClient;
 use hl_secrets::VaultData;
@@ -24,7 +31,7 @@ use crate::webhook::DeliveryCache;
 use crate::webhook::payload::{self, GitHubPayload, WebhookEvent};
 
 /// Cloudflare credentials required for remote drift reconciliation.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CloudflareRuntime {
     pub client: CloudflareClient,
     pub tunnel_id: String,
@@ -44,7 +51,9 @@ pub struct DaemonContext {
     vault: Option<VaultData>,
     cloudflare: Option<CloudflareRuntime>,
     backup_credentials: Option<BackupCredentials>,
+    backup_runner: Arc<dyn CommandRunner>,
     backup_interval: Duration,
+    ephemeral: bool,
 }
 
 impl std::fmt::Debug for DaemonContext {
@@ -82,7 +91,9 @@ impl DaemonContext {
             vault: None,
             cloudflare: None,
             backup_credentials: None,
+            backup_runner: Arc::new(SystemRunner),
             backup_interval: Duration::from_secs(crate::scheduler::FALLBACK_BACKUP_INTERVAL_SECS),
+            ephemeral: false,
         })
     }
 
@@ -124,6 +135,20 @@ impl DaemonContext {
     #[must_use]
     pub fn with_backup(mut self, credentials: BackupCredentials, interval: Duration) -> Self {
         self.backup_credentials = Some(credentials);
+        self.backup_interval = interval;
+        self
+    }
+
+    /// Replaces the Restic command runner. Intended for tests.
+    #[must_use]
+    pub fn with_backup_runner(mut self, runner: Arc<dyn CommandRunner>) -> Self {
+        self.backup_runner = runner;
+        self
+    }
+
+    /// Sets the backup cadence without injecting credentials.
+    #[must_use]
+    pub fn with_backup_interval(mut self, interval: Duration) -> Self {
         self.backup_interval = interval;
         self
     }
@@ -210,19 +235,5 @@ impl DaemonContext {
             .into_iter()
             .map(str::to_owned)
             .collect()
-    }
-
-    /// Persists the latest successful reconciliation timestamp.
-    pub async fn mark_reconcile(&self, timestamp: u64) -> DaemonResult<()> {
-        let mut state = self.state.lock().await;
-        state.mark_reconcile(timestamp);
-        state.save(&self.layout)
-    }
-
-    /// Persists the latest successful backup timestamp.
-    pub async fn mark_backup(&self, timestamp: u64) -> DaemonResult<()> {
-        let mut state = self.state.lock().await;
-        state.mark_backup(timestamp);
-        state.save(&self.layout)
     }
 }

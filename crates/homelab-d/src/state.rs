@@ -42,6 +42,10 @@ pub struct DaemonState {
     pub last_reconcile: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_backup: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_verify: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified_snapshots: Option<usize>,
 }
 
 impl DaemonState {
@@ -179,6 +183,12 @@ impl DaemonState {
     /// Records the latest successful backup timestamp.
     pub fn mark_backup(&mut self, timestamp: u64) {
         self.last_backup = Some(timestamp);
+    }
+
+    /// Records the latest successful repository integrity check.
+    pub fn mark_verify(&mut self, timestamp: u64, snapshots: usize) {
+        self.last_verify = Some(timestamp);
+        self.verified_snapshots = Some(snapshots);
     }
 }
 

@@ -8,8 +8,7 @@ use axum::http::HeaderMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, WebState};
-use crate::clock::now_unix;
+use super::{ApiError, WebState, verify_totp};
 
 /// Rollback request carrying the current 6-digit TOTP code.
 #[derive(Debug, Deserialize)]
@@ -44,15 +43,4 @@ pub(super) async fn apply(
         "digest": record.digest,
         "rollback": true,
     })))
-}
-
-async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiError> {
-    let layout = state.layout();
-    let identity = crate::identity::load_identity(layout).map_err(ApiError::from)?;
-    let seed = hl_secrets::load_totp(layout, &identity).map_err(ApiError::from)?;
-    let manifest = state.context.manifest_snapshot().await;
-    state
-        .totp_guard
-        .verify(&seed, &manifest.node.name, "admin", code.trim(), now_unix())
-        .map_err(|error| ApiError::forbidden(format!("TOTP verification failed: {error}")))
 }

@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use anyhow::{Context, Result};
 use hl_backup::{
     BackupCredentials, BackupResult, CommandOutput, CommandRunner, CommandSpec, run_backup,
+    run_integrity_check,
 };
 use hl_core::{
     BuildMode, IngressConfig, Manifest, NodeConfig, SourceType, StackBackupConfig, StackConfig,
@@ -68,6 +69,7 @@ fn manifest() -> Manifest {
             backup: Some(StackBackupConfig {
                 pre_hook: Some("echo dump".to_owned()),
             }),
+            update: Default::default(),
         },
     );
     Manifest {
@@ -83,6 +85,7 @@ fn manifest() -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 60,
             access_emails: Vec::new(),
         },
@@ -95,10 +98,10 @@ fn manifest() -> Manifest {
 fn pre_hook_env_preserves_quoted_values_and_protected_keys() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
-    let stack_dir = layout.runtime_stack_dir("db");
+    let stack_dir = layout.runtime_env_dir();
     std::fs::create_dir_all(&stack_dir)?;
     std::fs::write(
-        stack_dir.join(".env"),
+        stack_dir.join("db.env"),
         concat!(
             "# comment outside quotes\n",
             "MULTILINE='line one\nline two'\n",
@@ -123,5 +126,47 @@ fn pre_hook_env_preserves_quoted_values_and_protected_keys() -> Result<()> {
         Some(layout.stack_staging_dir("db").to_string_lossy().as_ref())
     );
     assert_eq!(hook.env_value("COMPOSE_PROJECT_NAME"), Some("db"));
+    Ok(())
+}
+
+struct VerifyRunner {
+    commands: Mutex<Vec<CommandSpec>>,
+}
+
+impl CommandRunner for VerifyRunner {
+    fn run(&self, command: &CommandSpec) -> BackupResult<CommandOutput> {
+        if let Ok(mut commands) = self.commands.lock() {
+            commands.push(command.clone());
+        }
+        match command.args.first().map(String::as_str) {
+            Some("snapshots") => Ok(CommandOutput::success(
+                br#"[{"id":"one"},{"id":"two"}]"#.to_vec(),
+            )),
+            _ => Ok(CommandOutput::success(Vec::new())),
+        }
+    }
+}
+
+#[test]
+fn integrity_check_uses_five_percent_subset_and_counts_snapshots() -> Result<()> {
+    let runner = VerifyRunner {
+        commands: Mutex::new(Vec::new()),
+    };
+    let credentials = BackupCredentials::new("file:///tmp/repo", "password")?;
+    let report = run_integrity_check(&credentials, &runner)?;
+    assert_eq!(report.snapshots, 2);
+
+    let commands = runner
+        .commands
+        .lock()
+        .map_err(|_| anyhow::anyhow!("command log lock was poisoned"))?;
+    let check = commands
+        .iter()
+        .find(|command| command.args.first().map(String::as_str) == Some("check"))
+        .context("restic check was not invoked")?;
+    assert!(
+        check.args.iter().any(|arg| arg == "--read-data-subset=5%"),
+        "weekly check must sample 5% of repository data"
+    );
     Ok(())
 }

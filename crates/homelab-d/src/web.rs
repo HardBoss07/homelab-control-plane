@@ -1,11 +1,14 @@
 //! Tailscale-bound operator console: JSON wizard, routes, logs, and rollback.
 
 mod inspect;
+mod journal;
 mod logs;
 mod redact;
+mod restore;
 mod rollback;
 mod routes;
 pub mod sessions;
+mod status;
 mod wizard;
 
 use std::sync::Arc;
@@ -65,12 +68,12 @@ impl WebState {
             .ok()
             .filter(|value| !value.trim().is_empty())
             .or_else(|| {
-                context.vault().and_then(|vault| {
-                    vault
-                        .admin_value("WEB_API_TOKEN")
-                        .or_else(|| vault.admin_value("web_api_token"))
-                        .map(ToOwned::to_owned)
-                })
+                context
+                    .admin_secret("WEB_API_TOKEN")
+                    .ok()
+                    .flatten()
+                    .or_else(|| context.admin_secret("web_api_token").ok().flatten())
+                    .map(|value| value.as_str().to_owned())
             })
             .unwrap_or_default();
         Self::with_token(context, token)
@@ -107,16 +110,25 @@ pub fn router(state: Arc<WebState>) -> Router {
     let api = Router::new()
         .route("/api/wizard", post(wizard::start))
         .route("/api/wizard/{id}", get(wizard::inspect_session))
-        .route("/api/wizard/{id}/input", post(wizard::submit))
+        .route("/api/wizard/{flow}/step", post(wizard::submit))
         .route("/api/wizard/{id}/commit", post(wizard::commit))
         .route("/api/wizard/{id}/abort", post(wizard::abort))
         .route("/api/routes", get(routes::list))
         .route("/api/logs", get(logs::snapshot))
         .route("/api/logs/stream", get(logs::stream))
+        .route("/api/journal", get(journal::list))
+        .route("/api/os-updates", get(os_updates))
+        .route("/api/status", get(status::get))
+        .route("/api/snapshots/{stack}", get(restore::snapshots))
+        .route("/api/restore/{stack}", post(restore::apply))
         .route("/api/rollback/{stack}", post(rollback::apply))
         .layer(middleware::from_fn_with_state(state.clone(), authorize))
         .with_state(state);
     api.merge(hl_web::router())
+}
+
+async fn os_updates() -> Json<crate::health::OsUpdateStatus> {
+    Json(crate::health::os_update_status())
 }
 
 async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: Next) -> Response {
@@ -158,6 +170,24 @@ fn bearer(request: &Request) -> Option<String> {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .map(|value| value.trim().to_owned())
+}
+
+/// Verifies an operator TOTP code against the encrypted admin seed.
+pub(crate) async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiError> {
+    let layout = state.layout();
+    let identity = crate::identity::load_identity(layout).map_err(ApiError::from)?;
+    let seed = hl_secrets::load_totp(layout, &identity).map_err(ApiError::from)?;
+    let manifest = state.context.manifest_snapshot().await;
+    state
+        .totp_guard
+        .verify(
+            &seed,
+            &manifest.node.name,
+            "admin",
+            code.trim(),
+            crate::clock::now_unix(),
+        )
+        .map_err(|error| ApiError::forbidden(format!("TOTP verification failed: {error}")))
 }
 
 /// Error body returned to the console with a stable JSON shape.
