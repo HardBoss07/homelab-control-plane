@@ -2,6 +2,7 @@
 
 use hl_core::MIN_REDACTABLE_SECRET_LEN;
 use hl_secrets::VaultData;
+use zeroize::Zeroizing;
 
 use crate::context::DaemonContext;
 
@@ -19,16 +20,16 @@ const SENSITIVE: [&str; 8] = [
 
 /// Replaces known secret values and masks sensitive `KEY=value` tokens.
 pub(super) struct Redactor {
-    secrets: Vec<String>,
+    secrets: Vec<Zeroizing<String>>,
 }
 
 impl Redactor {
     /// Collects every admin and stack secret currently in the vault.
     pub(super) fn from_context(context: &DaemonContext) -> Self {
         let mut secrets = Vec::new();
-        if let Some(vault) = context.vault() {
-            collect(vault, &mut secrets);
-        }
+        context
+            .with_vault_value(|vault| collect(vault, &mut secrets))
+            .unwrap_or_default();
         secrets.sort_by_key(|value| std::cmp::Reverse(value.len()));
         Self { secrets }
     }
@@ -36,8 +37,8 @@ impl Redactor {
     pub(super) fn redact(&self, input: &str) -> String {
         let mut output = input.to_owned();
         for secret in &self.secrets {
-            if output.contains(secret) {
-                output = output.replace(secret, REDACTED);
+            if output.contains(secret.as_str()) {
+                output = output.replace(secret.as_str(), REDACTED);
             }
         }
         output
@@ -48,15 +49,18 @@ impl Redactor {
     }
 }
 
-fn collect(vault: &VaultData, output: &mut Vec<String>) {
+fn collect(vault: &VaultData, output: &mut Vec<Zeroizing<String>>) {
     for value in vault
         .admin
         .values()
         .chain(vault.stacks.values().flat_map(|stack| stack.values()))
     {
         let value = value.trim();
-        if value.len() >= MIN_REDACTABLE_SECRET_LEN && value != REDACTED && !output.iter().any(|seen| seen == value) {
-            output.push(value.to_owned());
+        if value.len() >= MIN_REDACTABLE_SECRET_LEN
+            && value != REDACTED
+            && !output.iter().any(|seen| seen.as_str() == value)
+        {
+            output.push(Zeroizing::new(value.to_owned()));
         }
     }
 }

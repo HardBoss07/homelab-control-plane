@@ -5,18 +5,41 @@ use crate::error::{CoreError, CoreResult};
 
 /// POSIX mode enforced on the secrets directory.
 pub const SECRETS_DIR_MODE: u32 = 0o700;
+/// POSIX mode enforced on the runtime `.env` directory.
+pub const RUNTIME_ENV_DIR_MODE: u32 = 0o700;
+/// Default RAM-backed directory for materialized runtime `.env` files.
+pub const DEFAULT_RUNTIME_ENV_DIR: &str = "/run/homelab-d/env";
 
 /// Standardized directory layout for the homelab control plane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathLayout {
     root: PathBuf,
+    runtime_env_root: Option<PathBuf>,
 }
 
 impl PathLayout {
     /// Creates a layout rooted at the given directory.
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            runtime_env_root: None,
+        }
+    }
+
+    /// Overrides the RAM-backed runtime `.env` directory, primarily for tests.
+    #[must_use]
+    pub fn with_runtime_env_root(mut self, path: impl Into<PathBuf>) -> Self {
+        self.runtime_env_root = Some(path.into());
+        self
+    }
+
+    /// Returns the RAM-backed directory for materialized runtime `.env` files.
+    #[must_use]
+    pub fn runtime_env_dir(&self) -> PathBuf {
+        self.runtime_env_root
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_RUNTIME_ENV_DIR))
     }
 
     /// Creates the default production layout at `/srv/homelab`.
@@ -121,8 +144,13 @@ impl PathLayout {
     }
 
     #[must_use]
-    pub fn audit_log_path(&self) -> PathBuf {
-        self.runtime_dir().join("audit.jsonl")
+    pub fn logs_dir(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+
+    #[must_use]
+    pub fn journal_path(&self) -> PathBuf {
+        self.logs_dir().join(crate::JOURNAL_FILE_NAME)
     }
 
     #[must_use]

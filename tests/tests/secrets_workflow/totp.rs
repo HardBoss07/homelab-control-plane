@@ -111,11 +111,7 @@ fn totp_lockout_survives_restart() -> Result<()> {
 
     let guard = TotpGuard::load(env.layout());
     for _ in 0..TOTP_MAX_ATTEMPTS {
-        assert!(
-            guard
-                .verify(&seed, issuer, "admin", &wrong, NOW)
-                .is_err()
-        );
+        assert!(guard.verify(&seed, issuer, "admin", &wrong, NOW).is_err());
     }
     drop(guard);
     assert!(env.layout().runtime_dir().join("totp_guard.toml").is_file());

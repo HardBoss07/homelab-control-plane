@@ -24,6 +24,7 @@ pub(super) async fn deploy_local(
     let invocation = resolve_invocation(layout, stack_name, stack);
     run_compose(&invocation, ComposeAction::Build).await?;
     run_compose(&invocation, ComposeAction::Up).await?;
+    hl_secrets::remove_stack_env(layout, stack_name)?;
     let image = stack.image.clone().unwrap_or_else(|| stack_name.to_owned());
     Ok(DeployOutcome {
         image,

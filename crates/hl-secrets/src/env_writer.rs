@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+#[cfg(unix)]
+use hl_core::RUNTIME_ENV_DIR_MODE;
 use hl_core::{PathLayout, atomic_write_secret};
 use zeroize::Zeroizing;
 
@@ -8,7 +10,7 @@ use crate::error::{SecretsError, SecretsResult};
 use crate::vault::secrets_io;
 use crate::vault_model::VaultData;
 
-/// Renders and atomically writes the scoped `runtime/stacks/<stack>/.env` file with mode `0600`.
+/// Renders and atomically writes `/run/homelab-d/env/<stack>.env` with mode `0600`.
 ///
 /// Only keys listed in `keys` are materialized. Admin credentials and other stacks are never
 /// included.
@@ -38,9 +40,38 @@ pub fn materialize_stack_env(
     }
 
     let rendered = Zeroizing::new(render_pairs(&entries)?);
-    let target = layout.runtime_stack_dir(stack).join(".env");
+    let target = layout.runtime_env_dir().join(format!("{stack}.env"));
+    ensure_env_dir(layout)?;
     atomic_write_secret(&target, rendered.as_bytes()).map_err(secrets_io)?;
     Ok(target)
+}
+
+/// Removes a materialized runtime `.env` file after deployment or stack removal.
+pub fn remove_stack_env(layout: &PathLayout, stack: &str) -> SecretsResult<()> {
+    let target = layout.runtime_env_dir().join(format!("{stack}.env"));
+    match std::fs::remove_file(&target) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(SecretsError::Io {
+            path: target,
+            source,
+        }),
+    }
+}
+
+fn ensure_env_dir(layout: &PathLayout) -> SecretsResult<()> {
+    let dir = layout.runtime_env_dir();
+    std::fs::create_dir_all(&dir).map_err(|source| SecretsError::Io {
+        path: dir.clone(),
+        source,
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(RUNTIME_ENV_DIR_MODE))
+            .map_err(|source| SecretsError::Io { path: dir, source })?;
+    }
+    Ok(())
 }
 
 /// Renders validated environment key-value pairs into Docker Compose `.env` syntax.

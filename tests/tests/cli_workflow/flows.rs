@@ -50,7 +50,7 @@ fn add_preset_stack_writes_route_volume_and_compose() -> Result<()> {
     assert_eq!(report.stacks, vec!["media".to_owned()]);
     assert_eq!(report.env_files, 1);
     assert!(hl_docker::standalone_file_path(layout, "media").is_file());
-    let env_file = layout.runtime_stack_dir("media").join(".env");
+    let env_file = layout.runtime_env_dir().join("media.env");
     assert!(
         env_file.is_file(),
         "zero-secret stack must still get a .env file"

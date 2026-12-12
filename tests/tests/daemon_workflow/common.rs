@@ -50,7 +50,7 @@ impl StackDeployer for EnvProbeDeployer {
         stack_name: &str,
         stack: &StackConfig,
     ) -> DaemonResult<DeployOutcome> {
-        let env_path = layout.runtime_stack_dir(stack_name).join(".env");
+        let env_path = layout.runtime_env_dir().join(format!("{stack_name}.env"));
         if let Ok(mut observed) = self.observed.lock() {
             *observed = std::fs::read_to_string(env_path).ok();
         }
@@ -88,6 +88,7 @@ pub fn test_manifest(auto_deploy: bool) -> Manifest {
                 port: 8080,
             }],
             backup: None,
+            update: Default::default(),
         },
     );
 
@@ -104,6 +105,7 @@ pub fn test_manifest(auto_deploy: bool) -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 3_600,
             access_emails: Vec::new(),
         },

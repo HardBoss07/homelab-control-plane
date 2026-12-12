@@ -3,13 +3,15 @@
 pub mod bundle;
 pub mod env_writer;
 pub mod error;
+pub mod scoped;
 pub mod totp;
 pub mod vault;
 pub mod vault_model;
 
 pub use bundle::{export_recovery_bundle, import_recovery_bundle};
-pub use env_writer::{escape_env_value, materialize_stack_env, render_env_file};
+pub use env_writer::{escape_env_value, materialize_stack_env, remove_stack_env, render_env_file};
 pub use error::{SecretsError, SecretsResult};
+pub use scoped::{identity_path, load_identity, with_admin_secret, with_stack_secret, with_vault};
 pub use totp::{
     TOTP_LOCKOUT_SECONDS, TOTP_MAX_ATTEMPTS, TotpGuard, TotpSeed, load_totp, store_totp,
 };

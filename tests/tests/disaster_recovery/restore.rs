@@ -136,14 +136,14 @@ fn wipe_and_restore_preserves_data_config_and_routes() -> Result<()> {
         b"dump-test-data"
     );
 
-    assert!(layout.runtime_stack_dir("db").join(".env").is_file());
-    assert!(layout.runtime_stack_dir("app").join(".env").is_file());
+    assert!(layout.runtime_env_dir().join("db.env").is_file());
+    assert!(layout.runtime_env_dir().join("app.env").is_file());
     assert!(matches!(
         check_local_drift(layout, &restored_manifest)?,
         hl_ingress::DriftStatus::InSync { .. }
     ));
 
-    let content = std::fs::read_to_string(layout.runtime_stack_dir("app").join(".env"))?;
+    let content = std::fs::read_to_string(layout.runtime_env_dir().join("app.env"))?;
     assert!(content.contains("DATABASE_URL="));
     assert!(!content.contains("POSTGRES_PASSWORD"));
     Ok(())

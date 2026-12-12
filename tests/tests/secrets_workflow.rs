@@ -8,6 +8,8 @@ mod env;
 mod layout;
 #[path = "secrets_workflow/recovery.rs"]
 mod recovery;
+#[path = "secrets_workflow/scoped.rs"]
+mod scoped;
 #[path = "secrets_workflow/totp.rs"]
 mod totp;
 #[path = "secrets_workflow/vault.rs"]

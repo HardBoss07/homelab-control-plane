@@ -1,0 +1,140 @@
+//! Scoped, per-operation secret access for the daemon context.
+
+use hl_backup::BackupCredentials;
+use hl_core::Manifest;
+use hl_ingress::CloudflareClient;
+use hl_secrets::VaultData;
+use zeroize::Zeroizing;
+
+use super::{CloudflareRuntime, DaemonContext};
+use crate::error::DaemonResult;
+
+/// Builds a Cloudflare runtime from the manifest's key names and the vault.
+fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<CloudflareRuntime> {
+    let ingress = &manifest.ingress;
+    let token = vault.admin_value(&ingress.cf_api_token_key)?;
+    let account = vault.admin_value(&ingress.cf_account_id_key)?;
+    let zone = vault.admin_value(&ingress.cf_zone_id_key)?;
+    let tunnel = vault.admin_value(&ingress.cf_tunnel_id_key)?;
+    Some(CloudflareRuntime {
+        client: CloudflareClient::new(token, account, zone),
+        tunnel_id: tunnel.to_owned(),
+    })
+}
+
+impl DaemonContext {
+    /// Enables per-operation vault decryption and drops any injected plaintext.
+    ///
+    /// Production always uses this so the daemon never caches decrypted secrets.
+    #[must_use]
+    pub fn use_ephemeral_secrets(mut self) -> Self {
+        self.ephemeral = true;
+        self.vault = None;
+        self.webhook_secret = Zeroizing::new(String::new());
+        self.cloudflare = None;
+        self.backup_credentials = None;
+        self
+    }
+
+    /// Runs a closure against the vault, decrypting it per operation when ephemeral.
+    pub fn with_vault_value<R>(&self, access: impl FnOnce(&VaultData) -> R) -> DaemonResult<R> {
+        if let Some(vault) = &self.vault {
+            return Ok(access(vault));
+        }
+        if !self.ephemeral {
+            return Ok(access(&VaultData::new()));
+        }
+        hl_secrets::with_vault(&self.layout, |vault| Ok(access(vault)))
+            .map_err(crate::error::DaemonError::from)
+    }
+
+    /// Runs a closure with the webhook secret bytes, loading them for one operation.
+    pub fn with_webhook_secret_bytes<R>(&self, access: impl FnOnce(&[u8]) -> R) -> DaemonResult<R> {
+        self.with_secret_bytes(&["GITHUB_WEBHOOK_SECRET", "github_webhook_secret"], access)
+    }
+
+    /// Runs a closure with the secret bytes for one provider, trying keys in order.
+    pub fn with_secret_bytes<R>(
+        &self,
+        key_names: &[&str],
+        access: impl FnOnce(&[u8]) -> R,
+    ) -> DaemonResult<R> {
+        if !self.webhook_secret.is_empty() {
+            return Ok(access(self.webhook_secret.as_bytes()));
+        }
+        if let Some(env) = key_names.iter().find_map(|key| std::env::var(key).ok()) {
+            return Ok(access(env.as_bytes()));
+        }
+        if !self.ephemeral {
+            return Ok(access(&[]));
+        }
+        self.with_vault_value(|vault| {
+            let value = key_names.iter().find_map(|key| {
+                vault
+                    .admin_value(key)
+                    .or_else(|| vault.admin_value(&key.to_lowercase()))
+            });
+            access(value.map_or(&[][..], str::as_bytes))
+        })
+    }
+
+    /// Reads one admin credential for the duration of one operation.
+    pub fn admin_secret(&self, key: &str) -> DaemonResult<Option<Zeroizing<String>>> {
+        self.with_vault_value(|vault| vault.admin_value(key).map(|v| Zeroizing::new(v.to_owned())))
+    }
+
+    /// Builds Cloudflare credentials per operation and runs a closure with them.
+    pub fn with_cloudflare_runtime<R>(
+        &self,
+        manifest: &Manifest,
+        access: impl FnOnce(&CloudflareRuntime) -> R,
+    ) -> DaemonResult<Option<R>> {
+        if let Some(runtime) = &self.cloudflare {
+            return Ok(Some(access(runtime)));
+        }
+        if !self.ephemeral {
+            return Ok(None);
+        }
+        let runtime = self.with_vault_value(|vault| cloudflare_runtime(manifest, vault))?;
+        Ok(runtime.as_ref().map(access))
+    }
+
+    /// Returns Cloudflare credentials for one reconciliation pass.
+    pub fn cloudflare_snapshot(
+        &self,
+        manifest: &Manifest,
+    ) -> DaemonResult<Option<CloudflareRuntime>> {
+        if let Some(runtime) = &self.cloudflare {
+            return Ok(Some(runtime.clone()));
+        }
+        if !self.ephemeral {
+            return Ok(None);
+        }
+        self.with_vault_value(|vault| cloudflare_runtime(manifest, vault))
+    }
+
+    /// Loads Restic credentials for the duration of one backup operation.
+    pub async fn backup_credentials_now(&self) -> DaemonResult<Option<BackupCredentials>> {
+        if let Some(credentials) = &self.backup_credentials {
+            return Ok(Some(credentials.clone()));
+        }
+        let manifest = self.manifest_snapshot().await;
+        let Some(policy) = manifest.backup.as_ref().filter(|policy| policy.enabled) else {
+            return Ok(None);
+        };
+        self.with_vault_value(|vault| {
+            let repository = vault.admin_value(&policy.repository_key)?;
+            let password = vault.admin_value(&policy.password_key)?;
+            BackupCredentials::new(repository, password).ok()
+        })
+    }
+
+    /// Loads Restic credentials or fails when backups are not configured.
+    pub async fn require_backup_credentials(&self) -> DaemonResult<BackupCredentials> {
+        self.backup_credentials_now().await?.ok_or_else(|| {
+            crate::error::DaemonError::Ipc(
+                "Restic backup credentials are not configured".to_owned(),
+            )
+        })
+    }
+}

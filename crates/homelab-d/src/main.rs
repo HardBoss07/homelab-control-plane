@@ -3,13 +3,8 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use hl_backup::BackupCredentials;
 use hl_core::{Manifest, PathLayout};
-use hl_ingress::CloudflareClient;
-use hl_secrets::{VaultData, load_vault};
-use homelab_d::{
-    CloudflareRuntime, DaemonContext, DockerDeployer, WebState, identity, ipc, scheduler,
-};
+use homelab_d::{DaemonContext, DockerDeployer, WebState, ipc, scheduler};
 use tracing_subscriber::EnvFilter;
 
 const DEFAULT_WEBHOOK_ADDR: &str = "127.0.0.1:8787";
@@ -60,75 +55,16 @@ fn layout_from_env() -> PathLayout {
 }
 
 fn build_context(layout: PathLayout, manifest: Manifest) -> Result<DaemonContext> {
-    let identity = identity::load_identity(&layout);
-    let vault = match &identity {
-        Ok(identity) if layout.vault_path().is_file() => {
-            Some(load_vault(&layout, identity).context("failed to decrypt vault.age")?)
-        }
-        Ok(_) => None,
-        Err(error) => {
-            tracing::warn!(%error, "age identity unavailable; admin credentials are disabled");
-            None
-        }
-    };
-
-    let mut context = DaemonContext::new(layout, manifest.clone(), Arc::new(DockerDeployer))?
-        .with_webhook_secret(webhook_secret(vault.as_ref()));
-
-    if let Some(vault) = &vault {
-        if let Some(runtime) = cloudflare_runtime(&manifest, vault) {
-            context = context.with_cloudflare(runtime);
-        }
-        if let Some((repository, password)) = backup_credentials(&manifest, vault) {
-            let credentials = BackupCredentials::new(repository, password)
-                .context("invalid Restic credentials in the vault")?;
-            let schedule = manifest
-                .backup
-                .as_ref()
-                .map_or("0 */6 * * *", |policy| policy.schedule.as_str());
-            context = context.with_backup(credentials, scheduler::backup_interval(schedule));
-        }
-    }
-
-    if let Some(vault) = vault {
-        context = context.with_vault(vault);
-    }
-
-    Ok(context)
-}
-
-fn webhook_secret(vault: Option<&VaultData>) -> String {
-    vault
-        .and_then(|vault| {
-            vault
-                .admin_value("github_webhook_secret")
-                .or_else(|| vault.admin_value("GITHUB_WEBHOOK_SECRET"))
-                .map(ToOwned::to_owned)
-        })
-        .or_else(|| std::env::var("GITHUB_WEBHOOK_SECRET").ok())
-        .unwrap_or_default()
-}
-
-fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<CloudflareRuntime> {
-    let ingress = &manifest.ingress;
-    let token = vault.admin_value(&ingress.cf_api_token_key)?;
-    let account = vault.admin_value(&ingress.cf_account_id_key)?;
-    let zone = vault.admin_value(&ingress.cf_zone_id_key)?;
-    let tunnel = vault.admin_value(&ingress.cf_tunnel_id_key)?;
-    Some(CloudflareRuntime {
-        client: CloudflareClient::new(token, account, zone),
-        tunnel_id: tunnel.to_owned(),
-    })
-}
-
-fn backup_credentials(manifest: &Manifest, vault: &VaultData) -> Option<(String, String)> {
-    let policy = manifest.backup.as_ref()?;
-    if !policy.enabled {
-        return None;
-    }
-    let repository = vault.admin_value(&policy.repository_key)?;
-    let password = vault.admin_value(&policy.password_key)?;
-    Some((repository.to_owned(), password.to_owned()))
+    let schedule = manifest
+        .backup
+        .as_ref()
+        .map_or("0 */6 * * *", |policy| policy.schedule.as_str());
+    let interval = scheduler::backup_interval(schedule);
+    Ok(
+        DaemonContext::new(layout, manifest, Arc::new(DockerDeployer))?
+            .with_backup_interval(interval)
+            .use_ephemeral_secrets(),
+    )
 }
 
 async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
@@ -136,10 +72,12 @@ async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
         std::env::var("HOMELAB_D_WEBHOOK_ADDR").unwrap_or_else(|_| DEFAULT_WEBHOOK_ADDR.to_owned());
     let allow_public = std::env::var("HOMELAB_ALLOW_PUBLIC_WEBHOOK")
         .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
-    let bind_address = homelab_d::net::parse_guarded_bind(&address, allow_public)
-        .map_err(|error| anyhow::anyhow!(
-            "HOMELAB_D_WEBHOOK_ADDR {error}; set HOMELAB_ALLOW_PUBLIC_WEBHOOK=1 to override"
-        ))?;
+    let bind_address =
+        homelab_d::net::parse_guarded_bind(&address, allow_public).map_err(|error| {
+            anyhow::anyhow!(
+                "HOMELAB_D_WEBHOOK_ADDR {error}; set HOMELAB_ALLOW_PUBLIC_WEBHOOK=1 to override"
+            )
+        })?;
     let listener = tokio::net::TcpListener::bind(bind_address)
         .await
         .with_context(|| format!("failed to bind webhook listener on {address}"))?;
@@ -159,9 +97,7 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
     };
     let address = std::env::var("HOMELAB_WEB_ADDR").unwrap_or(default);
     let bind_address = homelab_d::net::parse_guarded_bind(&address, false).map_err(|error| {
-        anyhow::anyhow!(
-            "HOMELAB_WEB_ADDR {error}; bind a Tailscale or loopback address"
-        )
+        anyhow::anyhow!("HOMELAB_WEB_ADDR {error}; bind a Tailscale or loopback address")
     })?;
     let listener = tokio::net::TcpListener::bind(bind_address)
         .await
@@ -190,8 +126,8 @@ async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {
 
     #[cfg(not(unix))]
     {
-        let raw =
-            std::env::var("HOMELAB_D_IPC_ADDR").unwrap_or_else(|_| ipc::DEFAULT_IPC_ADDR.to_owned());
+        let raw = std::env::var("HOMELAB_D_IPC_ADDR")
+            .unwrap_or_else(|_| ipc::DEFAULT_IPC_ADDR.to_owned());
         let address = homelab_d::net::parse_loopback_bind(&raw).map_err(|error| {
             anyhow::anyhow!("HOMELAB_D_IPC_ADDR {error}; IPC must bind loopback")
         })?;

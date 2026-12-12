@@ -185,7 +185,7 @@ fn env_changed(
         })
         .collect();
     let expected = hl_secrets::render_env_file(&entries)?;
-    let target = layout.runtime_stack_dir(name).join(".env");
+    let target = layout.runtime_env_dir().join(format!("{name}.env"));
     Ok(read(&target).as_deref() != Some(expected.as_str()))
 }
 

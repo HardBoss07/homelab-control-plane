@@ -12,8 +12,6 @@ use crate::error::{DaemonError, DaemonResult};
 use crate::health::HealthStatus;
 use crate::state::{DeploymentRecord, TriggerSource};
 
-/// How long a freshly deployed stack must stay unhealthy before reverting.
-pub const HEALTH_WINDOW: Duration = Duration::from_secs(60);
 /// Delay between health probes inside the window.
 pub const HEALTH_POLL: Duration = Duration::from_secs(5);
 
@@ -30,7 +28,9 @@ impl DaemonContext {
         let lock = self.stack_lock(stack_name).await;
         let _guard = lock.lock().await;
         let stack = self.load_stack(stack_name).await?;
-        env::materialize(&self.layout, stack_name, &stack, self.vault.as_ref())?;
+        self.with_vault_value(|vault| {
+            env::materialize(&self.layout, stack_name, &stack, Some(vault))
+        })??;
 
         let prior = {
             let state = self.state.lock().await;
@@ -105,7 +105,9 @@ impl DaemonContext {
             ))
         })?;
 
-        env::materialize(&self.layout, stack_name, &stack, self.vault.as_ref())?;
+        self.with_vault_value(|vault| {
+            env::materialize(&self.layout, stack_name, &stack, Some(vault))
+        })??;
         let record = self.redeploy(stack_name, &stack, &target).await?;
         self.audit.append(
             &AuditEvent::new(
@@ -121,7 +123,7 @@ impl DaemonContext {
         Ok(record)
     }
 
-    async fn load_stack(&self, stack_name: &str) -> DaemonResult<StackConfig> {
+    pub(super) async fn load_stack(&self, stack_name: &str) -> DaemonResult<StackConfig> {
         self.refresh_manifest().await;
         self.manifest
             .read()
@@ -141,7 +143,7 @@ impl DaemonContext {
         let deadline = self
             .clock
             .now_unix()
-            .saturating_add(HEALTH_WINDOW.as_secs());
+            .saturating_add(stack.update.health_timeout_secs.max(HEALTH_POLL.as_secs()));
         loop {
             let health = self
                 .deployer

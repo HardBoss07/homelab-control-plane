@@ -55,6 +55,16 @@ pub trait StackDeployer: Send + Sync + std::fmt::Debug {
     ) -> DaemonResult<HealthStatus> {
         Ok(HealthStatus::healthy("no health probe configured"))
     }
+
+    /// Stops a stack before data restore. The default is a no-op for tests.
+    async fn stop(
+        &self,
+        _layout: &PathLayout,
+        _stack_name: &str,
+        _stack: &StackConfig,
+    ) -> DaemonResult<()> {
+        Ok(())
+    }
 }
 
 /// Deploys stacks through `docker compose` and optional Git fast-forwards.
@@ -77,6 +87,7 @@ impl StackDeployer for DockerDeployer {
         let invocation = resolve_invocation(layout, stack_name, stack);
         run_compose(&invocation, ComposeAction::Pull).await?;
         run_compose(&invocation, ComposeAction::Up).await?;
+        hl_secrets::remove_stack_env(layout, stack_name)?;
 
         let outcome = match stack.image.clone() {
             Some(image) => {
@@ -108,6 +119,17 @@ impl StackDeployer for DockerDeployer {
         stack: &StackConfig,
     ) -> DaemonResult<HealthStatus> {
         crate::health::docker_health(layout, stack_name, stack).await
+    }
+
+    async fn stop(
+        &self,
+        layout: &PathLayout,
+        stack_name: &str,
+        stack: &StackConfig,
+    ) -> DaemonResult<()> {
+        let invocation = resolve_invocation(layout, stack_name, stack);
+        run_compose(&invocation, ComposeAction::Down).await?;
+        Ok(())
     }
 }
 

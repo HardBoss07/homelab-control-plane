@@ -47,6 +47,7 @@ pub fn manifest() -> Manifest {
                 },
             ],
             backup: None,
+            update: Default::default(),
         },
     );
 
@@ -63,6 +64,7 @@ pub fn manifest() -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 60,
             access_emails: Vec::new(),
         },
@@ -86,7 +88,8 @@ pub fn setup_environment(env: &TestEnv) -> Result<(VaultIdentity, TotpSeed)> {
     let seed = TotpSeed::generate();
     store_totp(layout, &identity, &seed)?;
 
-    let env_path = layout.runtime_stack_dir("web_app").join(".env");
+    let env_path = layout.runtime_env_dir().join("web_app.env");
+    std::fs::create_dir_all(layout.runtime_env_dir())?;
     let contents = format!("DATABASE_URL={DATABASE_SECRET}\nJWT_SECRET={JWT_SECRET}\n");
     atomic_write_secret(&env_path, contents.as_bytes())?;
     Ok((identity, seed))

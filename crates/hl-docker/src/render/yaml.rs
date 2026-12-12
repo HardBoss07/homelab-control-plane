@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 /// Shared external network that Traefik and routed services attach to.
 pub const PROXY_NETWORK: &str = "proxy-net";
 
-/// Returns the generated `.env` path for a stack.
+/// Returns the generated runtime `.env` path for a stack.
 #[must_use]
 pub fn env_file_path(layout: &PathLayout, stack: &str) -> PathBuf {
-    layout.runtime_stack_dir(stack).join(".env")
+    layout.runtime_env_dir().join(format!("{stack}.env"))
 }
 
 /// Returns the generated override path for a stack.

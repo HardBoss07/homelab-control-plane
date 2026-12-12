@@ -3,8 +3,7 @@
 use anyhow::{Context, Result};
 
 fn systemd_unit() -> Result<String> {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/homelab-d.service");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/homelab-d.service");
     std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))
 }
 
@@ -18,8 +17,12 @@ fn daemon_runs_unprivileged_with_scoped_runtime_directory() -> Result<()> {
     assert!(!unit.contains("User=root"));
 
     assert!(unit.contains("RuntimeDirectory=homelab-d"));
-    assert!(unit.contains("RuntimeDirectoryMode=0750"));
+    assert!(unit.contains("RuntimeDirectoryMode=0700"));
     assert!(unit.contains("ReadWritePaths=/srv/homelab"));
+    assert!(
+        hl_core::DEFAULT_RUNTIME_ENV_DIR.starts_with("/run/homelab-d/"),
+        "runtime .env files must live on tmpfs outside /srv/homelab"
+    );
     assert!(
         !unit.contains("ReadWritePaths=/srv/homelab /run"),
         "unit must not grant broad /run write access:\n{unit}"

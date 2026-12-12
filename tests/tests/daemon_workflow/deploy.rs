@@ -36,16 +36,16 @@ async fn deploy_materializes_scoped_env_from_vault_before_deploying() -> Result<
         .lock()
         .map_err(|_| anyhow!("env probe lock was poisoned"))?
         .clone()
-        .ok_or_else(|| anyhow!("deployer did not observe runtime/stacks/web_app/.env"))?;
+        .ok_or_else(|| anyhow!("deployer did not observe runtime env for web_app"))?;
     assert_eq!(observed, "DATABASE_URL=postgres://user:pass@db/app\n");
 
-    let env_path = env.layout().runtime_stack_dir("web_app").join(".env");
+    let env_path = env.layout().runtime_env_dir().join("web_app.env");
     assert_eq!(std::fs::read_to_string(env_path)?.as_str(), observed);
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(env.layout().runtime_stack_dir("web_app").join(".env"))?
+        let mode = std::fs::metadata(env.layout().runtime_env_dir().join("web_app.env"))?
             .permissions()
             .mode()
             & 0o777;

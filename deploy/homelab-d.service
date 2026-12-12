@@ -30,7 +30,7 @@ PrivateTmp=true
 NoNewPrivileges=true
 ReadWritePaths=/srv/homelab
 RuntimeDirectory=homelab-d
-RuntimeDirectoryMode=0750
+RuntimeDirectoryMode=0700
 
 [Install]
 WantedBy=multi-user.target

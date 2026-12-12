@@ -131,13 +131,20 @@ async fn handle_request(context: &Arc<DaemonContext>, request: IpcRequest) -> Ip
             },
         },
         IpcRequest::Backup => {
-            let Some(credentials) = context.backup_credentials() else {
-                return IpcResponse::Error {
-                    message: "backup credentials are not configured".into(),
-                };
+            let credentials = match context.backup_credentials_now().await {
+                Ok(Some(credentials)) => credentials,
+                Ok(None) => {
+                    return IpcResponse::Error {
+                        message: "backup credentials are not configured".into(),
+                    };
+                }
+                Err(error) => {
+                    return IpcResponse::Error {
+                        message: error.to_string(),
+                    };
+                }
             };
-            let repository = credentials.repository.clone();
-            let password = zeroize::Zeroizing::new(credentials.password.as_str().to_owned());
+            let (repository, password) = (credentials.repository, credentials.password);
             match crate::scheduler::backup_pass(context, repository, password).await {
                 Ok(report) => IpcResponse::Backup {
                     detail: format!(

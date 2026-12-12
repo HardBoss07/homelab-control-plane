@@ -11,7 +11,7 @@ fn scoped_env_contains_only_selected_stack_keys() -> Result<()> {
     let keys = vec!["DATABASE_URL".to_owned(), "JWT_SECRET".to_owned()];
 
     let path = materialize_stack_env(env.layout(), "web_app", &vault, &keys)?;
-    assert_eq!(path, env.layout().runtime_stack_dir("web_app").join(".env"));
+    assert_eq!(path, env.layout().runtime_env_dir().join("web_app.env"));
     let rendered = std::fs::read_to_string(&path)?;
     assert!(rendered.contains("DATABASE_URL=postgres://user:pass@db/app"));
     assert!(rendered.contains("JWT_SECRET=jwt-value"));
@@ -26,7 +26,19 @@ fn scoped_env_contains_only_selected_stack_keys() -> Result<()> {
             mode, 0o600,
             "scoped .env must be readable only by the owner"
         );
+        let dir_mode = std::fs::metadata(env.layout().runtime_env_dir())?
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700, "runtime .env dir must be owner-only");
     }
+
+    let other = materialize_stack_env(env.layout(), "other", &vault, &[])?;
+    assert_ne!(path, other, "each stack materializes its own .env file");
+
+    hl_secrets::remove_stack_env(env.layout(), "web_app")?;
+    assert!(!path.exists(), "remove_stack_env must unlink the file");
+    hl_secrets::remove_stack_env(env.layout(), "web_app")?;
 
     let missing = vec!["MISSING_KEY".to_owned()];
     assert!(matches!(

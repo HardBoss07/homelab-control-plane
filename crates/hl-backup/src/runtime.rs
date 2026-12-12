@@ -136,6 +136,7 @@ impl StackBootstrapper for ComposeBootstrapper<'_> {
 
         let output = self.runner.run(&command)?;
         if output.is_success() {
+            hl_secrets::remove_stack_env(self.layout, stack)?;
             Ok(())
         } else {
             Err(BackupError::CommandFailed {
