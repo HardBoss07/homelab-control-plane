@@ -15,6 +15,7 @@ button { cursor: pointer; background: #1d4f7a; border-color: #2d6b9c; margin-rig
 button.secondary { background: #222c36; border-color: #33414f; }
 pre { white-space: pre-wrap; word-break: break-word; background: #0d1116; border: 1px solid #26313c; padding: 10px; border-radius: 4px; max-height: 360px; overflow: auto; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.row + .row { margin-top: 8px; }
 .muted { color: #7f8c98; font-size: 12px; }
 .error { color: #ff8f8f; }
 .ok { color: #86d99b; }
