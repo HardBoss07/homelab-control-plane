@@ -26,6 +26,17 @@ pub const SHALLOW_CLONE_DEPTH: &str = "1";
 pub const DEFAULT_LOG_LINES: usize = 200;
 /// Maximum number of log lines returned in one response.
 pub const MAX_LOG_LINES: usize = 5_000;
+/// Maximum length of a bounded log or journal search pattern.
+pub const MAX_LOG_SEARCH_LEN: usize = 256;
+/// Maximum length of a validated log time window value.
+pub const MAX_LOG_WINDOW_LEN: usize = 64;
+
+/// Size cap of the control-plane event journal before it rotates.
+pub const JOURNAL_MAX_BYTES: u64 = 50 * BYTES_PER_MIB;
+/// File name of the control-plane event journal.
+pub const JOURNAL_FILE_NAME: &str = "events.jsonl";
+/// Suffix of the single retained journal archive.
+pub const JOURNAL_ARCHIVE_SUFFIX: &str = ".1";
 
 /// Fixed width of the stack name column in log output.
 pub const STACK_COLUMN_WIDTH: usize = 12;

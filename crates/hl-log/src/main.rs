@@ -4,7 +4,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use hl_core::{DEFAULT_LOG_LINES, Manifest, PathLayout};
-use hl_log::{LogFilter, Severity, format_entry, parse_log_line, validate_since};
+use hl_log::{LogFilter, SearchMode, Severity, format_entry, parse_log_line, validate_since};
 
 /// Multiplex color-coded container logs across homelab stacks.
 #[derive(Debug, Parser)]
@@ -22,9 +22,15 @@ struct Cli {
     /// Minimum severity: trace, debug, info, warn, or error.
     #[arg(long, default_value = "info")]
     level: String,
+    /// Restrict output to a container or service name.
+    #[arg(long)]
+    container: Option<String>,
     /// Case-sensitive regular expression matched against messages.
     #[arg(long)]
     grep: Option<String>,
+    /// How `--grep` matches: substring or regex.
+    #[arg(long, default_value = "regex")]
+    grep_mode: String,
     /// Docker time window such as 15m, 2h, or 7d.
     #[arg(long)]
     since: Option<String>,
@@ -50,8 +56,13 @@ fn main() -> Result<()> {
     let severity = Severity::parse(&cli.level)
         .with_context(|| format!("unknown log level '{}'", cli.level))?;
     let mut filter = LogFilter::new(severity);
+    if let Some(container) = cli.container.as_deref() {
+        filter = filter.with_container(container);
+    }
     if let Some(pattern) = cli.grep.as_deref() {
-        filter = filter.with_pattern(pattern)?;
+        let mode = SearchMode::parse(&cli.grep_mode)
+            .with_context(|| format!("unknown grep mode '{}'", cli.grep_mode))?;
+        filter = filter.with_search(pattern, mode)?;
     }
     filter.set_stacks(cli.stacks.clone());
 

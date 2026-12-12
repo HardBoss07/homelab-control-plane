@@ -1,10 +1,10 @@
-//! Append-only JSONL audit log for drift repairs, deployments, and TOTP actions.
+//! Append-only size-rotated JSONL event journal for control-plane actions.
 
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use hl_core::PathLayout;
+use hl_core::{JOURNAL_ARCHIVE_SUFFIX, JOURNAL_MAX_BYTES, PathLayout};
 use serde::{Deserialize, Serialize};
 
 use crate::clock::now_unix;
@@ -20,6 +20,9 @@ pub enum AuditKind {
     Backup,
     Rollback,
     AutoRollback,
+    ImageUpdate,
+    IntegrityCheck,
+    Restore,
     TotpAction,
 }
 
@@ -56,33 +59,53 @@ impl AuditEvent {
     }
 }
 
-/// Append-only writer for `runtime/audit.jsonl`.
+/// Append-only, size-rotated writer for `logs/events.jsonl`.
 #[derive(Debug, Clone)]
 pub struct AuditLogger {
     path: PathBuf,
+    max_bytes: u64,
 }
 
 impl AuditLogger {
-    /// Creates a logger for an explicit audit file path.
+    /// Creates a logger for an explicit journal file path.
     #[must_use]
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            max_bytes: JOURNAL_MAX_BYTES,
+        }
     }
 
-    /// Creates a logger writing to `PathLayout::audit_log_path`.
+    /// Overrides the rotation size cap. Intended for tests.
+    #[must_use]
+    pub fn with_max_bytes(mut self, max_bytes: u64) -> Self {
+        self.max_bytes = max_bytes;
+        self
+    }
+
+    /// Creates a logger writing to `PathLayout::journal_path`.
     #[must_use]
     pub fn for_layout(layout: &PathLayout) -> Self {
-        Self::new(layout.audit_log_path())
+        Self::new(layout.journal_path())
     }
 
-    /// Returns the audit file path.
+    /// Returns the journal file path.
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Appends one event as a JSON line without rewriting earlier entries.
+    /// Returns the path of the single retained archive.
+    #[must_use]
+    pub fn archive_path(&self) -> PathBuf {
+        let mut name = self.path.clone().into_os_string();
+        name.push(JOURNAL_ARCHIVE_SUFFIX);
+        PathBuf::from(name)
+    }
+
+    /// Appends one event as a JSON line, rotating at the size cap.
     pub fn append(&self, event: &AuditEvent) -> DaemonResult<()> {
+        self.rotate_if_needed()?;
         if let Some(parent) = self.path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -115,14 +138,20 @@ impl AuditLogger {
         Ok(())
     }
 
-    /// Reads every recorded event in file order.
+    /// Reads the archive and current journal in chronological file order.
     pub fn read_all(&self) -> DaemonResult<Vec<AuditEvent>> {
-        let text = match std::fs::read_to_string(&self.path) {
+        let mut events = self.read_file(&self.archive_path())?;
+        events.extend(self.read_file(&self.path)?);
+        Ok(events)
+    }
+
+    fn read_file(&self, path: &Path) -> DaemonResult<Vec<AuditEvent>> {
+        let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(source) => {
                 return Err(DaemonError::Io {
-                    path: self.path.clone(),
+                    path: path.to_path_buf(),
                     source,
                 });
             }
@@ -132,5 +161,29 @@ impl AuditLogger {
             .filter(|line| !line.trim().is_empty())
             .map(|line| serde_json::from_str(line).map_err(DaemonError::from))
             .collect()
+    }
+
+    fn rotate_if_needed(&self) -> DaemonResult<()> {
+        let Ok(metadata) = std::fs::metadata(&self.path) else {
+            return Ok(());
+        };
+        if metadata.len() < self.max_bytes {
+            return Ok(());
+        }
+        let archive = self.archive_path();
+        match std::fs::remove_file(&archive) {
+            Ok(()) => {}
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(DaemonError::Io {
+                    path: archive,
+                    source,
+                });
+            }
+        }
+        std::fs::rename(&self.path, &archive).map_err(|source| DaemonError::Io {
+            path: archive,
+            source,
+        })
     }
 }

@@ -10,7 +10,7 @@ use axum::extract::{Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::stream::{self, Stream};
 use hl_core::{DEFAULT_LOG_LINES, MAX_LOG_LINES};
-use hl_log::{LogEntry, LogFilter, Severity, parse_log_line};
+use hl_log::{LogEntry, LogFilter, SearchMode, Severity, parse_log_line};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -21,8 +21,12 @@ use super::{ApiError, WebState};
 #[derive(Debug, Deserialize, Default)]
 pub(super) struct LogQuery {
     stack: Option<String>,
+    container: Option<String>,
     level: Option<String>,
     pattern: Option<String>,
+    mode: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
     lines: Option<usize>,
 }
 
@@ -117,11 +121,26 @@ fn filter(query: &LogQuery) -> Result<LogFilter, ApiError> {
         }
         filter.set_stacks([stack.clone()]);
     }
+    if let Some(container) = &query.container {
+        filter = filter.with_container(container);
+    }
     if let Some(pattern) = &query.pattern {
+        let mode = query
+            .mode
+            .as_deref()
+            .map(|raw| {
+                SearchMode::parse(raw)
+                    .ok_or_else(|| ApiError::bad_request(format!("unknown search mode '{raw}'")))
+            })
+            .transpose()?
+            .unwrap_or(SearchMode::Regex);
         filter = filter
-            .with_pattern(pattern)
+            .with_search(pattern, mode)
             .map_err(|error| ApiError::bad_request(error.to_string()))?;
     }
+    filter = filter
+        .with_window(query.since.as_deref(), query.until.as_deref())
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
     Ok(filter)
 }
 
@@ -180,6 +199,7 @@ fn value(entry: &LogEntry, redactor: &Redactor) -> Value {
     json!({
         "timestamp": entry.timestamp,
         "stack": entry.stack,
+        "container": entry.container,
         "severity": entry.severity.label(),
         "message": redactor.redact(&entry.message),
     })

@@ -1,74 +1,30 @@
 use std::collections::BTreeSet;
 
 use hl_core::{SEVERITY_COLUMN_WIDTH, STACK_COLUMN_WIDTH};
-use regex::Regex;
 
 use crate::error::{LogError, LogResult};
-
-/// Ordered log severity. `Trace` is the lowest threshold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Severity {
-    Trace,
-    Debug,
-    Info,
-    Warn,
-    Error,
-}
-
-impl Severity {
-    /// Parses a case-insensitive severity label.
-    #[must_use]
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_uppercase().as_str() {
-            "TRACE" | "TRC" => Some(Self::Trace),
-            "DEBUG" | "DBG" => Some(Self::Debug),
-            "INFO" | "INF" | "INFORMATION" => Some(Self::Info),
-            "WARN" | "WARNING" | "WRN" => Some(Self::Warn),
-            "ERROR" | "ERR" | "FATAL" | "CRIT" | "CRITICAL" => Some(Self::Error),
-            _ => None,
-        }
-    }
-
-    /// Returns the canonical uppercase label.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Trace => "TRACE",
-            Self::Debug => "DEBUG",
-            Self::Info => "INFO",
-            Self::Warn => "WARN",
-            Self::Error => "ERROR",
-        }
-    }
-
-    /// Returns the ANSI color code used for the severity label.
-    #[must_use]
-    pub const fn color_code(self) -> u8 {
-        match self {
-            Self::Trace => 90,
-            Self::Debug => 36,
-            Self::Info => 32,
-            Self::Warn => 33,
-            Self::Error => 31,
-        }
-    }
-}
+use crate::search::{Search, SearchMode, validate_window};
+pub use crate::severity::Severity;
 
 /// One parsed log line scoped to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogEntry {
     pub stack: String,
+    pub container: Option<String>,
     pub timestamp: Option<String>,
     pub severity: Severity,
     pub message: String,
 }
 
-/// Severity, stack, and regex filter applied to parsed entries.
+/// Severity, stack, container, time window, and search filter for log entries.
 #[derive(Debug, Clone)]
 pub struct LogFilter {
     min_severity: Severity,
-    pattern: Option<Regex>,
+    search: Option<Search>,
     stacks: BTreeSet<String>,
+    container: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
 }
 
 impl LogFilter {
@@ -77,20 +33,49 @@ impl LogFilter {
     pub fn new(min_severity: Severity) -> Self {
         Self {
             min_severity,
-            pattern: None,
+            search: None,
             stacks: BTreeSet::new(),
+            container: None,
+            since: None,
+            until: None,
         }
     }
 
     /// Adds a case-sensitive regular expression matched against the message.
     pub fn with_pattern(mut self, pattern: &str) -> LogResult<Self> {
-        self.pattern = Some(Regex::new(pattern)?);
+        self.search = Some(Search::new(pattern, SearchMode::Regex)?);
+        Ok(self)
+    }
+
+    /// Adds a bounded substring or regex search over the message.
+    pub fn with_search(mut self, pattern: &str, mode: SearchMode) -> LogResult<Self> {
+        self.search = Some(Search::new(pattern, mode)?);
         Ok(self)
     }
 
     /// Restricts results to the given stacks. An empty set matches every stack.
     pub fn set_stacks(&mut self, stacks: impl IntoIterator<Item = String>) {
         self.stacks = stacks.into_iter().collect();
+    }
+
+    /// Restricts results to a container or service name, case-insensitively.
+    pub fn with_container(mut self, container: &str) -> Self {
+        let trimmed = container.trim();
+        self.container = (!trimmed.is_empty()).then(|| trimmed.to_lowercase());
+        self
+    }
+
+    /// Restricts results to entries whose timestamp falls inside the window.
+    pub fn with_window(mut self, since: Option<&str>, until: Option<&str>) -> LogResult<Self> {
+        if let Some(since) = since {
+            validate_window(since)?;
+            self.since = Some(since.trim().to_owned());
+        }
+        if let Some(until) = until {
+            validate_window(until)?;
+            self.until = Some(until.trim().to_owned());
+        }
+        Ok(self)
     }
 
     /// Returns true when the entry passes every configured filter.
@@ -102,10 +87,31 @@ impl LogFilter {
         if !self.stacks.is_empty() && !self.stacks.contains(&entry.stack) {
             return false;
         }
-        match &self.pattern {
-            Some(pattern) => pattern.is_match(&entry.message),
+        if let Some(container) = &self.container {
+            let matches = entry
+                .container
+                .as_deref()
+                .is_some_and(|found| found.to_lowercase().contains(container));
+            if !matches {
+                return false;
+            }
+        }
+        if (self.since.is_some() || self.until.is_some()) && !self.timestamp_in_window(entry) {
+            return false;
+        }
+        match &self.search {
+            Some(search) => search.matches(&entry.message),
             None => true,
         }
+    }
+
+    fn timestamp_in_window(&self, entry: &LogEntry) -> bool {
+        let Some(timestamp) = entry.timestamp.as_deref() else {
+            return false;
+        };
+        let after = self.since.as_deref().is_none_or(|since| timestamp >= since);
+        let before = self.until.as_deref().is_none_or(|until| timestamp <= until);
+        after && before
     }
 
     /// Returns the subset of entries accepted by this filter.
@@ -119,14 +125,19 @@ impl LogFilter {
 #[must_use]
 pub fn parse_log_line(stack: &str, line: &str) -> LogEntry {
     let cleaned = strip_ansi(line);
-    let content = match cleaned.split_once(" | ") {
-        Some((_, rest)) => rest.trim(),
-        None => cleaned.trim(),
+    let (container, content) = match cleaned.split_once(" | ") {
+        Some((prefix, rest)) => {
+            let prefix = prefix.trim();
+            let container = (!prefix.is_empty()).then(|| prefix.to_owned());
+            (container, rest.trim())
+        }
+        None => (None, cleaned.trim()),
     };
     let (timestamp, remainder) = split_timestamp(content);
     let severity = detect_severity(remainder).unwrap_or(Severity::Info);
     LogEntry {
         stack: stack.to_owned(),
+        container,
         timestamp,
         severity,
         message: remainder.trim().to_owned(),

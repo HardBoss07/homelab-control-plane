@@ -43,6 +43,53 @@ async fn log_snapshot_redacts_vault_secret_values() -> Result<()> {
 }
 
 #[tokio::test]
+async fn log_snapshot_filters_by_container_window_and_substring() -> Result<()> {
+    let env = TestEnv::new()?;
+    let logs = env.layout().runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+    std::fs::write(
+        logs.join("web_app.log"),
+        concat!(
+            "web_app-web-1 | 2026-01-01T00:00:00Z INFO Needle in one\n",
+            "web_app-db-1 | 2026-01-02T00:00:00Z ERROR needle in two\n",
+            "web_app-web-1 | 2026-01-03T00:00:00Z ERROR unrelated\n",
+        ),
+    )?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    let (status, body) = call(
+        &app,
+        request(
+            "GET",
+            "/api/logs?stack=web_app&container=web-1&pattern=needle&mode=substring\
+             &since=2026-01-01T00:00:00Z&until=2026-01-02T00:00:00Z&level=INFO",
+            Some("test-token"),
+            None,
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let lines = body["lines"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("lines missing"))?;
+    assert_eq!(lines.len(), 1, "only the matching container and window");
+    assert_eq!(lines[0]["container"], "web_app-web-1");
+
+    let (status, _) = call(
+        &app,
+        request(
+            "GET",
+            "/api/logs?pattern=needle&mode=bogus",
+            Some("test-token"),
+            None,
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
+#[tokio::test]
 async fn log_snapshot_rejects_path_traversal() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
