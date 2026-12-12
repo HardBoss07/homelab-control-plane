@@ -20,5 +20,7 @@ mod rollback;
 mod state;
 #[path = "daemon_workflow/update.rs"]
 mod update;
+#[path = "daemon_workflow/update_schedule.rs"]
+mod update_schedule;
 #[path = "daemon_workflow/webhook.rs"]
 mod webhook;

@@ -16,5 +16,7 @@ mod security;
 mod sessions;
 #[path = "web_console/status.rs"]
 mod status;
+#[path = "web_console/update.rs"]
+mod update;
 #[path = "web_console/wizard.rs"]
 mod wizard;
