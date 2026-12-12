@@ -1,0 +1,162 @@
+# Homelab Control Plane
+
+A declarative, self-hosted control plane written in Rust for managing Docker workloads on a single Linux host. It replaces scattered `.env` files, manual reverse-proxy labels, and router port forwarding with a single manifest (`homelab.toml`), pure-Rust `age` encryption, RFC 6238 TOTP authorization, automated Cloudflare Tunnel and Traefik ingress, and verified Restic disaster recovery.
+
+## Core Capabilities
+
+- **Single Declarative Manifest (`homelab.toml`):** Generated and updated through interactive multiple-choice CLI and Web UI wizards backed by crash-safe `.wizard.tmp` transaction journals. Safe to commit to Git with zero plaintext secrets.
+- **Zero Upstream Modifications:** Consumes existing Git repositories (with `docker-compose.yml` or `Dockerfile`), built-in presets (Nextcloud, Jellyfin, Vaultwarden, Portainer, Immich, Forgejo), or container images as read-only inputs by generating thin `compose.override.yml` overlays or standalone `compose.yml` files.
+- **Zero Router Port Forwarding:** Routes external traffic through outbound `cloudflared` tunnels and restricts administrative traffic to a Tailscale CGNAT interface (`100.64.0.0/10`) with DNS-01 TLS certificates.
+- **Four-Tier Exposure Model:** Supports `public`, `zero-trust` (Cloudflare Access), `tailscale`, and `internal` routing per service, reconciled every 60 seconds against Traefik `dynamic.yml`, Cloudflare Tunnel rules, DNS `CNAME` records, and Access policies.
+- **Zero-Linger Secret Lifecycle:** Encrypts all admin and stack secrets in `/srv/homelab/secrets/vault.age` using `age` (`x25519` / `scrypt`), decrypts secrets per operation inside `zeroize` memory buffers, and materializes scoped stack `.env` files onto RAM-backed `tmpfs` (`/run/homelab-d/env/`).
+- **Authenticated Webhooks and Health-Gated Updates:** Verifies HMAC-SHA256 webhooks from GitHub, Forgejo, container registries, or generic senders before parsing payloads, deduplicates delivery IDs, performs digest-pinned container updates, and automatically rolls back on failed health checks.
+- **Deterministic Disaster Recovery:** Standardizes host volumes under `/srv/homelab/data/<stack>/`, runs pre-backup database dump hooks into `/srv/homelab/staging/`, executes scheduled Restic snapshots with weekly `restic check --read-data-subset=5%` verification, and exports passphrase-encrypted recovery bundles.
+
+## Workspace Architecture
+
+The workspace targets Rust `1.100.0` (2024 edition) with `#![forbid(unsafe_code)]`, strict Clippy lints (`unwrap`, `expect`, and `panic` denied in non-test code), and a centralized integration test suite in `tests/`.
+
+### Binaries
+
+| Binary      | Crate              | Purpose                                                                                                                                                       |
+| :---------- | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `homelab-d` | `crates/homelab-d` | Background systemd daemon hosting the Tailscale web console, webhook receiver, Unix socket IPC, 60s ingress reconciler, digest updater, and backup scheduler. |
+| `hl-cli`    | `crates/hl-cli`    | Interactive multiple-choice CLI wizard (`init`, `add`), runtime reconciler (`plan`, `apply`, `status`, `rollback`), secret manager, and recovery tool.        |
+| `hl-tui`    | `crates/hl-tui`    | Live Ratatui terminal dashboard displaying stack health, container metrics, routes, and logs.                                                                 |
+| `hl-log`    | `crates/hl-log`    | Cross-stack container log tailer with severity, container, time window, and regex/substring filtering.                                                        |
+| `hl-mcp`    | `crates/hl-mcp`    | Optional Model Context Protocol (MCP) JSON-RPC 2.0 server over `stdin`/`stdout` for AI-assisted diagnostics and TOTP-gated operations.                        |
+
+### Libraries and Tooling
+
+| Crate        | Responsibility                                                                                                               |
+| :----------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `hl-core`    | Declarative `homelab.toml` schema, `PathLayout`, allowlist input validation, atomic file writes, and shared constants.       |
+| `hl-inspect` | Static analyzer for `docker-compose.yml`, `Dockerfile`, `.env.example`, `${VAR}` secret extraction, and built-in presets.    |
+| `hl-wizard`  | Serializable finite-state machine for `init` and `add` flows with `.wizard.tmp` crash recovery.                              |
+| `hl-secrets` | Pure-Rust `age` vault, RFC 6238 TOTP generator/verifier with replay protection, `tmpfs` `.env` writer, and recovery bundles. |
+| `hl-docker`  | Docker Engine (`bollard`) integration, Compose overlay/standalone rendering, and health checks.                              |
+| `hl-ingress` | Traefik static/dynamic YAML compiler and Cloudflare Tunnel, DNS, and Access reconciler.                                      |
+| `hl-backup`  | Pre-backup database dump hooks, Restic snapshot runner, weekly integrity checker, and restore engine.                        |
+| `hl-web`     | Zero-build embedded HTML/CSS/JS web console assets served with per-response CSP nonces.                                      |
+| `xtask`      | Workspace architectural linter (`cargo xtask arch`), formatter, and CI runner (`cargo xtask ci`).                            |
+
+## Host Filesystem Layout (`/srv/homelab`)
+
+```text
+/srv/homelab/
+├── config/                     # Version-controlled Git repository (zero secrets)
+│   ├── homelab.toml            # Global declarative manifest
+│   └── presets/                # Custom service presets
+├── sources/                    # Read-only shallow clones of Git-based stacks
+│   └── <stack>/
+├── secrets/                    # Restricted directory (chmod 0700)
+│   ├── identity.key            # Master age x25519 private key (chmod 0600)
+│   ├── vault.age               # Encrypted admin and stack secret store
+│   ├── totp.age                # Encrypted RFC 6238 TOTP seed
+│   ├── cf_dns_api_token        # Cloudflare DNS API token file for Traefik ACME
+│   └── cloudflared/
+│       └── credentials.json    # Cloudflare Tunnel credentials
+├── runtime/                    # Ephemeral generated artifacts
+│   ├── transactions/           # In-progress *.wizard.tmp sessions
+│   ├── traefik/                # Generated traefik.yml and dynamic.yml
+│   ├── cloudflared/            # Generated config.yml
+│   ├── stacks/<stack>/         # Generated compose.yml or compose.override.yml
+│   ├── state.json              # Atomic deployment history and rollback digests
+│   └── audit.jsonl             # Append-only audit log
+├── logs/
+│   └── events.jsonl            # Size-rotated control-plane event journal (50 MiB cap)
+├── data/                       # Persistent application volumes (Restic backup target)
+│   └── <stack>/<volume>/
+└── staging/                    # Temporary pre-backup SQL dumps (purged post-snapshot)
+```
+
+Scoped runtime `.env` files are written exclusively to `/run/homelab-d/env/<stack>.env` (`0700` directory, `0600` file mode) on `tmpfs`.
+
+## Installation
+
+For a complete, step-by-step server provisioning guide covering system accounts, Cloudflare setup, `systemd-creds` key sealing, and initial stack onboarding, see [docs/STARTUP.md](docs/STARTUP.md).
+
+### Option A: Prebuilt Binaries (GitHub Releases)
+
+Download the release archive for your Linux architecture (`x86_64` or `aarch64`) from the GitHub Releases page and install the binaries into `/usr/local/bin/`:
+
+```bash
+tar -xzf homelab-control-plane-linux-x86_64.tar.gz
+sudo install -m 0755 homelab-d hl-cli hl-tui hl-log hl-mcp /usr/local/bin/
+```
+
+### Option B: Build from Source
+
+Requires Rust `1.100.0` or newer:
+
+```bash
+git clone https://github.com/HardBoss07/homelab-control-plane.git
+cd homelab-control-plane
+cargo build --release --bins
+sudo install -m 0755 target/release/homelab-d target/release/hl-cli target/release/hl-tui target/release/hl-log target/release/hl-mcp /usr/local/bin/
+```
+
+## CLI Reference
+
+All `hl-cli`, `hl-tui`, `hl-log`, and `hl-mcp` commands accept `--root <PATH>` to override the default `/srv/homelab` directory.
+
+### `hl-cli` Commands
+
+```bash
+hl-cli init                                  # Initialize node, age vault, and TOTP QR enrollment
+hl-cli add                                   # Onboard a new stack via multiple-choice wizard
+hl-cli resume                                # Resume an interrupted .wizard.tmp session
+hl-cli discard                               # Discard a pending .wizard.tmp session
+hl-cli plan [--json] [--detailed-exitcode]   # Preview Traefik, DNS, and Compose changes
+hl-cli apply [--no-start]                    # Render runtime configs, .env files, and start stacks
+hl-cli status                                # Show manifest state, drift status, and container metrics
+hl-cli rollback <stack> [--no-start]         # Revert a stack to its previous Compose snapshot
+hl-cli secret set                            # Store an admin or stack secret without terminal echo
+hl-cli secret rotate                         # Rotate an existing secret with a new random value
+hl-cli secret list                           # List configured secret key names (never values)
+hl-cli backup                                # Run pre-hooks, Restic snapshot, staging purge, and prune
+hl-cli export-bundle [--output <FILE>]       # Export a passphrase- and TOTP-protected recovery archive
+hl-cli bootstrap [--bundle <FILE>] [--snapshot <ID>]  # Restore node and stacks on a fresh host
+```
+
+### `hl-tui` Controls
+
+Launch the terminal dashboard with `sudo -u homelab hl-tui`:
+
+- `Tab`: Switch focus between panels
+- `Up` / `Down` or `j` / `k`: Scroll logs
+- `r`: Refresh snapshot
+- `q` or `Esc`: Quit
+
+### `hl-log` Filtering
+
+```bash
+hl-log --stack web_app --level warn --since 2h --grep "timeout|error" --follow
+```
+
+Supported flags: `--stack` (repeatable), `--container`, `--level` (`trace`, `debug`, `info`, `warn`, `error`), `--grep`, `--grep-mode` (`regex` or `substring`), `--since` (for example `15m`, `2h`, `7d`), `--lines`, `--follow`, and `--no-color`.
+
+## Optional Interfaces
+
+### Operator Web Console (`hl-web`)
+
+`homelab-d` serves a zero-build operator web console bound exclusively to your node Tailscale IP on port `8443` (overridable via `HOMELAB_WEB_ADDR`, restricted to Tailscale CGNAT or loopback addresses). All `/api/*` endpoints require a `Bearer` token configured via `WEB_API_TOKEN` in `vault.age` or the `HOMELAB_WEB_TOKEN` environment variable. Mutating actions (`rollback` and `restore`) require a current 6-digit TOTP code.
+
+### Model Context Protocol Server (`hl-mcp`)
+
+`hl-mcp` is optional and runs on demand over `stdin`/`stdout` without keeping a persistent port open. Read-only tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) redact secret values automatically, while mutating tools (`reconcile_stack`, `trigger_backup`) require a valid 6-digit `totp_code` and record every invocation in `audit.jsonl`.
+
+## Development and Verification
+
+Run the workspace verification suite before committing changes:
+
+```bash
+cargo xtask arch   # Enforce <= 250 lines per .rs file, no mod.rs, centralized tests only
+cargo xtask fmt    # Format Rust code and normalize line endings
+cargo xtask test   # Run the centralized integration test suite (homelab-tests)
+cargo xtask ci     # Run arch lint, rustfmt check, clippy (-D warnings), and all tests
+```
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
