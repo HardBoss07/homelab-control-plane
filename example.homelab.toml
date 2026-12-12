@@ -39,7 +39,7 @@ branch = "main"
 build_mode = "ghcr"
 auto_deploy = true
 
-# Scoped secret keys materialized into /srv/homelab/runtime/stacks/web_app/.env
+# Scoped secret keys materialized into /run/homelab-d/env/web_app.env
 secrets = [
   "POSTGRES_USER",
   "POSTGRES_PASSWORD",
@@ -69,6 +69,12 @@ port = 8080
 
 [stacks.web_app.backup]
 pre_hook = "docker exec web_app-db-1 pg_dump -U \"$POSTGRES_USER\" \"$POSTGRES_DB\" > \"$STAGING_DIR/pre_hook.sql\""
+
+[stacks.web_app.update]
+mode = "pinned_digest"
+schedule = "0 2 * * 1"
+pre_update_backup = true
+health_timeout_secs = 60
 
 # ==============================================================================
 # Example 2: Vendored Media Server (Preset Image + Tailscale-Only Access)

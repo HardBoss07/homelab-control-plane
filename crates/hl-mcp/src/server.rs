@@ -94,7 +94,11 @@ impl McpServer {
     pub fn handle_request(&self, request: &Value) -> Option<Value> {
         let id = request.get("id").cloned().unwrap_or(Value::Null);
         let Some(method) = request.get("method").and_then(Value::as_str) else {
-            return Some(self.error_response(id, JSONRPC_INVALID_REQUEST, "invalid request: missing method"));
+            return Some(self.error_response(
+                id,
+                JSONRPC_INVALID_REQUEST,
+                "invalid request: missing method",
+            ));
         };
         if method.starts_with("notifications/") {
             return None;

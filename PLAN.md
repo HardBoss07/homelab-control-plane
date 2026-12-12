@@ -45,7 +45,42 @@ Every phase must preserve these invariants (verified by `cargo xtask arch` and `
 
 ---
 
-## 4. Upcoming Roadmap
+## 4. Execution Checklist (Phases 11 to 14)
+
+Items are ordered so each depends only on items above it. Check off one item at a time.
+
+### Phase 11: Ephemeral Secret Hardening and `tmpfs` Runtime `.env`
+
+- [x] P11.1 Zeroizing secret types: ensure decrypted API tokens, TOTP seeds, webhook secrets, and age identity use `Zeroizing` wrappers without `Clone` or `format!` copies.
+- [x] P11.2 Scoped per-operation decryption: add `with_secret` closure helpers in `hl-secrets`, decrypt per operation, and remove cached plaintext credentials from `homelab-d` `DaemonContext`.
+- [x] P11.3a `tmpfs` runtime `.env` layout and writer: add `/run/homelab-d/env/<stack>.env` path helpers with `0700` directory and `0600` file modes.
+- [x] P11.3b Compose `env_file` wiring, service unit `RuntimeDirectory`, and unlink after `docker compose up -d` or stack removal.
+
+### Phase 12: Multi-Provider Webhooks and Safe Digest-Pinned Image Updater
+
+- [x] P12.1 Configurable admin subdomain (`admin_subdomain`, default `control`) in `IngressConfig` and Cloudflare Tunnel plus Traefik route for `https://<admin_subdomain>.<domain>/webhooks/*` to `127.0.0.1:8787`.
+- [x] P12.2 Multi-provider webhook auth and router for `github`, `forgejo`, `registry`, and `generic`: auth and replay checks before body deserialization, `401` and `409` responses.
+- [x] P12.3a Per-stack `update` policy model (`mode`, `schedule`, `pre_update_backup`, `health_timeout_secs`) in `hl-core`.
+- [x] P12.3b Digest-pinned image updater with previous-digest tracking, optional pre-update backup, and auto-rollback on failed health checks.
+- [x] P12.4 Unprivileged host OS update monitor reading `/var/run/reboot-required` and `/var/lib/update-notifier/updates-available`.
+
+### Phase 13: Guided Web/CLI Onboarding and Strict Typed Form Validation
+
+- [x] P13.1 Strict allowlist validators in `hl-core::validation` for names, hostnames, CGNAT IPs, ports, emails, cron, Git HTTPS URLs, and volume paths.
+- [x] P13.2 Compose `${VAR}` secret scanner and CSPRNG generator in `hl-inspect::compose_scanner`.
+- [x] P13.3 Typed wizard endpoints (`POST /api/wizard/init/step`, `POST /api/wizard/add/step`) with live Cloudflare token and zone verification; remove raw `event-json` input.
+- [x] P13.4 Modular zero-build web UI split into `index.html`, `styles.css`, `app.js`, and `wizard.js` with CSP nonces and safe DOM rendering.
+
+### Phase 14: Structured Event Journal, Filtered Logs, and Verified Backup Restore
+
+- [x] P14.1 Size-rotated control-plane event journal (`/srv/homelab/logs/events.jsonl`, 50 MiB plus one archive) exposed through the daemon API.
+- [x] P14.2 Multi-facet log and journal filtering for stack, container, severity, time window, and bounded substring or safe regex search.
+- [x] P14.3 Automated weekly Restic integrity verification (`restic check --read-data-subset=5%`) recorded in the journal and dashboard status.
+- [x] P14.4 TOTP-gated one-click per-stack restore: snapshot listing, pre-restore safety snapshot, stop, restore, restart, and journal entry.
+
+---
+
+## 5. Upcoming Roadmap
 
 ### Phase 11: Ephemeral Secret Hardening & `tmpfs` Runtime `.env`
 
