@@ -24,6 +24,15 @@ fn parses_and_validates_example_manifest() -> Result<()> {
         .context("missing jellyfin stack in example manifest")?;
     assert_eq!(jellyfin.routes[0].exposure, Exposure::Tailscale);
 
+    assert_eq!(web_app.update.mode, hl_core::UpdateMode::PinnedDigest);
+    assert!(web_app.update.pre_update_backup);
+    assert_eq!(web_app.update.health_timeout_secs, 60);
+    assert_eq!(
+        jellyfin.update,
+        hl_core::UpdatePolicy::default(),
+        "stacks without an update block default to manual, no schedule, 60s health window"
+    );
+
     let fp1 = manifest.fingerprint()?;
     let serialized = manifest.to_toml_string()?;
     let reparsed = Manifest::from_toml_str(&serialized)?;

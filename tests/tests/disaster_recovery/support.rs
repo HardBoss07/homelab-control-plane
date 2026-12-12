@@ -115,6 +115,7 @@ pub fn sample_manifest() -> Manifest {
             backup: Some(StackBackupConfig {
                 pre_hook: Some("echo dump-test-data".to_owned()),
             }),
+            update: Default::default(),
         },
     );
     stacks.insert(
@@ -131,6 +132,7 @@ pub fn sample_manifest() -> Manifest {
             volumes: Vec::new(),
             routes: Vec::new(),
             backup: None,
+            update: Default::default(),
         },
     );
 
@@ -147,6 +149,7 @@ pub fn sample_manifest() -> Manifest {
             cf_account_id_key: "CF_ACCOUNT_ID".into(),
             cf_zone_id_key: "CF_ZONE_ID".into(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".into(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: 60,
             access_emails: Vec::new(),
         },

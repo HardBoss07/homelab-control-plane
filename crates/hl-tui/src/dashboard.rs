@@ -96,11 +96,14 @@ pub struct DeploymentView {
     pub timestamp: u64,
 }
 
-/// Daemon timestamps shown in the health header.
+/// Daemon timestamps and host OS update state shown in the health header.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DaemonView {
     pub last_reconcile: Option<u64>,
     pub last_backup: Option<u64>,
+    pub last_verify: Option<u64>,
+    pub verified_snapshots: Option<usize>,
+    pub os_updates: homelab_d::OsUpdateStatus,
 }
 
 /// Keyboard focus target for the scrollable panes.

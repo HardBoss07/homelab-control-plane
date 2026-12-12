@@ -14,6 +14,9 @@ fn base_snapshot() -> DashboardSnapshot {
     snapshot.daemon = DaemonView {
         last_reconcile: Some(1_700_000_000),
         last_backup: Some(1_700_000_100),
+        last_verify: None,
+        verified_snapshots: None,
+        os_updates: Default::default(),
     };
     snapshot.stacks = vec![StackHealth {
         name: "web_app".to_owned(),

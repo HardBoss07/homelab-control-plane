@@ -55,6 +55,9 @@ pub fn snapshot_from_sources(
         daemon: DaemonView {
             last_reconcile: state.last_reconcile,
             last_backup: state.last_backup,
+            last_verify: state.last_verify,
+            verified_snapshots: state.verified_snapshots,
+            os_updates: homelab_d::os_update_status(),
         },
         stacks,
         routes,

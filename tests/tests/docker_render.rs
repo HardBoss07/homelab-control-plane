@@ -44,6 +44,7 @@ fn stack_config(source_type: SourceType) -> StackConfig {
             },
         ],
         backup: None,
+        update: Default::default(),
     }
 }
 

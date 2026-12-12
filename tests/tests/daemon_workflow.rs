@@ -8,11 +8,17 @@ mod deploy;
 mod ipc;
 #[path = "daemon_workflow/net.rs"]
 mod net;
+#[path = "daemon_workflow/os_updates.rs"]
+mod os_updates;
+#[path = "daemon_workflow/providers.rs"]
+mod providers;
 #[path = "daemon_workflow/replay.rs"]
 mod replay;
 #[path = "daemon_workflow/rollback.rs"]
 mod rollback;
 #[path = "daemon_workflow/state.rs"]
 mod state;
+#[path = "daemon_workflow/update.rs"]
+mod update;
 #[path = "daemon_workflow/webhook.rs"]
 mod webhook;

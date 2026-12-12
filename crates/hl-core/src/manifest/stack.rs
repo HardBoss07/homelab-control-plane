@@ -35,6 +35,51 @@ pub struct StackBackupConfig {
     pub pre_hook: Option<String>,
 }
 
+/// Image update strategy for a stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMode {
+    /// Only update when an operator asks.
+    #[default]
+    Manual,
+    /// Pull a new digest for the configured tag and roll back on failure.
+    PinnedDigest,
+    /// Track a floating tag without digest pinning.
+    Floating,
+}
+
+/// Default health check window after an image update.
+pub const DEFAULT_HEALTH_TIMEOUT_SECS: u64 = 60;
+
+const fn default_health_timeout() -> u64 {
+    DEFAULT_HEALTH_TIMEOUT_SECS
+}
+
+/// Declarative image update policy for a stack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdatePolicy {
+    #[serde(default)]
+    pub mode: UpdateMode,
+    /// Cron expression for scheduled update checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+    #[serde(default)]
+    pub pre_update_backup: bool,
+    #[serde(default = "default_health_timeout")]
+    pub health_timeout_secs: u64,
+}
+
+impl Default for UpdatePolicy {
+    fn default() -> Self {
+        Self {
+            mode: UpdateMode::Manual,
+            schedule: None,
+            pre_update_backup: false,
+            health_timeout_secs: DEFAULT_HEALTH_TIMEOUT_SECS,
+        }
+    }
+}
+
 /// Declarative specification for an application stack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StackConfig {
@@ -58,4 +103,6 @@ pub struct StackConfig {
     pub routes: Vec<RouteConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<StackBackupConfig>,
+    #[serde(default)]
+    pub update: UpdatePolicy,
 }

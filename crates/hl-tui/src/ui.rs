@@ -56,9 +56,18 @@ fn render_health(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
         lines.push(Line::from("no managed stacks"));
     }
     lines.push(Line::from(format!(
-        "daemon  last_reconcile={}  last_backup={}",
+        "daemon  last_reconcile={}  last_backup={}  last_verify={}  snapshots={}",
         timestamp(snapshot.daemon.last_reconcile),
-        timestamp(snapshot.daemon.last_backup)
+        timestamp(snapshot.daemon.last_backup),
+        timestamp(snapshot.daemon.last_verify),
+        optional_count(snapshot.daemon.verified_snapshots)
+    )));
+    let updates = snapshot.daemon.os_updates;
+    lines.push(Line::from(format!(
+        "host    reboot_required={}  pending_updates={}  security_updates={}",
+        updates.reboot_required,
+        optional_count(updates.pending_updates),
+        optional_count(updates.security_updates)
     )));
 
     let title = pane_title("Stack Health", snapshot.focus == Focus::Health);
@@ -97,7 +106,8 @@ fn render_stats(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
                 return;
             };
             let cpu_ratio = (container.cpu_percent / 100.0).clamp(0.0, 1.0);
-            let memory_ratio = (container.memory_bytes as f64 / BYTES_PER_GIB as f64).clamp(0.0, 1.0);
+            let memory_ratio =
+                (container.memory_bytes as f64 / BYTES_PER_GIB as f64).clamp(0.0, 1.0);
             frame.render_widget(
                 Gauge::default()
                     .gauge_style(Style::default().fg(Color::Cyan))
@@ -207,6 +217,10 @@ fn exposure_style(exposure: &str) -> Style {
 
 fn timestamp(value: Option<u64>) -> String {
     value.map_or_else(|| "-".to_owned(), |seconds| seconds.to_string())
+}
+
+fn optional_count<T: std::fmt::Display>(value: Option<T>) -> String {
+    value.map_or_else(|| "-".to_owned(), |count| count.to_string())
 }
 
 fn human_bytes(bytes: u64) -> String {

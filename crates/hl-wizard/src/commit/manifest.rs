@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use hl_core::{
-    BackupConfig, BuildMode, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig, Manifest,
-    NodeConfig, RouteConfig, SourceType, StackBackupConfig, StackConfig,
+    BackupConfig, BuildMode, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig, Manifest, NodeConfig,
+    RouteConfig, SourceType, StackBackupConfig, StackConfig, UpdatePolicy,
 };
 
 use crate::data::{AddStackData, NodeInitData};
@@ -36,6 +36,7 @@ pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
             cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
             cf_zone_id_key: "CF_ZONE_ID".to_owned(),
             cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            admin_subdomain: "control".into(),
             reconcile_interval_secs: DEFAULT_RECONCILE_INTERVAL_SECS,
             access_emails: Vec::new(),
         },
@@ -106,6 +107,7 @@ pub fn build_stack_config(data: &AddStackData) -> WizardResult<StackConfig> {
         backup: data.backup_hook.as_ref().map(|hook| StackBackupConfig {
             pre_hook: Some(hook.clone()),
         }),
+        update: UpdatePolicy::default(),
     };
 
     validate_build_mode(&stack)?;
