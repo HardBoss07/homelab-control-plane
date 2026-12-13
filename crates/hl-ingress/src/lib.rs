@@ -7,10 +7,10 @@ pub mod static_config;
 pub mod traefik;
 
 pub use cloudflare::{
-    AccessApplication, AccessPolicy, CLOUDFLARE_API_BASE, CloudflareClient, DesiredIngress,
-    DnsChange, DnsRecord, IngressProvider, MANAGED_ACCESS_APP_PREFIX, ReconcileReport,
-    TRAEFIK_TUNNEL_HOST, TunnelConfig, TunnelConfiguration, TunnelRule, plan_dns_changes,
-    plan_ingress, reconcile,
+    AccessApplication, AccessPolicy, CLOUDFLARE_API_BASE, CloudflareClient, CreatedTunnel,
+    DesiredIngress, DnsChange, DnsRecord, IngressProvider, MANAGED_ACCESS_APP_PREFIX,
+    ReconcileReport, TRAEFIK_TUNNEL_HOST, TunnelConfig, TunnelConfiguration, TunnelRule,
+    TunnelSummary, plan_dns_changes, plan_ingress, reconcile,
 };
 pub use error::{IngressError, IngressResult};
 pub use reconciler::{
@@ -21,6 +21,6 @@ pub use static_config::{render_cloudflared_yaml, render_static_yaml, write_core_
 pub use traefik::{
     ADMIN_WEBHOOK_BACKEND, ADMIN_WEBHOOK_PATH, ADMIN_WEBHOOK_ROUTER, ADMIN_WEBHOOK_SERVICE,
     CERT_RESOLVER, DynamicConfig, HttpConfig, SECURITY_MIDDLEWARE, TAILSCALE_ENTRYPOINT,
-    WEBSECURE_ENTRYPOINT, compile_dynamic, entrypoint_for, render_dynamic_yaml,
-    tailscale_entrypoint_address, write_dynamic,
+    TAILSCALE_INTERNAL_PORT, WEBSECURE_ENTRYPOINT, compile_dynamic, entrypoint_for,
+    render_dynamic_yaml, tailscale_entrypoint_address, write_dynamic,
 };

@@ -17,3 +17,4 @@ hl-core.workspace = true
 reqwest.workspace = true
 async-trait.workspace = true
 zeroize.workspace = true
+rand.workspace = true

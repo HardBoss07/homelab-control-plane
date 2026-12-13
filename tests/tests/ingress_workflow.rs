@@ -8,3 +8,5 @@ mod common;
 mod compile;
 #[path = "ingress_workflow/reconcile.rs"]
 mod reconcile;
+#[path = "ingress_workflow/tunnel.rs"]
+mod tunnel;

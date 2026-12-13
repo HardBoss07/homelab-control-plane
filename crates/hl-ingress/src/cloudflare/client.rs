@@ -12,6 +12,24 @@ use crate::cloudflare::{
 use crate::error::{IngressError, IngressResult};
 
 mod access;
+mod tunnel;
+
+/// Newly created Cloudflare Tunnel with its standard credentials document.
+pub struct CreatedTunnel {
+    pub id: String,
+    pub name: String,
+    pub credentials_json: Zeroizing<String>,
+}
+
+impl fmt::Debug for CreatedTunnel {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CreatedTunnel")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
 
 /// Cloudflare REST API client authenticated with a scoped API token.
 #[derive(Clone)]

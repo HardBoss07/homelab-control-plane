@@ -9,8 +9,15 @@ mod admin;
 pub mod client;
 pub mod reconcile;
 
-pub use client::CloudflareClient;
+pub use client::{CloudflareClient, CreatedTunnel};
 pub use reconcile::reconcile;
+
+/// Minimal tunnel descriptor returned by the account tunnel list endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TunnelSummary {
+    pub id: String,
+    pub name: String,
+}
 
 /// Host name of the Traefik container reached through the tunnel.
 pub const TRAEFIK_TUNNEL_HOST: &str = "traefik";
