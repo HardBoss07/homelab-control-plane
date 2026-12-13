@@ -5,6 +5,7 @@ pub mod commands;
 pub mod host_checks;
 pub mod identity;
 pub mod prompts;
+pub mod service_activation;
 pub mod util;
 pub mod wizard;
 

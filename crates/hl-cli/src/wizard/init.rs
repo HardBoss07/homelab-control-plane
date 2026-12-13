@@ -84,9 +84,18 @@ pub async fn next_event(
             }
         }
         WizardStep::AdminCredentials => {
+            let token = hl_wizard::generate_secret(32);
+            prompt.message(&format!(
+                "WEB_API_TOKEN (shown once, store it now): {token}"
+            ))?;
+            if !prompt.confirm("Have you saved WEB_API_TOKEN to your password manager?")? {
+                anyhow::bail!("save WEB_API_TOKEN before continuing");
+            }
+            let mut secrets = BTreeMap::new();
+            secrets.insert("WEB_API_TOKEN".to_owned(), token);
+
             let repository = prompt.text("Restic repository (blank to disable backups)", None)?;
             let repository = repository.trim();
-            let mut secrets = BTreeMap::new();
             if repository.is_empty() {
                 return Ok(WizardEvent::AdminCredentials {
                     secrets,

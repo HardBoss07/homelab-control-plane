@@ -122,6 +122,13 @@ pub fn apply(
                 restic_repository,
             },
         ) => {
+            let mut secrets = secrets;
+            if secrets
+                .get("WEB_API_TOKEN")
+                .is_none_or(|value| value.trim().is_empty())
+            {
+                secrets.insert("WEB_API_TOKEN".to_owned(), crate::generate_secret(32));
+            }
             data.admin_secrets = wrap_secrets(secrets);
             data.restic_repository = restic_repository
                 .map(|repository| repository.trim().to_owned())
