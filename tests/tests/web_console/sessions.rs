@@ -56,6 +56,7 @@ fn pending_seeds_expire_and_are_capped() {
 #[tokio::test]
 async fn wizard_session_ids_are_random() -> Result<()> {
     let env = TestEnv::new()?;
+    hl_cli::identity::save_identity(env.layout(), &hl_secrets::VaultIdentity::generate())?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
 
     let mut ids = Vec::new();

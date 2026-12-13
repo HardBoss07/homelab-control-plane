@@ -28,6 +28,9 @@ pub(super) async fn start(
     State(state): State<Arc<WebState>>,
     Json(body): Json<StartRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.flow == "init" && !init_identity_available(&state) {
+        return Err(init_identity_error());
+    }
     let id = new_session_id();
     let created_at = now_unix();
     let mut engine = match body.flow.as_str() {
@@ -72,6 +75,10 @@ pub(super) async fn commit(
         .await
         .remove(&id)
         .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
+    if engine.session().flow_label() == "init" && !init_identity_available(&state) {
+        engine.discard()?;
+        return Err(init_identity_error());
+    }
     let identity = crate::identity::load_identity(state.layout())?;
     engine.commit(&identity)?;
     state.totp_seeds.lock().await.remove(&id);
@@ -182,6 +189,16 @@ fn template(step: Option<WizardStep>) -> Value {
         }
         _ => json!({ "Back": null }),
     }
+}
+
+fn init_identity_available(state: &WebState) -> bool {
+    crate::identity::resolve_identity_path(state.layout()).is_file()
+}
+
+fn init_identity_error() -> ApiError {
+    ApiError::bad_request(
+        "web init requires the master age identity; run `sudo hl-cli init` on the host, then retry",
+    )
 }
 
 fn new_session_id() -> String {
