@@ -86,6 +86,47 @@ Confirm the CLI binary is executable:
 hl-cli --version
 ```
 
+### 2.1 Create the Directory Layout and Permissions
+
+`hl-cli init` creates the directory tree. To prepare it manually, run these commands:
+
+```bash
+sudo install -d -m 0755 -o homelab -g homelab /srv/homelab
+sudo install -d -m 0700 -o homelab -g homelab /srv/homelab/secrets
+sudo install -d -m 0700 -o homelab -g homelab /srv/homelab/secrets/cloudflared
+sudo install -d -m 0755 -o homelab -g homelab \
+  /srv/homelab/config \
+  /srv/homelab/sources \
+  /srv/homelab/runtime \
+  /srv/homelab/runtime/transactions \
+  /srv/homelab/runtime/traefik \
+  /srv/homelab/runtime/cloudflared \
+  /srv/homelab/runtime/stacks \
+  /srv/homelab/data \
+  /srv/homelab/data/core-ingress/letsencrypt \
+  /srv/homelab/logs \
+  /srv/homelab/staging
+```
+
+The control plane uses this layout:
+
+| Path | Purpose | Mode |
+| :--- | :--- | :--- |
+| `/srv/homelab/config/homelab.toml` | Declarative manifest | `0644` |
+| `/srv/homelab/config/presets/` | Custom service presets | `0755` |
+| `/srv/homelab/sources/<stack>/` | Read-only Git clones | `0755` |
+| `/srv/homelab/secrets/` | Vault, TOTP seed, and identity | `0700` |
+| `/srv/homelab/secrets/identity.key` | Master age private key | `0600` |
+| `/srv/homelab/secrets/vault.age` | Encrypted admin and stack secrets | `0600` |
+| `/srv/homelab/secrets/totp.age` | Encrypted TOTP seed | `0600` |
+| `/srv/homelab/secrets/cf_dns_api_token` | Traefik DNS-01 token | `0600` |
+| `/srv/homelab/secrets/cloudflared/credentials.json` | Tunnel credentials | `0600` |
+| `/srv/homelab/runtime/` | Generated runtime files | `0755` |
+| `/srv/homelab/data/<stack>/` | Persistent application data | `0755` |
+| `/srv/homelab/logs/events.jsonl` | Control plane event journal | `0600` |
+| `/srv/homelab/staging/` | Temporary pre-backup dumps | `0700` |
+| `/run/homelab-d/env/<stack>.env` | Scoped runtime secret file | `0600` |
+
 ---
 
 ## 3. Gather Cloudflare Credentials
@@ -152,8 +193,8 @@ When Step 9 finishes, `hl-cli init` automatically:
 - Encrypts `vault.age` (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`, `WEB_API_TOKEN`, and optional `RESTIC_PASSWORD`) and `totp.age` under `/srv/homelab/secrets/`.
 - Writes `/srv/homelab/secrets/cf_dns_api_token` (`0600`) for Traefik DNS-01 challenges and `/srv/homelab/secrets/cloudflared/credentials.json` (`0600`).
 - Renders `/srv/homelab/config/homelab.toml`, `/srv/homelab/runtime/traefik/traefik.yml`, `/srv/homelab/runtime/traefik/dynamic.yml`, and `/srv/homelab/runtime/cloudflared/config.yml`.
-- Transfers ownership of `/srv/homelab` to `homelab:homelab`.
-- Seals `/srv/homelab/secrets/identity.key` to `/etc/credstore.encrypted/homelab-age.cred` with `systemd-creds`, installs `/etc/systemd/system/homelab-d.service`, starts `homelab-d`, starts `/srv/homelab/deploy/core-ingress/compose.yml` with `TAILSCALE_IP` set, and verifies that `homelab-d`, `traefik`, and `cloudflared` are active.
+- Transfers ownership of `/srv/homelab` to `homelab:homelab` when the command runs as root.
+- Seals `/srv/homelab/secrets/identity.key` to `/etc/credstore.encrypted/homelab-age.cred` with `systemd-creds`, installs `/etc/systemd/system/homelab-d.service`, starts `homelab-d`, starts `/srv/homelab/deploy/core-ingress/compose.yml` with `TAILSCALE_IP` set, and verifies that `homelab-d`, `traefik`, and `cloudflared` are active. These steps run automatically only when the command runs as root. Otherwise, the wizard prints the exact `sudo` commands to run in a second terminal.
 
 ---
 
@@ -168,7 +209,9 @@ sudo systemctl status homelab-d
 sudo docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 ```
 
-`homelab-d` reconciles `dynamic.yml`, Cloudflare Tunnel rules, proxied DNS `CNAME` records, and Cloudflare Access policies every 60 seconds. Traefik binds `${TAILSCALE_IP}:443:8443` on your Tailscale interface and forwards `https://control.<your-domain>/webhooks/{provider}` to `http://host.docker.internal:8787`.
+`homelab-d` reconciles `dynamic.yml`, Cloudflare Tunnel rules, proxied DNS `CNAME` records, and Cloudflare Access policies at the `ingress.reconcile_interval_secs` cadence (default 60 seconds). Traefik binds `${TAILSCALE_IP}:443:8443` on your Tailscale interface. Traefik forwards `https://control.<your-domain>/webhooks/{provider}` to `http://host.docker.internal:8787`.
+
+> Known limitation: the shipped unit binds the webhook listener to `127.0.0.1:8787`. A Traefik container cannot reach that loopback address through `host.docker.internal`. Until the bind address is changed, provider webhooks fail with a 502 response and automatic deployment on push does not work. See `docs/DEPLOYMENT_READINESS_AUDIT.md` finding C-01.
 
 If you skipped service activation during an unprivileged `hl-cli init` run, activate the services manually:
 
@@ -183,6 +226,40 @@ sudo systemctl enable --now homelab-d
 sudo env TAILSCALE_IP=$(tailscale ip -4) docker compose -f /srv/homelab/deploy/core-ingress/compose.yml pull
 sudo env TAILSCALE_IP=$(tailscale ip -4) docker compose -f /srv/homelab/deploy/core-ingress/compose.yml up -d
 ```
+
+`systemctl enable --now homelab-d` installs the autostart link and starts the unit. To start the unit at every boot, keep the unit enabled:
+
+```bash
+sudo systemctl enable homelab-d
+```
+
+To verify the installation after a reboot, run these commands:
+
+```bash
+systemctl is-enabled homelab-d
+systemctl is-active homelab-d
+sudo journalctl -u homelab-d -n 50 --no-pager
+sudo docker ps --format "table {{.Names}}\t{{.Status}}"
+stat -c '%a %U %G %n' \
+  /srv/homelab/secrets \
+  /srv/homelab/secrets/identity.key \
+  /srv/homelab/secrets/vault.age \
+  /srv/homelab/secrets/totp.age \
+  /srv/homelab/secrets/cf_dns_api_token \
+  /srv/homelab/secrets/cloudflared/credentials.json \
+  /run/homelab-d/homelab-d.sock
+sudo -u homelab hl-cli status
+```
+
+Expected results: `homelab-d` reports `enabled` and `active`. The `traefik` and `cloudflared` containers report `Up`. The `secrets/` directory reports mode `0700`. Secret files and the socket report mode `0600`. `hl-cli status` reads the manifest without an error.
+
+To test the local IPC socket, run:
+
+```bash
+sudo -u homelab hl-cli status
+```
+
+If the command cannot connect, confirm that `HOMELAB_D_SOCKET` in the unit matches the socket path and that the `homelab` user owns the runtime directory.
 
 ### 5.2 Optional: Store Webhook HMAC Secrets
 
@@ -245,7 +322,7 @@ sudo -u homelab hl-cli status
 
 ## 7. Optional: Operator Web Console
 
-`homelab-d` serves a zero-build operator web console bound strictly to your Tailscale IP on port `8443`.
+`homelab-d` serves a zero-build operator web console. By default, the console binds to your node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. Use a Tailscale or loopback address. The daemon rejects a wildcard address, but it accepts other IP addresses.
 
 1. From a device on your Tailscale network, open:
 
@@ -254,7 +331,8 @@ http://<tailscale-ip>:8443
 ```
 
 2. Paste the `WEB_API_TOKEN` generated during `hl-cli init` into the **API token** input in the header.
-3. Use the web console to run `init` or `add` wizards, inspect active routes, stream filtered logs, query `/srv/homelab/logs/events.jsonl`, check host OS pending updates, or trigger TOTP-gated rollbacks and Restic restores.
+3. Use the web console to inspect active routes, stream filtered logs, query `/srv/homelab/logs/events.jsonl`, check host OS pending updates, or trigger TOTP-gated rollbacks and Restic restores.
+4. Run the `init` wizard from the host with `sudo hl-cli init` before you use the web console. The web console does not create the master age identity, so a web `init` session cannot commit on a new host.
 
 ---
 
@@ -283,7 +361,7 @@ http://<tailscale-ip>:8443
 2. Available MCP tools:
 
 - **Read-only (secret-redacted):** `list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`
-- **TOTP-gated (audited in `audit.jsonl`):** `reconcile_stack`, `trigger_backup`
+- **TOTP-gated (audited in `logs/events.jsonl`):** `reconcile_stack`, `trigger_backup`
 
 ---
 
@@ -317,7 +395,9 @@ sudo -u homelab hl-cli backup
 sudo -u homelab hl-cli export-bundle --output /tmp/homelab-recovery.age
 ```
 
-Store `/tmp/homelab-recovery.age` offline alongside your `AGE-SECRET-KEY-1...` string. 3. On a replacement Linux server with Docker, `restic`, `hl-cli`, and `/srv/homelab/deploy/` installed, restore the entire node:
+Store `/tmp/homelab-recovery.age` offline alongside your `AGE-SECRET-KEY-1...` string.
+
+3. On a replacement Linux server with Docker, `restic`, `hl-cli`, and `/srv/homelab/deploy/` installed, restore the entire node:
 
 ```bash
 sudo hl-cli bootstrap --bundle /path/to/homelab-recovery.age
