@@ -31,6 +31,44 @@ fn core_ingress_does_not_publish_websecure_on_the_host() -> Result<()> {
 }
 
 #[test]
+fn core_ingress_writes_acme_state_and_uses_distinct_internal_ports() -> Result<()> {
+    let manifest = make_manifest();
+    let static_yaml = hl_ingress::render_static_yaml(&manifest);
+    assert!(
+        static_yaml.contains("storage: /etc/traefik/letsencrypt/acme.json"),
+        "acme state must live on a writable mount:\n{static_yaml}"
+    );
+    assert!(
+        static_yaml.contains("websecure:\n    address: \":443\""),
+        "websecure must bind :443:\n{static_yaml}"
+    );
+    assert!(
+        static_yaml.contains(&format!(
+            "tailscale:\n    address: \":{}\"",
+            hl_ingress::TAILSCALE_INTERNAL_PORT
+        )),
+        "tailscale must use a distinct internal port:\n{static_yaml}"
+    );
+
+    let dynamic_yaml = hl_ingress::render_dynamic_yaml(&manifest)?;
+    assert!(
+        dynamic_yaml.contains("http://host.docker.internal:8787"),
+        "webhooks must reach the host daemon through the gateway alias:\n{dynamic_yaml}"
+    );
+
+    let compose_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/core-ingress/compose.yml");
+    let compose = std::fs::read_to_string(&compose_path)
+        .with_context(|| format!("read {}", compose_path.display()))?;
+    assert!(compose.contains("host.docker.internal:host-gateway"));
+    assert!(compose.contains("443:8443"));
+    assert!(
+        compose.contains("/srv/homelab/data/core-ingress/letsencrypt:/etc/traefik/letsencrypt:rw")
+    );
+    Ok(())
+}
+
+#[test]
 fn admin_webhook_route_uses_configurable_subdomain() -> Result<()> {
     let mut manifest = make_manifest();
     let default = compile_dynamic(&manifest)?;

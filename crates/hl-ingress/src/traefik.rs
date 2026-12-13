@@ -22,13 +22,12 @@ pub const TAILSCALE_ENTRYPOINT: &str = "tailscale";
 pub const CERT_RESOLVER: &str = "cloudflare";
 /// HTTPS port used by Traefik entrypoints and tunnel backends.
 pub const HTTPS_PORT: u16 = 443;
+/// Internal container port for the Tailscale entrypoint.
+pub const TAILSCALE_INTERNAL_PORT: u16 = 8443;
 /// DNS resolver used for the ACME DNS-01 challenge.
 pub const DNS_RESOLVER: &str = "1.1.1.1:53";
-/// Loopback backend for the daemon webhook listener.
-///
-/// shortcut: assumes core ingress runs with host networking; upgrade to the bridge gateway alias
-/// if Traefik moves to a bridge-only deployment.
-pub const ADMIN_WEBHOOK_BACKEND: &str = "http://127.0.0.1:8787";
+/// Host gateway backend for the daemon webhook listener.
+pub const ADMIN_WEBHOOK_BACKEND: &str = "http://host.docker.internal:8787";
 /// Path prefix reserved for provider webhooks.
 pub const ADMIN_WEBHOOK_PATH: &str = "/webhooks";
 /// Traefik router name for the admin webhook ingress.

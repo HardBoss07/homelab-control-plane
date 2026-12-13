@@ -105,7 +105,7 @@ fn core_ingress_static_files_define_entrypoints_and_tunnel() -> Result<()> {
 
     let static_yaml = std::fs::read_to_string(layout.traefik_static_path())?;
     assert!(static_yaml.contains("websecure:"));
-    assert!(static_yaml.contains("100.64.0.1:443"));
+    assert!(static_yaml.contains("tailscale:\n    address: \":8443\""));
 
     let cloudflared = std::fs::read_to_string(layout.cloudflared_config_path())?;
     assert!(cloudflared.contains("tunnel: tunnel-123"));

@@ -2,6 +2,7 @@
 # Deploy with: docker compose -f deploy/core-ingress/compose.yml up -d
 # Generated runtime files live under /srv/homelab/runtime/traefik and
 # /srv/homelab/runtime/cloudflared. The tunnel credentials file must exist.
+# Set TAILSCALE_IP to bind the Tailscale entrypoint on the mesh address.
 services:
   traefik:
     image: traefik:v3.3
@@ -10,10 +11,15 @@ services:
       - --configFile=/etc/traefik/traefik.yml
     environment:
       CF_DNS_API_TOKEN_FILE: /run/secrets/cf_dns_api_token
-    # No host port publication. cloudflared reaches Traefik over proxy-net,
-    # so websecure stays on the internal network and cannot be bypassed.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Public and Zero Trust traffic enters through cloudflared over proxy-net.
+    # Only the Tailscale entrypoint publishes a host port, on the mesh address.
+    ports:
+      - "${TAILSCALE_IP:-127.0.0.1}:443:8443"
     volumes:
       - /srv/homelab/runtime/traefik:/etc/traefik:ro
+      - /srv/homelab/data/core-ingress/letsencrypt:/etc/traefik/letsencrypt:rw
       - /srv/homelab/secrets/cf_dns_api_token:/run/secrets/cf_dns_api_token:ro
     networks:
       - proxy-net
