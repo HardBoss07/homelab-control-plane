@@ -28,7 +28,7 @@ All verification gates pass: `cargo test --workspace`, `cargo clippy --workspace
 
 - `AGENTS.md`
 - `ARCHITECTURE.md`
-- `SECURITY_AUDIT.md`
+- `docs/SECURITY_AUDIT.md`
 - `xtask/src/arch_lint.rs`
 - `Cargo.toml`, `crates/homelab-d/Cargo.toml`
 - `deploy/homelab-d.service`
@@ -85,28 +85,28 @@ Secondary targets inspected for idle state held by the daemon:
 
 Measured with `std::mem::size_of` on the workspace toolchain (Windows target, same field values on Linux):
 
-| Type | Bytes | Note |
-|---|---|---|
-| `DaemonContext` | 1216 | Single `Arc` instance, holds the manifest and state inline |
-| `WebState` | 368 | Single `Arc` instance |
-| `DaemonState` | 136 | 3 `BTreeMap` (24 each) plus 4 niche `Option` fields |
-| `Manifest` | 384 | `NodeConfig` 96 + `IngressConfig` 176 + `Option<BackupConfig>` 88 + `BTreeMap` 24, exact sum |
-| `NodeConfig` | 96 | 4 `String` |
-| `IngressConfig` | 176 | 6 `String`, `u64`, `Vec` |
-| `BackupConfig` | 88 | 3 `String`, `bool`, 3 `u32` |
-| `StackConfig` | 240 | 235 bytes used, 5 tail padding |
-| `RouteConfig` | 88 | 2 `String`, 2 niche `Option`, enum, `u16` |
-| `VolumeMapping` | 72 | 3 `String` |
-| `UpdatePolicy` | 40 | Already packed by rustc, not 48 |
-| `PathLayout` | 64 | 2 `PathBuf` of 32 bytes, no padding |
-| `DeploymentRecord` | 64 | 57 bytes used, 7 tail padding |
-| `HealthStatus` | 32 | 25 bytes used, 7 tail padding |
-| `OsUpdateStatus` | 20 | 17 bytes used, 3 tail padding |
-| `ReconcileSummary` | 32 | 25 bytes used, 7 tail padding |
-| `AuditEvent` | 88 | 81 bytes used, 7 tail padding |
-| `IpcRequest` | 48 | Per-message only |
-| `IpcResponse` | 136 | Largest variant carries `DaemonState`; per-message only |
-| `UpdateOutcome` | 80 | Per-operation only |
+| Type               | Bytes | Note                                                                                         |
+| ------------------ | ----- | -------------------------------------------------------------------------------------------- |
+| `DaemonContext`    | 1216  | Single `Arc` instance, holds the manifest and state inline                                   |
+| `WebState`         | 368   | Single `Arc` instance                                                                        |
+| `DaemonState`      | 136   | 3 `BTreeMap` (24 each) plus 4 niche `Option` fields                                          |
+| `Manifest`         | 384   | `NodeConfig` 96 + `IngressConfig` 176 + `Option<BackupConfig>` 88 + `BTreeMap` 24, exact sum |
+| `NodeConfig`       | 96    | 4 `String`                                                                                   |
+| `IngressConfig`    | 176   | 6 `String`, `u64`, `Vec`                                                                     |
+| `BackupConfig`     | 88    | 3 `String`, `bool`, 3 `u32`                                                                  |
+| `StackConfig`      | 240   | 235 bytes used, 5 tail padding                                                               |
+| `RouteConfig`      | 88    | 2 `String`, 2 niche `Option`, enum, `u16`                                                    |
+| `VolumeMapping`    | 72    | 3 `String`                                                                                   |
+| `UpdatePolicy`     | 40    | Already packed by rustc, not 48                                                              |
+| `PathLayout`       | 64    | 2 `PathBuf` of 32 bytes, no padding                                                          |
+| `DeploymentRecord` | 64    | 57 bytes used, 7 tail padding                                                                |
+| `HealthStatus`     | 32    | 25 bytes used, 7 tail padding                                                                |
+| `OsUpdateStatus`   | 20    | 17 bytes used, 3 tail padding                                                                |
+| `ReconcileSummary` | 32    | 25 bytes used, 7 tail padding                                                                |
+| `AuditEvent`       | 88    | 81 bytes used, 7 tail padding                                                                |
+| `IpcRequest`       | 48    | Per-message only                                                                             |
+| `IpcResponse`      | 136   | Largest variant carries `DaemonState`; per-message only                                      |
+| `UpdateOutcome`    | 80    | Per-operation only                                                                           |
 
 Findings:
 

@@ -1,5 +1,7 @@
 # Homelab Control Plane: Read-Only Audit
 
+> Historical snapshot. The `PLAN.md` checklist was implemented and the scratchpad was retired; the audit findings were carried into `docs/SECURITY_AUDIT.md`.
+
 Audit performed against `PLAN.md`, `AGENTS.md`, `ARCHITECTURE.md`, `example.homelab.toml`, `Cargo.toml`, `clippy.toml`, `rust-toolchain.toml`, and `xtask/`. No files were created, edited, formatted, or deleted; no mutating git commands were run. All claims cite source lines or command output.
 
 ---
@@ -22,19 +24,19 @@ MCP mutating tools (`reconcile_stack`, `trigger_backup`) are wired to `PassiveAc
 
 ## Plan Traceability Matrix
 
-| Phase | Status | Evidence / gap |
-|---|---|---|
-| 0. Workspace foundation, `hl-core`, `xtask` | Complete, minor drift | `Cargo.toml:3-18` defines 13 crates plus `tests` and `xtask`; `AGENTS.md` workspace tree lists 12 and omits `hl-web`. `xtask/src/arch_lint.rs:10-12` scans only `crates/`, not `tests/`. |
-| 1. Vault, TOTP, scoped `.env` | Complete, partial zeroization | Vault encrypt/decrypt and TOTP work (`crates/hl-secrets/src/vault.rs:73-123`, `crates/hl-secrets/src/totp.rs`). `VaultData` stores plain `String` (`vault_model.rs:11-17`) and `admin_value` returns a clone (`vault_model.rs:32-35`); only `Drop` zeroizes (`vault_model.rs:90-105`). |
-| 2. Inspection and presets | Complete | Six builtin presets (`presets.rs:71-129`), custom preset loading (`presets.rs:131-178`), Compose/Dockerfile/env parsers. |
-| 3. Wizard state machine | Complete, non-transactional commit | Journal-per-transition and resume/discard work (`journal.rs:23-89`). Commit writes `totp.age`, then `vault.age`, then `homelab.toml` as three independent atomic writes (`commit.rs:24-40`); a mid-sequence failure leaves partial state. |
-| 4. Docker lifecycle and override generator | Complete | `hl-docker` render/override/standalone paths covered by `docker_render.rs`. |
-| 5. Ingress and drift reconciler | Partial | Dynamic Traefik file compiles and repairs (`reconciler.rs:27-59`). No static Traefik or `cloudflared` config generation; Tailscale entrypoint helper used only in `tests/tests/ingress_workflow.rs:93`. DNS reconciliation is destructive (`cloudflare.rs:155-177`). |
-| 6. Backups and disaster recovery | Partial | Restic backup and restore pass the wipe-and-restore test. Hooks run `sh -c` with no environment (`snapshot.rs:72`), and staging is purged without a `restic check` (`snapshot.rs:87-96`). |
-| 7. Operator CLI and production migration | CLI complete; checklist unchecked | `hl-cli` command surface present (`cli.rs:19-76`). `PLAN.md` "Production Migration Checklist" is a live-host operational checklist, not missing code. It remains `[ ]`, which is honest if the host migration has not happened. |
-| 8. Daemon, webhook, JSON state | Partial | State/audit atomic append work (`state.rs:48-62`, `audit.rs:85-113`); webhook HMAC and IPC are tested (`daemon_workflow`). Backup interval ignores manifest schedule (`main.rs:82`); tunnel digest comparison is never called (`ARCHITECTURE.md:194` vs `scheduler.rs:42-43`). |
-| 9. TUI, log tailer, MCP | Partial | TUI and log tailer are real. MCP read tools are real; mutating tools are stubs (`providers.rs:151-160`). |
-| 10. Web console and extensions | Implemented but all boxes unchecked | Web console (`homelab-d/src/web.rs:83-96`, `hl-web/src/ui/index.html`), `hl-cli plan` (`commands/plan.rs`), and health-gated rollback (`context/deploy.rs:16-18`) exist, yet `PLAN.md:197-205` leaves every Phase 10 checkbox `[ ]`. |
+| Phase                                       | Status                              | Evidence / gap                                                                                                                                                                                                                                                                         |
+| ------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Workspace foundation, `hl-core`, `xtask` | Complete, minor drift               | `Cargo.toml:3-18` defines 13 crates plus `tests` and `xtask`; `AGENTS.md` workspace tree lists 12 and omits `hl-web`. `xtask/src/arch_lint.rs:10-12` scans only `crates/`, not `tests/`.                                                                                               |
+| 1. Vault, TOTP, scoped `.env`               | Complete, partial zeroization       | Vault encrypt/decrypt and TOTP work (`crates/hl-secrets/src/vault.rs:73-123`, `crates/hl-secrets/src/totp.rs`). `VaultData` stores plain `String` (`vault_model.rs:11-17`) and `admin_value` returns a clone (`vault_model.rs:32-35`); only `Drop` zeroizes (`vault_model.rs:90-105`). |
+| 2. Inspection and presets                   | Complete                            | Six builtin presets (`presets.rs:71-129`), custom preset loading (`presets.rs:131-178`), Compose/Dockerfile/env parsers.                                                                                                                                                               |
+| 3. Wizard state machine                     | Complete, non-transactional commit  | Journal-per-transition and resume/discard work (`journal.rs:23-89`). Commit writes `totp.age`, then `vault.age`, then `homelab.toml` as three independent atomic writes (`commit.rs:24-40`); a mid-sequence failure leaves partial state.                                              |
+| 4. Docker lifecycle and override generator  | Complete                            | `hl-docker` render/override/standalone paths covered by `docker_render.rs`.                                                                                                                                                                                                            |
+| 5. Ingress and drift reconciler             | Partial                             | Dynamic Traefik file compiles and repairs (`reconciler.rs:27-59`). No static Traefik or `cloudflared` config generation; Tailscale entrypoint helper used only in `tests/tests/ingress_workflow.rs:93`. DNS reconciliation is destructive (`cloudflare.rs:155-177`).                   |
+| 6. Backups and disaster recovery            | Partial                             | Restic backup and restore pass the wipe-and-restore test. Hooks run `sh -c` with no environment (`snapshot.rs:72`), and staging is purged without a `restic check` (`snapshot.rs:87-96`).                                                                                              |
+| 7. Operator CLI and production migration    | CLI complete; checklist unchecked   | `hl-cli` command surface present (`cli.rs:19-76`). `PLAN.md` "Production Migration Checklist" is a live-host operational checklist, not missing code. It remains `[ ]`, which is honest if the host migration has not happened.                                                        |
+| 8. Daemon, webhook, JSON state              | Partial                             | State/audit atomic append work (`state.rs:48-62`, `audit.rs:85-113`); webhook HMAC and IPC are tested (`daemon_workflow`). Backup interval ignores manifest schedule (`main.rs:82`); tunnel digest comparison is never called (`ARCHITECTURE.md:194` vs `scheduler.rs:42-43`).         |
+| 9. TUI, log tailer, MCP                     | Partial                             | TUI and log tailer are real. MCP read tools are real; mutating tools are stubs (`providers.rs:151-160`).                                                                                                                                                                               |
+| 10. Web console and extensions              | Implemented but all boxes unchecked | Web console (`homelab-d/src/web.rs:83-96`, `hl-web/src/ui/index.html`), `hl-cli plan` (`commands/plan.rs`), and health-gated rollback (`context/deploy.rs:16-18`) exist, yet `PLAN.md:197-205` leaves every Phase 10 checkbox `[ ]`.                                                   |
 
 ---
 
@@ -119,10 +121,11 @@ The hook output is also written to `staging/<stack>/pre_hook.sql` (`snapshot.rs:
 
 **M7. Phase 10 is implemented but unchecked**
 `PLAN.md:197-205` marks the web console, `hl-cli plan`, and health-gated auto-rollback as `[ ]`. All three exist:
+
 - Web console: `crates/homelab-d/src/web.rs:83-96`, `crates/hl-web/src/lib.rs`.
 - Plan: `crates/hl-cli/src/commands/plan.rs`, `commands/plan/{ingress,dns}.rs`.
 - Health gate: `crates/homelab-d/src/context/deploy.rs:16-18` (`HEALTH_WINDOW = 60s`).
-The checkboxes should be updated, or the implementations should be marked partially complete because of C1/H1.
+  The checkboxes should be updated, or the implementations should be marked partially complete because of C1/H1.
 
 **M8. Wizard-created stacks can never auto-deploy**
 `crates/hl-wizard/src/commit/manifest.rs:95-110` always writes `auto_deploy: false` and `branch: None`. No wizard step collects either value. Stacks added through `hl-cli add` or the web console will not react to webhooks (`ensure_auto_deploy` in `crates/homelab-d/src/deploy.rs` requires `auto_deploy`).

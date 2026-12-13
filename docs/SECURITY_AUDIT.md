@@ -4,30 +4,30 @@
 
 ### 1.0 Metadata and Static Checks
 
-| Field | Value |
-|---|---|
-| Repository | homelab-control-plane |
-| Branch | main |
-| Baseline commit | `8e426489f8a8b18fa3eaa8c1791761c9bf5a88c2` (2026-12-11 17:59:12 +0100) |
-| Audit date | 2026-12-11 |
-| Mode | Phase 1, read-only static analysis |
-| Scope | Entire Cargo workspace, `deploy/`, tests, dependency graph |
-| Prior audit | Untracked `AUDIT.md`, carried forward into Sections 6 and 3 |
-| Working tree impact | `SECURITY_AUDIT.md` added only. No source, test, manifest, lock, or deploy file modified. |
+| Field               | Value                                                                                          |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| Repository          | homelab-control-plane                                                                          |
+| Branch              | main                                                                                           |
+| Baseline commit     | `8e426489f8a8b18fa3eaa8c1791761c9bf5a88c2` (2026-12-11 17:59:12 +0100)                         |
+| Audit date          | 2026-12-11                                                                                     |
+| Mode                | Phase 1, read-only static analysis                                                             |
+| Scope               | Entire Cargo workspace, `deploy/`, tests, dependency graph                                     |
+| Prior audit         | `docs/AUDIT.md`, carried forward into Sections 6 and 3                                         |
+| Working tree impact | `docs/SECURITY_AUDIT.md` added only. No source, test, manifest, lock, or deploy file modified. |
 
 Commands executed and observed results:
 
-| Check | Command | Exit | Result |
-|---|---|---|---|
-| Architecture lint | `cargo xtask arch` | 0 | SRP <= 250 lines, no `mod.rs`, centralized tests all pass |
-| Full test suite | `cargo test --workspace --no-fail-fast` | 0 | All test binaries and doctests pass, 0 failures |
-| Advisory scan | `cargo audit` | 1 | 1 vulnerability `RUSTSEC-2026-0620`, 8 allowed warnings |
-| Policy scan | `cargo deny check` | 5 | advisories FAILED, licenses FAILED (no `deny.toml`), bans and sources ok |
-| Unsafe scan | `grep -rn "unsafe"` over `crates/` | 0 | One literal string only, no unsafe blocks |
-| Panic scan | `grep -rn "unwrap()\\|expect(\\|panic!\\|todo!\\|unimplemented!"` | 1 (no matches) | None in non-test code |
-| Marker scan | `grep -rn "TODO\\|FIXME\\|HACK"` | 1 (no matches) | None |
-| Secret literal scan | assignment-shaped token/password/secret scan | 0 | No embedded credentials found |
-| Source size scan | line count over `crates/**/*.rs` | 0 | No file above 250 lines |
+| Check               | Command                                                       | Exit           | Result                                                                   |
+| ------------------- | ------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------ |
+| Architecture lint   | `cargo xtask arch`                                            | 0              | SRP <= 250 lines, no `mod.rs`, centralized tests all pass                |
+| Full test suite     | `cargo test --workspace --no-fail-fast`                       | 0              | All test binaries and doctests pass, 0 failures                          |
+| Advisory scan       | `cargo audit`                                                 | 1              | 1 vulnerability `RUSTSEC-2026-0620`, 8 allowed warnings                  |
+| Policy scan         | `cargo deny check`                                            | 5              | advisories FAILED, licenses FAILED (no `deny.toml`), bans and sources ok |
+| Unsafe scan         | `grep -rn "unsafe"` over `crates/`                            | 0              | One literal string only, no unsafe blocks                                |
+| Panic scan          | `grep -rn "unwrap()\|expect(\|panic!\|todo!\|unimplemented!"` | 1 (no matches) | None in non-test code                                                    |
+| Marker scan         | `grep -rn "TODO\|FIXME\|HACK"`                                | 1 (no matches) | None                                                                     |
+| Secret literal scan | assignment-shaped token/password/secret scan                  | 0              | No embedded credentials found                                            |
+| Source size scan    | line count over `crates/**/*.rs`                              | 0              | No file above 250 lines                                                  |
 
 ### 1.0.1 Backlog
 
@@ -41,24 +41,24 @@ Commands executed and observed results:
 
 Open findings:
 
-| Severity | Open | Resolved |
-|---|---|---|
-| High | 0 | 1 |
-| Medium | 0 | 2 |
-| Low | 0 | 0 |
-| Informational | 0 | 0 |
-| Total | 0 | 3 |
+| Severity      | Open | Resolved |
+| ------------- | ---- | -------- |
+| High          | 0    | 1        |
+| Medium        | 0    | 2        |
+| Low           | 0    | 0        |
+| Informational | 0    | 0        |
+| Total         | 0    | 3        |
 
 Additional ledgers:
 
-| Ledger | Open | Resolved |
-|---|---|---|
-| Findings `F-xx` | 0 | 3 |
-| Live-verification leads `N-xx` | 5 | 0 |
-| Hardening items `H-xx` | 0 | 7 |
-| Backlog `B-xx` | 5 | 0 |
-| Closed prior fixes `C-xx` | 0 | 15 |
-| Rejected candidates `R-xx` | 0 | 6 |
+| Ledger                         | Open | Resolved |
+| ------------------------------ | ---- | -------- |
+| Findings `F-xx`                | 0    | 3        |
+| Live-verification leads `N-xx` | 5    | 0        |
+| Hardening items `H-xx`         | 0    | 7        |
+| Backlog `B-xx`                 | 5    | 0        |
+| Closed prior fixes `C-xx`      | 0    | 15       |
+| Rejected candidates `R-xx`     | 0    | 6        |
 
 ### 1.2 Executive Summary
 
@@ -99,24 +99,24 @@ No evidence of remote code execution, credential leakage, or authentication bypa
 
 ### 2.3 Coverage Ledger
 
-| Area | Files reviewed | Boundary | Result |
-|---|---|---|---|
-| `hl-core` | `layout.rs`, `fs_atomic.rs`, `manifest.rs`, `manifest/route.rs`, `manifest/stack.rs` | Path layout, atomic I/O, manifest model | Covered, no open issue |
-| `hl-inspect` | `source.rs`, parsers | Upstream Compose and Dockerfile input | Covered, no open issue |
-| `hl-wizard` | `session.rs`, `journal.rs`, `engine.rs`, `gates.rs`, `commit.rs`, `commit/manifest.rs`, `data.rs`, `flows/add_stack/validation.rs` | Step state machine, journal, commit | Covered, no open issue |
-| `hl-secrets` | `totp.rs`, `env_writer.rs`, `bundle.rs`, `bundle/archive.rs`, vault | Secret storage, TOTP, recovery bundle | Covered, `H-07` |
-| `hl-docker` | `compose_runner.rs`, `engine.rs`, `render.rs`, `render/*` | Compose generation and execution | Covered, no open issue |
-| `hl-ingress` | `cloudflare.rs`, `cloudflare/client.rs`, `traefik.rs`, `static_config.rs`, `reconciler.rs` | Edge routing, DNS, Access | Covered, `F-01`, `F-02` |
-| `hl-backup` | `runner.rs`, `runtime.rs`, `snapshot/*` | Restic execution, restore | Covered, no open issue |
-| `hl-mcp` | `main.rs`, `tools.rs`, `server.rs`, `providers.rs`, `providers/ipc.rs` | Local tool execution | Covered, no open issue |
-| `homelab-d` | `main.rs`, `web.rs`, `web/*`, `webhook/*`, `ipc.rs`, `state.rs`, `audit.rs`, `deploy/*`, `context/*`, `scheduler.rs`, `git_sync.rs`, `health.rs` | Daemon trust boundaries | Covered, `F-03`, `H-01` to `H-06` |
-| `hl-cli` | `commands/apply.rs`, `commands/backup.rs`, `commands/secret.rs`, `prompts.rs`, `wizard/source.rs` | Operator CLI | Covered, no open issue |
-| `hl-tui` | `snapshot.rs`, `dashboard.rs`, `main.rs` | Local dashboard | Covered, `B-04` via `lru` |
-| `hl-log` | `main.rs` | Local log tailer | Covered, no open issue |
-| `hl-web` | `lib.rs`, `ui/index.html` | Static console shell | Covered, `H-01` |
-| `xtask` | `arch_lint.rs`, `ci` tasks | Build gates | Covered, no open issue |
-| `tests` | `tests/**` | Test fixtures | Covered, no open issue |
-| `deploy/` | `homelab-d.service`, `core-ingress/compose.yml` | Host and ingress deployment | Covered, `F-01`, `F-03`, `B-02` |
+| Area         | Files reviewed                                                                                                                                   | Boundary                                | Result                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | --------------------------------- |
+| `hl-core`    | `layout.rs`, `fs_atomic.rs`, `manifest.rs`, `manifest/route.rs`, `manifest/stack.rs`                                                             | Path layout, atomic I/O, manifest model | Covered, no open issue            |
+| `hl-inspect` | `source.rs`, parsers                                                                                                                             | Upstream Compose and Dockerfile input   | Covered, no open issue            |
+| `hl-wizard`  | `session.rs`, `journal.rs`, `engine.rs`, `gates.rs`, `commit.rs`, `commit/manifest.rs`, `data.rs`, `flows/add_stack/validation.rs`               | Step state machine, journal, commit     | Covered, no open issue            |
+| `hl-secrets` | `totp.rs`, `env_writer.rs`, `bundle.rs`, `bundle/archive.rs`, vault                                                                              | Secret storage, TOTP, recovery bundle   | Covered, `H-07`                   |
+| `hl-docker`  | `compose_runner.rs`, `engine.rs`, `render.rs`, `render/*`                                                                                        | Compose generation and execution        | Covered, no open issue            |
+| `hl-ingress` | `cloudflare.rs`, `cloudflare/client.rs`, `traefik.rs`, `static_config.rs`, `reconciler.rs`                                                       | Edge routing, DNS, Access               | Covered, `F-01`, `F-02`           |
+| `hl-backup`  | `runner.rs`, `runtime.rs`, `snapshot/*`                                                                                                          | Restic execution, restore               | Covered, no open issue            |
+| `hl-mcp`     | `main.rs`, `tools.rs`, `server.rs`, `providers.rs`, `providers/ipc.rs`                                                                           | Local tool execution                    | Covered, no open issue            |
+| `homelab-d`  | `main.rs`, `web.rs`, `web/*`, `webhook/*`, `ipc.rs`, `state.rs`, `audit.rs`, `deploy/*`, `context/*`, `scheduler.rs`, `git_sync.rs`, `health.rs` | Daemon trust boundaries                 | Covered, `F-03`, `H-01` to `H-06` |
+| `hl-cli`     | `commands/apply.rs`, `commands/backup.rs`, `commands/secret.rs`, `prompts.rs`, `wizard/source.rs`                                                | Operator CLI                            | Covered, no open issue            |
+| `hl-tui`     | `snapshot.rs`, `dashboard.rs`, `main.rs`                                                                                                         | Local dashboard                         | Covered, `B-04` via `lru`         |
+| `hl-log`     | `main.rs`                                                                                                                                        | Local log tailer                        | Covered, no open issue            |
+| `hl-web`     | `lib.rs`, `ui/index.html`                                                                                                                        | Static console shell                    | Covered, `H-01`                   |
+| `xtask`      | `arch_lint.rs`, `ci` tasks                                                                                                                       | Build gates                             | Covered, no open issue            |
+| `tests`      | `tests/**`                                                                                                                                       | Test fixtures                           | Covered, no open issue            |
+| `deploy/`    | `homelab-d.service`, `core-ingress/compose.yml`                                                                                                  | Host and ingress deployment             | Covered, `F-01`, `F-03`, `B-02`   |
 
 ## 3. Confirmed Findings
 
@@ -201,18 +201,18 @@ Status: Complete. All confirmed findings `F-01` through `F-03` and hardening ite
 
 Regression test mappings:
 
-| ID | Fix summary | Regression tests |
-|---|---|---|
-| F-01 | Removed host port publication of `websecure`; tunnel reaches Traefik over `proxy-net` | `tests/tests/ingress_workflow/compile.rs` |
-| F-02 | Reconciles and deletes stale managed Access applications; replaces policies to revoke removed identities | `tests/tests/ingress_workflow/access.rs` |
-| F-03 | Dedicated `homelab` service account, Docker group, scoped runtime directory and write paths | `tests/tests/deploy_units.rs` |
-| H-01 | CSP nonce plus nosniff, no-referrer, DENY, and no-store on console responses | `tests/tests/web_console/security.rs` |
-| H-02 | Parsed `SocketAddr` wildcard rejection for every IPv4 and IPv6 spelling | `tests/tests/daemon_workflow/net.rs` |
-| H-03 | Bounded, expiring wizard sessions and zeroizing TOTP seeds with random session ids | `tests/tests/web_console/sessions.rs` |
-| H-04 | `X-GitHub-Delivery` TTL deduplication after HMAC verification | `tests/tests/daemon_workflow/webhook.rs`, `tests/tests/daemon_workflow/replay.rs` |
-| H-05 | Non-Unix TCP IPC rejects non-loopback bind addresses | `tests/tests/daemon_workflow/net.rs` |
-| H-06 | Bearer verification cooldown after repeated failures | `tests/tests/web_console/security.rs` |
-| H-07 | Replay state keyed by seed fingerprint and matched time step; lockout persisted atomically | `tests/tests/secrets_workflow/totp.rs` |
+| ID   | Fix summary                                                                                              | Regression tests                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| F-01 | Removed host port publication of `websecure`; tunnel reaches Traefik over `proxy-net`                    | `tests/tests/ingress_workflow/compile.rs`                                         |
+| F-02 | Reconciles and deletes stale managed Access applications; replaces policies to revoke removed identities | `tests/tests/ingress_workflow/access.rs`                                          |
+| F-03 | Dedicated `homelab` service account, Docker group, scoped runtime directory and write paths              | `tests/tests/deploy_units.rs`                                                     |
+| H-01 | CSP nonce plus nosniff, no-referrer, DENY, and no-store on console responses                             | `tests/tests/web_console/security.rs`                                             |
+| H-02 | Parsed `SocketAddr` wildcard rejection for every IPv4 and IPv6 spelling                                  | `tests/tests/daemon_workflow/net.rs`                                              |
+| H-03 | Bounded, expiring wizard sessions and zeroizing TOTP seeds with random session ids                       | `tests/tests/web_console/sessions.rs`                                             |
+| H-04 | `X-GitHub-Delivery` TTL deduplication after HMAC verification                                            | `tests/tests/daemon_workflow/webhook.rs`, `tests/tests/daemon_workflow/replay.rs` |
+| H-05 | Non-Unix TCP IPC rejects non-loopback bind addresses                                                     | `tests/tests/daemon_workflow/net.rs`                                              |
+| H-06 | Bearer verification cooldown after repeated failures                                                     | `tests/tests/web_console/security.rs`                                             |
+| H-07 | Replay state keyed by seed fingerprint and matched time step; lockout persisted atomically               | `tests/tests/secrets_workflow/totp.rs`                                            |
 
 Verification commands run and observed results:
 
@@ -222,10 +222,10 @@ cargo test --workspace --no-fail-fast
 cargo audit
 ```
 
-| Check | Exit | Result |
-|---|---|---|
-| `cargo xtask arch` | 0 | SRP <= 250 lines, no `mod.rs`, centralized tests all pass |
-| `cargo test --workspace --no-fail-fast` | 0 | All test binaries and doctests pass, 0 failures |
-| `cargo audit` | 1 | 1 documented vulnerability `B-01`, 8 documented warnings `B-04`, no new advisory |
+| Check                                   | Exit | Result                                                                           |
+| --------------------------------------- | ---- | -------------------------------------------------------------------------------- |
+| `cargo xtask arch`                      | 0    | SRP <= 250 lines, no `mod.rs`, centralized tests all pass                        |
+| `cargo test --workspace --no-fail-fast` | 0    | All test binaries and doctests pass, 0 failures                                  |
+| `cargo audit`                           | 1    | 1 documented vulnerability `B-01`, 8 documented warnings `B-04`, no new advisory |
 
 The phase is complete for every `F-xx` and `H-xx`. Live-verification leads `N-01` through `N-05` still require a real Linux host and Cloudflare account.
