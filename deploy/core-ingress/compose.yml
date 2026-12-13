@@ -5,7 +5,7 @@
 # Set TAILSCALE_IP to bind the Tailscale entrypoint on the mesh address.
 services:
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.3@sha256:2cd5cc75530c8d07ae0587c743d23eb30cae2436d07017a5ff78498b1a43d09f
     restart: unless-stopped
     command:
       - --configFile=/etc/traefik/traefik.yml
@@ -27,7 +27,7 @@ services:
       - proxy-net
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
     command: ["tunnel", "--config", "/etc/cloudflared/config.yml", "run"]
     depends_on:

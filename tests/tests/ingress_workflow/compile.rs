@@ -31,6 +31,31 @@ fn core_ingress_does_not_publish_websecure_on_the_host() -> Result<()> {
 }
 
 #[test]
+fn core_ingress_images_are_pinned_by_digest() -> Result<()> {
+    let compose_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/core-ingress/compose.yml");
+    let compose = std::fs::read_to_string(&compose_path)
+        .with_context(|| format!("read {}", compose_path.display()))?;
+    let images = compose
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| line.strip_prefix("image:"))
+        .map(str::trim)
+        .collect::<Vec<_>>();
+    assert!(
+        !images.is_empty(),
+        "compose must declare images:\n{compose}"
+    );
+    for image in images {
+        assert!(
+            image.contains("@sha256:"),
+            "image must be pinned by digest: {image}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn core_ingress_writes_acme_state_and_uses_distinct_internal_ports() -> Result<()> {
     let manifest = make_manifest();
     let static_yaml = hl_ingress::render_static_yaml(&manifest);
