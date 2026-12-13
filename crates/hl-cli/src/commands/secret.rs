@@ -26,6 +26,7 @@ fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let identity = load_identity(layout)?;
     let mut vault = load_vault(layout, &identity)?;
     let scope = choose_scope(layout, prompt)?;
+    require_admin_totp(layout, &identity, &scope, prompt)?;
     let key = prompt.text("Secret key", None)?;
     let key = key.trim();
     if key.is_empty() {
@@ -44,6 +45,7 @@ fn rotate(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let identity = load_identity(layout)?;
     let mut vault = load_vault(layout, &identity)?;
     let scope = choose_scope(layout, prompt)?;
+    require_admin_totp(layout, &identity, &scope, prompt)?;
     let keys = keys_for(&vault, &scope);
     if keys.is_empty() {
         bail!("no secret keys exist in this scope yet; use `hl-cli secret set` first");
@@ -74,6 +76,31 @@ fn list(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
             prompt.message(&format!("  {key}"))?;
         }
     }
+    Ok(())
+}
+
+/// Requires a fresh TOTP code before any admin-scope secret mutation.
+fn require_admin_totp(
+    layout: &PathLayout,
+    identity: &hl_secrets::VaultIdentity,
+    scope: &Scope,
+    prompt: &mut dyn Prompt,
+) -> Result<()> {
+    if !matches!(scope, Scope::Admin) {
+        return Ok(());
+    }
+    let seed = hl_secrets::load_totp(layout, identity)
+        .context("admin secret changes require the TOTP seed from `hl-cli init`")?;
+    let code = prompt.text("Current 6-digit TOTP code", None)?;
+    hl_secrets::TotpGuard::load(layout)
+        .verify(
+            &seed,
+            crate::wizard::TOTP_ISSUER,
+            crate::wizard::TOTP_ACCOUNT,
+            code.trim(),
+            crate::util::now_unix(),
+        )
+        .context("TOTP verification failed for the admin scope")?;
     Ok(())
 }
 
