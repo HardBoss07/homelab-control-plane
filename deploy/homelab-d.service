@@ -22,12 +22,24 @@ Environment=HOMELAB_ROOT=/srv/homelab
 Environment=HOMELAB_D_WEBHOOK_ADDR=127.0.0.1:8787
 Environment=HOMELAB_D_SOCKET=/run/homelab-d/homelab-d.sock
 Environment=RUST_LOG=info
+Environment=MALLOC_ARENA_MAX=2
+MemoryAccounting=true
+TasksMax=256
 
 # Run as a dedicated service account with group-scoped Docker socket access.
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RemoveIPC=true
 ReadWritePaths=/srv/homelab
 RuntimeDirectory=homelab-d
 RuntimeDirectoryMode=0700
