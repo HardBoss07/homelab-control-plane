@@ -9,7 +9,10 @@ pub mod vault;
 pub mod vault_model;
 
 pub use bundle::{export_recovery_bundle, import_recovery_bundle};
-pub use env_writer::{escape_env_value, materialize_stack_env, remove_stack_env, render_env_file};
+pub use env_writer::{
+    escape_env_value, materialize_cf_dns_token, materialize_stack_env, remove_stack_env,
+    render_env_file,
+};
 pub use error::{SecretsError, SecretsResult};
 pub use scoped::{identity_path, load_identity, with_admin_secret, with_stack_secret, with_vault};
 pub use totp::{

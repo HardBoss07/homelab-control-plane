@@ -74,6 +74,11 @@ pub fn render_runtime(
     }
 
     write_dynamic(layout, manifest)?;
+    let tunnel_id = vault
+        .admin_value("CF_TUNNEL_ID")
+        .or_else(|| vault.admin_value("cf_tunnel_id"));
+    hl_ingress::write_core_ingress(layout, manifest, tunnel_id)?;
+    hl_secrets::materialize_cf_dns_token(layout, vault)?;
     Ok(ApplyReport {
         stacks,
         env_files,

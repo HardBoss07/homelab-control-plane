@@ -46,6 +46,20 @@ pub fn materialize_stack_env(
     Ok(target)
 }
 
+/// Writes the Cloudflare DNS API token expected by the Traefik container.
+///
+/// Returns `Ok(false)` when the vault has no non-empty token.
+pub fn materialize_cf_dns_token(layout: &PathLayout, data: &VaultData) -> SecretsResult<bool> {
+    let token = data
+        .admin_value("CF_API_TOKEN")
+        .or_else(|| data.admin_value("cf_api_token"));
+    let Some(token) = token.filter(|value| !value.is_empty()) else {
+        return Ok(false);
+    };
+    atomic_write_secret(&layout.cf_dns_token_path(), token.as_bytes()).map_err(secrets_io)?;
+    Ok(true)
+}
+
 /// Removes a materialized runtime `.env` file after deployment or stack removal.
 pub fn remove_stack_env(layout: &PathLayout, stack: &str) -> SecretsResult<()> {
     let target = layout.runtime_env_dir().join(format!("{stack}.env"));

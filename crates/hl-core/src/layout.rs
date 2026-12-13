@@ -129,6 +129,26 @@ impl PathLayout {
     }
 
     #[must_use]
+    pub fn cloudflared_secrets_dir(&self) -> PathBuf {
+        self.secrets_dir().join("cloudflared")
+    }
+
+    #[must_use]
+    pub fn cf_dns_token_path(&self) -> PathBuf {
+        self.secrets_dir().join("cf_dns_api_token")
+    }
+
+    #[must_use]
+    pub fn cloudflared_credentials_path(&self) -> PathBuf {
+        self.cloudflared_secrets_dir().join("credentials.json")
+    }
+
+    #[must_use]
+    pub fn acme_dir(&self) -> PathBuf {
+        self.stack_data_dir("core-ingress").join("letsencrypt")
+    }
+
+    #[must_use]
     pub fn runtime_stacks_dir(&self) -> PathBuf {
         self.runtime_dir().join("stacks")
     }
@@ -183,6 +203,9 @@ impl PathLayout {
             self.runtime_dir(),
             self.transactions_dir(),
             self.traefik_dir(),
+            self.cloudflared_dir(),
+            self.cloudflared_secrets_dir(),
+            self.acme_dir(),
             self.runtime_stacks_dir(),
             self.data_dir(),
             self.staging_dir(),
@@ -199,6 +222,12 @@ impl PathLayout {
             let perms = fs::Permissions::from_mode(SECRETS_DIR_MODE);
             fs::set_permissions(&secrets, perms).map_err(|source| CoreError::Io {
                 path: secrets,
+                source,
+            })?;
+            let cloudflared = self.cloudflared_secrets_dir();
+            let perms = fs::Permissions::from_mode(SECRETS_DIR_MODE);
+            fs::set_permissions(&cloudflared, perms).map_err(|source| CoreError::Io {
+                path: cloudflared,
                 source,
             })?;
         }
