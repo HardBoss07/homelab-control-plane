@@ -211,7 +211,15 @@ sudo docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 
 `homelab-d` reconciles `dynamic.yml`, Cloudflare Tunnel rules, proxied DNS `CNAME` records, and Cloudflare Access policies at the `ingress.reconcile_interval_secs` cadence (default 60 seconds). Traefik binds `${TAILSCALE_IP}:443:8443` on your Tailscale interface. Traefik forwards `https://control.<your-domain>/webhooks/{provider}` to `http://host.docker.internal:8787`.
 
-> Known limitation: the shipped unit binds the webhook listener to `127.0.0.1:8787`. A Traefik container cannot reach that loopback address through `host.docker.internal`. Until the bind address is changed, provider webhooks fail with a 502 response and automatic deployment on push does not work. See `docs/DEPLOYMENT_READINESS_AUDIT.md` finding C-01.
+The shipped unit binds the webhook listener to `172.17.0.1:8787`, the `docker0` gateway. The Traefik service pins `host.docker.internal` to the same address. Port `8787` is not published on the LAN or the public interface. The bind guard accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` addresses.
+
+If the host firewall is enabled, admit only Docker bridge traffic to the webhook port:
+
+```bash
+sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8787 proto tcp
+```
+
+If `docker0` uses a different subnet, change `HOMELAB_D_WEBHOOK_ADDR` in `/etc/systemd/system/homelab-d.service` and the `host.docker.internal` entry in `/srv/homelab/deploy/core-ingress/compose.yml` to match it. To disable the guard entirely, set `HOMELAB_ALLOW_NON_PRIVATE_BIND=1`. Do not use this override on a public host.
 
 If you skipped service activation during an unprivileged `hl-cli init` run, activate the services manually:
 
@@ -322,7 +330,7 @@ sudo -u homelab hl-cli status
 
 ## 7. Optional: Operator Web Console
 
-`homelab-d` serves a zero-build operator web console. By default, the console binds to your node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. Use a Tailscale or loopback address. The daemon rejects a wildcard address, but it accepts other IP addresses.
+`homelab-d` serves a zero-build operator web console. By default, the console binds to your node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. The daemon accepts only loopback, Tailscale CGNAT (`100.64.0.0/10`), and Docker bridge (`172.16.0.0/12`) addresses. It rejects a LAN address and a wildcard address. To bind another address for troubleshooting, set `HOMELAB_ALLOW_NON_PRIVATE_BIND=1`. This override exposes the console beyond the Tailscale mesh.
 
 1. From a device on your Tailscale network, open:
 
@@ -332,7 +340,7 @@ http://<tailscale-ip>:8443
 
 2. Paste the `WEB_API_TOKEN` generated during `hl-cli init` into the **API token** input in the header.
 3. Use the web console to inspect active routes, stream filtered logs, query `/srv/homelab/logs/events.jsonl`, check host OS pending updates, or trigger TOTP-gated rollbacks and Restic restores.
-4. Run the `init` wizard from the host with `sudo hl-cli init` before you use the web console. The web console does not create the master age identity, so a web `init` session cannot commit on a new host.
+4. Run the `init` wizard from the host with `sudo hl-cli init` before you use the web console. The web console does not create the master age identity. A web `init` start or commit request returns `400 Bad Request` with this instruction when `identity.key` does not exist.
 
 ---
 

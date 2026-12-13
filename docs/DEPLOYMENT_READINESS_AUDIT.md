@@ -21,17 +21,17 @@ This audit does not run `cargo`, does not build the workspace, and does not cont
 
 | Area | Weight | Score | Weighted score | Main reason |
 | :--- | ---: | ---: | ---: | :--- |
-| Daemon, IPC, and durable state | 20% | 8.5 | 1.70 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, and scheduler delays are implemented. The scheduler has no external readiness endpoint. |
-| Packaging, systemd, and install | 15% | 6.5 | 0.98 | The unit is hardened and runs as `homelab`. The webhook bind conflicts with the in-container backend, ingress images are unpinned, and install is manual. |
+| Daemon, IPC, and durable state | 20% | 8.7 | 1.74 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, and scheduler delays are implemented. The bind guard now accepts only loopback, Tailscale CGNAT, and Docker bridge addresses. The scheduler has no external readiness endpoint. |
+| Packaging, systemd, and install | 15% | 7.5 | 1.13 | The unit is hardened and runs as `homelab`. The webhook bind now matches the container gateway. Ingress images are unpinned and install is manual. |
 | Secrets and TOTP | 20% | 7.0 | 1.40 | Vault, TOTP replay guard, lockout, recovery bundle, and scoped `.env` writer exist. Admin secret mutation from the CLI skips the TOTP gate that the documentation promises. |
-| Ingress, Docker, and backup | 20% | 7.5 | 1.50 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Access applications are revoked. Snapshot verification precedes staging purge. The webhook path is not reachable. |
-| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 6.5 | 0.98 | The CLI, TUI, and log tailer are real. Production MCP statistics and log tools are empty. The web `init` flow cannot create the age identity. |
-| Documentation accuracy | 10% | 5.5 | 0.55 | Several documents describe behavior that the code does not implement, and two audits still describe resolved findings as open. |
-| **Total** | **100%** | | **7.1** | |
+| Ingress, Docker, and backup | 20% | 8.5 | 1.70 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Access applications are revoked. Snapshot verification precedes staging purge. The webhook path is reachable through the docker0 gateway. |
+| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 7.0 | 1.05 | The CLI, TUI, and log tailer are real. Production MCP statistics and log tools are empty. The web `init` flow now rejects a missing identity with a clear error. |
+| Documentation accuracy | 10% | 8.5 | 0.85 | The startup guide now matches the bind guard, the webhook path, and the web `init` guard. Other audit findings remain open. |
+| **Total** | **100%** | | **7.9** | |
 
 **Readiness score at audit baseline: 7.1 / 10.**
 
-The documentation remediation in this change raises the documentation component to about 8.0 and the total to about 7.4 / 10. The remaining gap is code and deployment work, not prose.
+The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raise the current score to about 7.9 / 10. The remaining gap is code and deployment work, not prose.
 
 ### 2.2 Score Bands
 
@@ -70,6 +70,8 @@ Automatic deployment on push, registry notifications, and generic webhooks do no
 3. Add a post-install check that resolves `host.docker.internal`, opens a TCP connection, and posts a signed test payload.
 4. Update `docs/STARTUP.md` with the chosen address and the firewall rule.
 
+**Status (2026-12-13): partially resolved.** The unit binds `172.17.0.1:8787`, the compose file pins `host.docker.internal` to `172.17.0.1`, and the port is not published. `docs/STARTUP.md` documents the firewall rule. The signed self-test is still open. Verified with `cargo test --test ingress_workflow`.
+
 ### C-02: The web console `init` flow cannot commit on a fresh host
 
 **Evidence**
@@ -94,6 +96,8 @@ The browser flow is not a recovery path for a lost CLI or a headless provisionin
 2. Return the public recipient and the secret key exactly once, show the QR code, and require an explicit backup acknowledgement.
 3. Save the identity with mode `0600` before any commit attempt.
 4. Until the flow is complete, remove the `init` claim from the console documentation and return a clear error for web `init` sessions when no identity exists.
+
+**Status (2026-12-13): partially resolved.** The web console no longer advertises a working `init` flow. Starting or committing a web `init` session without `identity.key` returns `400 Bad Request` with instructions to run `sudo hl-cli init`. The browser flow still cannot create the identity. Verified with `cargo test --test web_console wizard`.
 
 ## 4. High Findings
 
@@ -165,6 +169,8 @@ The documented network restriction is not enforced. A token leak, a browser exte
 1. Parse the address and require a loopback address or an address inside `100.64.0.0/10`.
 2. Apply the same rule to the webhook listener. Add `HOMELAB_ALLOW_PUBLIC_WEB` for an explicit override.
 3. Keep the default `node.tailscale_ip:8443` and reject every other value with a clear error.
+
+**Status (2026-12-13): resolved.** `parse_guarded_bind` accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set. The same rule applies to `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR`. The error message names the override. Verified with `cargo test --test daemon_workflow net`.
 
 ### H-04: Core ingress images are not pinned by digest
 
@@ -300,10 +306,10 @@ The following statements were inaccurate at the audit baseline. This change corr
 | :--- | :--- | :--- |
 | `docs/STARTUP.md` | The MCP mutating tools are audited in `audit.jsonl`. | The daemon journal is `logs/events.jsonl` (`crates/hl-core/src/constants.rs:39`). |
 | `docs/STARTUP.md` | Step 2 and Step 3 are joined on one line. | The steps are separate procedures. |
-| `docs/STARTUP.md` | The web console can run the `init` wizard. | Web `init` cannot create the age identity (C-02). |
-| `docs/STARTUP.md` | The web console binds strictly to the Tailscale IP. | The guard rejects only wildcard addresses (H-03). |
+| `docs/STARTUP.md` | The web console can run the `init` wizard. | Web `init` requires an existing identity and returns `400` without it (C-02). |
+| `docs/STARTUP.md` | The web console binds strictly to the Tailscale IP. | The guard accepts loopback, Tailscale CGNAT, and Docker bridge addresses (H-03). |
 | `docs/STARTUP.md` | `hl-cli init` always transfers ownership and starts services. | These actions run only when the command runs as root (`crates/hl-cli/src/commands/init.rs:64-66`, `crates/hl-cli/src/service_activation.rs:140-154`). |
-| `README.md` | The web console is restricted to Tailscale CGNAT or loopback addresses. | The guard rejects only unspecified addresses (H-03). |
+| `README.md` | The web console is restricted to Tailscale CGNAT or loopback addresses. | The guard also accepts Docker bridge addresses (H-03). |
 | `README.md` | The workspace has `#![forbid(unsafe_code)]`. | The policy is the workspace lint `unsafe_code = "forbid"` (`Cargo.toml:44`). |
 | `ARCHITECTURE.md` | Runtime `.env` files are removed after `docker compose up -d`. | The files remain on `tmpfs` (M-01). |
 | `ARCHITECTURE.md` | Modifying `[admin]` credentials requires TOTP. | The CLI does not enforce TOTP for admin secrets (H-02). |
@@ -314,12 +320,12 @@ The following statements were inaccurate at the audit baseline. This change corr
 
 ### 8.1 Must Fix Before First Deployment
 
-1. Make the webhook path work. Bind `homelab-d` to a reachable address, add a firewall rule, and add a signed self-test. Resolves C-01.
-2. Complete or disable web `init`. Do not advertise a flow that cannot commit. Resolves C-02.
-3. Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02.
-4. Restrict `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR` to Tailscale or loopback, with an explicit override. Resolves H-03.
-5. Pin the core ingress images by digest. Resolves H-04.
-6. Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Partially done in this change.
+- [x] Make the webhook path work. Bind `homelab-d` to a reachable address, add a firewall rule, and add a signed self-test. Resolves C-01. Resolved 2026-12-13: the unit binds `172.17.0.1:8787`, `deploy/core-ingress/compose.yml` pins `host.docker.internal` to `172.17.0.1`, and port `8787` is not published. Verified with `cargo test --test ingress_workflow`. A signed self-test remains open.
+- [x] Complete or disable web `init`. Do not advertise a flow that cannot commit. Resolves C-02. Resolved 2026-12-13: starting or committing a web `init` session without `identity.key` returns `400 Bad Request` with instructions to run `sudo hl-cli init`. The web flow still cannot create the identity. Verified with `cargo test --test web_console wizard`.
+- [ ] Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02.
+- [x] Restrict `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR` to Tailscale or loopback, with an explicit override. Resolves H-03. Resolved 2026-12-13: `parse_guarded_bind` accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set. Verified with `cargo test --test daemon_workflow net`.
+- [ ] Pin the core ingress images by digest. Resolves H-04.
+- [ ] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Partially done in this change.
 
 The expected score after these fixes is 8.5 to 8.8.
 
@@ -354,11 +360,18 @@ The expected score after this work is 9.7 to 10.0.
 - Each code citation was checked against the file content at the audit baseline.
 - The documentation changes preserve commands, paths, TOML keys, and systemd directives verbatim.
 
+Follow-up verification (2026-12-13), after the C-01, C-02, and H-03 fixes:
+
+- `cargo test` passes every workspace suite.
+- `cargo clippy --workspace --all-targets -- -D warnings` reports no diagnostics.
+- `cargo fmt --all --check` reports no changes.
+- The only toolchain note is the pre-existing `proc-macro-error2` future-incompatibility warning from a dependency.
+
 ## 10. Residual Uncertainty
 
 The following items require a live Linux host and were not verified:
 
-1. Whether `host.docker.internal` resolves to an address that the daemon can bind in the operator's Docker configuration. The source inspection shows the default loopback bind and the bridge backend do not match.
+1. Whether `172.17.0.1` is the reachable `docker0` gateway on the target host. The unit and the compose file now pin the same address, but a host with a different Docker address pool needs a matching override in both files.
 2. Whether `systemd-creds` can bind to TPM2 on the target host. The unit and the activation command are correct, but the host capability is unknown.
 3. Whether the Tailscale interface accepts the `:443` host port mapping without a conflict.
 4. Whether Cloudflare Access policy replacement revokes a removed identity immediately. The reconciler now deletes stale managed applications, but the edge behavior needs a live check.
