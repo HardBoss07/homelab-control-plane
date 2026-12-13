@@ -69,10 +69,10 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 | [x] `GAP-04` | Critical | `hl-secrets`, `hl-wizard`, `hl-cli`              | `init` does not render a QR code for `identity.key` (`AGE-SECRET-KEY-1...`) or require backup confirmation           |
 | [x] `GAP-05` | High     | `hl-wizard`, `hl-cli`, `homelab-d`, `hl-web`     | `TotpEnrollment` does not require verifying a live 6-digit TOTP code before advancing                                |
 | [x] `GAP-06` | High     | `hl-ingress`, `hl-wizard`, `hl-cli`, `homelab-d` | `init` omits guided Cloudflare credential entry, live zone check, and 3-mode tunnel creation/import                  |
-| [ ] `GAP-07` | High     | `hl-wizard`, `hl-cli`                            | `init` does not generate `WEB_API_TOKEN` or automate/verify `systemd-creds`, `homelab-d`, and `core-ingress` startup |
-| [ ] `GAP-08` | High     | `homelab-d`, `example.homelab.toml`              | `cloudflare_runtime` performs a case-sensitive lookup for `CF_*` vault keys                                          |
-| [ ] `GAP-09` | Medium   | `hl-log`, `hl-cli`                               | `hl-log` passes a stale persistent `.env` path, and `hl-cli init` skips `.wizard.tmp` session recovery               |
-| [ ] `GAP-10` | Medium   | `hl-secrets`, `hl-cli`                           | `hl-cli bootstrap` does not archive/restore `cloudflared/credentials.json` or re-render core ingress files           |
+| [x] `GAP-07` | High     | `hl-wizard`, `hl-cli`                            | `init` does not generate `WEB_API_TOKEN` or automate/verify `systemd-creds`, `homelab-d`, and `core-ingress` startup |
+| [x] `GAP-08` | High     | `homelab-d`, `example.homelab.toml`              | `cloudflare_runtime` performs a case-sensitive lookup for `CF_*` vault keys                                          |
+| [x] `GAP-09` | Medium   | `hl-log`, `hl-cli`                               | `hl-log` passes a stale persistent `.env` path, and `hl-cli init` skips `.wizard.tmp` session recovery               |
+| [x] `GAP-10` | Medium   | `hl-secrets`, `hl-cli`                           | `hl-cli bootstrap` does not archive/restore `cloudflared/credentials.json` or re-render core ingress files           |
 
 ---
 
@@ -340,11 +340,11 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-- [ ] **Web Console Token Generation in `AdminCredentials` (Step 9):**
+- [x] **Web Console Token Generation in `AdminCredentials` (Step 9):**
    - Generate a 32-byte random hex `WEB_API_TOKEN` via `hl_wizard::gates::generate_secret(32)`.
    - Display `WEB_API_TOKEN` once in the terminal and require `Confirm("Have you saved WEB_API_TOKEN to your password manager?")` (`true`) before advancing.
    - Optionally ask `Confirm("Configure a GitHub webhook secret now?")` and store `GITHUB_WEBHOOK_SECRET` if requested.
-- [ ] **Post-Commit `ServiceActivation` Gate (`crates/hl-cli/src/commands/init.rs`):**
+- [x] **Post-Commit `ServiceActivation` Gate (`crates/hl-cli/src/commands/init.rs`):**
    - Locate `deploy/homelab-d.service` and `deploy/core-ingress/compose.yml` (checking `/srv/homelab/deploy/` first, then relative `./deploy/`).
    - **When `is_root()` is true:**
      - Create `/etc/credstore.encrypted` (`0700`) and execute:
@@ -372,9 +372,9 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-- [ ] Add a helper `lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str>` in `crates/homelab-d/src/context/secrets.rs` that tries `key`, `key.to_ascii_uppercase()`, and `key.to_ascii_lowercase()`.
-- [ ] Use `lookup_admin` in `cloudflare_runtime` for `cf_api_token_key`, `cf_account_id_key`, `cf_zone_id_key`, and `cf_tunnel_id_key`.
-- [ ] Update `example.homelab.toml` lines 14-17 to use uppercase keys (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`) to match `build_init_manifest`.
+- [x] Add a helper `lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str>` in `crates/homelab-d/src/context/secrets.rs` that tries `key`, `key.to_ascii_uppercase()`, and `key.to_ascii_lowercase()`.
+- [x] Use `lookup_admin` in `cloudflare_runtime` for `cf_api_token_key`, `cf_account_id_key`, `cf_zone_id_key`, and `cf_tunnel_id_key`.
+- [x] Update `example.homelab.toml` lines 14-17 to use uppercase keys (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`) to match `build_init_manifest`.
 
 #### Tests to Add
 
@@ -397,9 +397,9 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-- [ ] In `crates/hl-log/src/main.rs`:
+- [x] In `crates/hl-log/src/main.rs`:
    - Resolve `let env_file = layout.runtime_env_dir().join(format!("{stack}.env"));` and only append `--env-file` when `env_file.is_file()`.
-- [ ] In `crates/hl-cli/src/commands/session.rs` and `crates/hl-cli/src/commands/init.rs`:
+- [x] In `crates/hl-cli/src/commands/session.rs` and `crates/hl-cli/src/commands/init.rs`:
    - Add `offer_init_resume(layout, prompt)` filtering `list_pending_transactions(layout)` where `transaction.session.node_data().is_some()`.
    - Invoke `offer_init_resume` at the start of `crates/hl-cli/src/commands/init.rs` before checking `layout.manifest_path().is_file()`.
 
@@ -422,9 +422,9 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-- [ ] In `crates/hl-secrets/src/bundle.rs`:
+- [x] In `crates/hl-secrets/src/bundle.rs`:
    - Include `secrets/cloudflared/credentials.json` in the recovery bundle archive when present, and restore it with `0600` permissions during `import_recovery_bundle`.
-- [ ] In `crates/hl-cli/src/commands/backup.rs` (`bootstrap`):
+- [x] In `crates/hl-cli/src/commands/backup.rs` (`bootstrap`):
    - After `import_recovery_bundle` and `save_identity`, materialize `cf_dns_api_token`, call `hl_ingress::write_core_ingress` and `hl_ingress::write_dynamic`, ensure `proxy-net` exists via `DockerEngine::ensure_default_proxy_network()`, and print the `systemd-creds encrypt` and `core-ingress` startup commands (or execute them automatically when running as `root`).
 
 #### Tests to Add

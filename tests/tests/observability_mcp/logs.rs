@@ -1,5 +1,6 @@
 use anyhow::Result;
 use hl_log::{LogFilter, Severity, color_code, format_entry, parse_log_line, validate_since};
+use homelab_tests::TestEnv;
 
 #[test]
 fn parses_severity_and_timestamps() -> Result<()> {
@@ -65,6 +66,23 @@ fn formats_with_deterministic_stack_colors() -> Result<()> {
     let colored = format_entry(&entry, true);
     assert!(colored.contains("\u{1b}["));
     assert!(colored.contains("ERROR"));
+    Ok(())
+}
+
+#[test]
+fn runtime_env_file_is_only_used_when_present() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    std::fs::create_dir_all(layout.runtime_env_dir())?;
+    assert!(hl_log::existing_runtime_env(layout, "media").is_none());
+
+    let env_file = layout.runtime_env_dir().join("media.env");
+    std::fs::write(&env_file, "MEDIA_PATH=/srv\n")?;
+    assert_eq!(
+        hl_log::existing_runtime_env(layout, "media"),
+        Some(env_file)
+    );
+    assert!(hl_log::existing_runtime_env(layout, "other").is_none());
     Ok(())
 }
 

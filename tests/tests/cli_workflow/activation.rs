@@ -1,0 +1,64 @@
+use anyhow::Result;
+use hl_cli::service_activation::{
+    activation_commands, containers_running, locate_deploy, systemd_active,
+};
+use std::path::Path;
+
+fn deploy_tree(base: &Path) -> Result<()> {
+    let deploy = base.join("deploy");
+    std::fs::create_dir_all(deploy.join("core-ingress"))?;
+    std::fs::write(deploy.join("homelab-d.service"), "[Unit]\n")?;
+    std::fs::write(deploy.join("core-ingress/compose.yml"), "services: {}\n")?;
+    Ok(())
+}
+
+#[test]
+fn locate_deploy_prefers_root_then_working_directory() -> Result<()> {
+    let root = tempfile::TempDir::new()?;
+    let cwd = tempfile::TempDir::new()?;
+    deploy_tree(root.path())?;
+    deploy_tree(cwd.path())?;
+
+    let found = locate_deploy(root.path(), cwd.path()).expect("root deploy dir wins");
+    assert!(found.unit.starts_with(root.path()));
+    assert!(found.compose.starts_with(root.path()));
+
+    std::fs::remove_dir_all(root.path().join("deploy"))?;
+    let found = locate_deploy(root.path(), cwd.path()).expect("working directory fallback");
+    assert!(found.unit.starts_with(cwd.path()));
+    Ok(())
+}
+
+#[test]
+fn activation_commands_seal_identity_and_start_core_ingress() -> Result<()> {
+    let deploy = tempfile::TempDir::new()?;
+    deploy_tree(deploy.path())?;
+    let paths = locate_deploy(deploy.path(), Path::new(".")).expect("deploy files exist");
+
+    let commands = activation_commands(
+        Path::new("/srv/homelab/secrets/identity.key"),
+        &paths,
+        "100.64.0.10",
+    );
+    let script = commands.join("\n");
+    assert!(script.contains("sudo systemd-creds encrypt --name=age-identity"));
+    assert!(script.contains("/etc/credstore.encrypted/homelab-age.cred"));
+    assert!(script.contains("sudo install -m 0644"));
+    assert!(script.contains("sudo systemctl enable --now homelab-d"));
+    assert!(script.contains("TAILSCALE_IP=100.64.0.10"));
+    assert!(script.contains("docker compose"));
+    assert!(script.contains("pull"));
+    assert!(script.contains("up -d"));
+    Ok(())
+}
+
+#[test]
+fn service_status_helpers_parse_systemctl_and_docker_output() {
+    assert!(systemd_active("active\n"));
+    assert!(!systemd_active("inactive\n"));
+    assert!(!systemd_active("failed\n"));
+
+    let ps = "core-ingress-traefik-1\ncore-ingress-cloudflared-1\n";
+    assert!(containers_running(ps, &["traefik", "cloudflared"]));
+    assert!(!containers_running(ps, &["traefik", "postgres"]));
+}

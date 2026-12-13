@@ -1,6 +1,7 @@
 use anyhow::Result;
 use hl_backup::{BackupCredentials, bootstrap_restore, run_backup};
-use hl_core::{Manifest, atomic_write, atomic_write_str};
+use hl_cli::commands::backup::restore_core_ingress;
+use hl_core::{Manifest, atomic_write, atomic_write_secret, atomic_write_str};
 use hl_ingress::check_local_drift;
 use hl_secrets::{
     TotpSeed, VaultData, export_recovery_bundle, import_recovery_bundle, save_vault, store_totp,
@@ -146,5 +147,61 @@ fn wipe_and_restore_preserves_data_config_and_routes() -> Result<()> {
     let content = std::fs::read_to_string(layout.runtime_env_dir().join("app.env"))?;
     assert!(content.contains("DATABASE_URL="));
     assert!(!content.contains("POSTGRES_PASSWORD"));
+    Ok(())
+}
+
+#[test]
+fn recovery_bundle_preserves_cloudflared_credentials_with_secret_mode() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let identity = vault_identity();
+    let seed = TotpSeed::generate();
+    store_totp(layout, &identity, &seed)?;
+
+    let credentials =
+        br#"{"AccountTag":"account","TunnelSecret":"secret","TunnelID":"tunnel-abc"}"#;
+    atomic_write_secret(&layout.cloudflared_credentials_path(), credentials)?;
+
+    let workspace = tempfile::TempDir::new()?;
+    let passphrase = Zeroizing::new("bundle-passphrase".to_owned());
+    let now = 1_700_000_100_u64;
+    let code = seed.generate_code("Homelab Control Plane", "admin", now)?;
+    let bundle = workspace.path().join("recovery.age");
+    export_recovery_bundle(layout, &identity, &passphrase, &code, now, &bundle)?;
+
+    std::fs::remove_file(layout.cloudflared_credentials_path())?;
+    import_recovery_bundle(layout, &identity, &bundle, &passphrase, &code, now)?;
+
+    let restored = layout.cloudflared_credentials_path();
+    assert_eq!(std::fs::read(&restored)?, credentials.to_vec());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&restored)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "restored credentials must stay private");
+    }
+    Ok(())
+}
+
+#[test]
+fn bootstrap_restore_rerenders_core_ingress_and_cf_token() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let manifest = sample_manifest();
+    let mut vault = VaultData::new();
+    vault.set_admin("CF_API_TOKEN", "cf-token-value");
+    vault.set_admin("CF_TUNNEL_ID", "tunnel-abc");
+
+    restore_core_ingress(layout, &manifest, &vault)?;
+
+    assert!(layout.traefik_static_path().is_file());
+    assert!(layout.traefik_dynamic_path().is_file());
+    assert!(layout.cloudflared_config_path().is_file());
+    let cloudflared = std::fs::read_to_string(layout.cloudflared_config_path())?;
+    assert!(cloudflared.contains("tunnel: tunnel-abc"));
+    assert_eq!(
+        std::fs::read_to_string(layout.cf_dns_token_path())?,
+        "cf-token-value"
+    );
     Ok(())
 }

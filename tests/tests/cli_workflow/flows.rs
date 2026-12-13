@@ -5,8 +5,9 @@ use hl_cli::commands::{add, apply};
 use hl_cli::identity::identity_path;
 use hl_core::{Exposure, Manifest};
 use homelab_d::{DaemonState, DeploymentRecord, TriggerSource};
+use homelab_tests::TestEnv;
 
-use super::common::{ScriptedPrompt, add_script, initialized};
+use super::common::{Reply, ScriptedPrompt, add_script, initialized};
 
 #[test]
 fn init_creates_identity_vault_and_manifest() -> Result<()> {
@@ -26,6 +27,50 @@ fn init_creates_identity_vault_and_manifest() -> Result<()> {
 
     let vault = hl_secrets::load_vault(layout, &identity)?;
     assert_eq!(vault.admin_value("RESTIC_REPOSITORY"), Some("local:/repo"));
+    assert!(
+        vault
+            .admin_value("WEB_API_TOKEN")
+            .is_some_and(|token| token.len() == 64),
+        "init must persist a generated WEB_API_TOKEN"
+    );
+    Ok(())
+}
+
+#[test]
+fn init_resume_detects_interrupted_node_journal_at_saved_step() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let mut session = hl_wizard::WizardSession::start_init("resume-01", 1_700_000_000);
+    session.apply_event(
+        hl_wizard::WizardEvent::HostPrerequisitesVerified { verified: true },
+        None,
+    )?;
+    session.apply_event(
+        hl_wizard::WizardEvent::MasterKeyConfirmed { confirmed: true },
+        None,
+    )?;
+    session.apply_event(
+        hl_wizard::WizardEvent::NodeIdentity {
+            name: "node-resume".into(),
+        },
+        None,
+    )?;
+    hl_wizard::save_session(layout, &session)?;
+
+    let mut prompt = ScriptedPrompt::new(vec![Reply::Select(0)]);
+    let transaction = hl_cli::commands::session::offer_init_resume(layout, &mut prompt)?
+        .expect("interrupted init journal must be offered");
+    assert_eq!(
+        transaction.session.current_step(),
+        Some(hl_wizard::WizardStep::RootDomain)
+    );
+    assert!(prompt.messages().contains("Resuming node initialization"));
+
+    let engine = hl_wizard::WizardEngine::resume(layout.clone(), &transaction.path)?;
+    assert_eq!(
+        engine.session().current_step(),
+        Some(hl_wizard::WizardStep::RootDomain)
+    );
     Ok(())
 }
 

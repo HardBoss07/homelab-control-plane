@@ -110,6 +110,15 @@ fn init_flow_journals_each_step_and_commits_atomically() -> Result<()> {
         Some("s3:https://example.com/bucket")
     );
     assert_eq!(vault.admin_value("CF_TUNNEL_ID"), Some("tunnel-123"));
+    let web_token = vault
+        .admin_value("WEB_API_TOKEN")
+        .expect("init must persist WEB_API_TOKEN");
+    assert_eq!(web_token.len(), 64, "token must be 32 random bytes as hex");
+    assert!(
+        web_token
+            .chars()
+            .all(|character| character.is_ascii_hexdigit())
+    );
     let credentials = std::fs::read_to_string(env.layout().cloudflared_credentials_path())?;
     assert!(credentials.contains("\"TunnelID\":\"tunnel-123\""));
     let totp = load_totp(env.layout(), &identity)?;

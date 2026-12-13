@@ -1,5 +1,7 @@
 //! Guided CLI workflows driven by scripted terminal prompts.
 
+#[path = "cli_workflow/activation.rs"]
+mod activation;
 #[path = "cli_workflow/common.rs"]
 mod common;
 #[path = "cli_workflow/flows.rs"]

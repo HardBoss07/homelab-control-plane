@@ -1,9 +1,55 @@
 use anyhow::Result;
+use hl_secrets::{VaultData, save_vault, vault_identity};
 use homelab_d::{
-    AuditEvent, AuditKind, AuditLogger, DaemonState, DeploymentRecord, MAX_DEPLOYMENTS_PER_STACK,
-    TriggerSource,
+    AuditEvent, AuditKind, AuditLogger, DaemonContext, DaemonState, DeploymentRecord,
+    MAX_DEPLOYMENTS_PER_STACK, TriggerSource,
 };
 use homelab_tests::TestEnv;
+
+use crate::common::{RecordingDeployer, test_manifest};
+
+#[test]
+fn cloudflare_snapshot_accepts_case_insensitive_vault_keys() -> Result<()> {
+    for (manifest_uppercase, vault_uppercase) in [(true, false), (false, true)] {
+        let env = TestEnv::new()?;
+        let layout = env.layout();
+        let identity = vault_identity();
+        hl_cli::identity::save_identity(layout, &identity)?;
+
+        let mut vault = VaultData::new();
+        let key = |name: &str| {
+            if vault_uppercase {
+                name.to_ascii_uppercase()
+            } else {
+                name.to_ascii_lowercase()
+            }
+        };
+        vault.set_admin(key("CF_API_TOKEN"), "token");
+        vault.set_admin(key("CF_ACCOUNT_ID"), "account");
+        vault.set_admin(key("CF_ZONE_ID"), "zone");
+        vault.set_admin(key("CF_TUNNEL_ID"), "tunnel-abc");
+        save_vault(layout, &identity, &vault)?;
+
+        let mut manifest = test_manifest(false);
+        if !manifest_uppercase {
+            manifest.ingress.cf_api_token_key = "cf_api_token".to_owned();
+            manifest.ingress.cf_account_id_key = "cf_account_id".to_owned();
+            manifest.ingress.cf_zone_id_key = "cf_zone_id".to_owned();
+            manifest.ingress.cf_tunnel_id_key = "cf_tunnel_id".to_owned();
+        }
+        let context = DaemonContext::new(
+            layout.clone(),
+            manifest.clone(),
+            std::sync::Arc::new(RecordingDeployer::default()),
+        )?
+        .use_ephemeral_secrets();
+        let runtime = context
+            .cloudflare_snapshot(&manifest)?
+            .expect("Cloudflare runtime must resolve mixed-case keys");
+        assert_eq!(runtime.tunnel_id, "tunnel-abc");
+    }
+    Ok(())
+}
 
 #[test]
 fn state_persists_capped_history_and_previous_digest() -> Result<()> {
