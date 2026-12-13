@@ -48,15 +48,24 @@ pub fn write_core_ingress(
 ) -> IngressResult<()> {
     let traefik = layout.traefik_dir();
     ensure_dir(&traefik)?;
-    atomic_write_str(&layout.traefik_static_path(), &render_static_yaml(manifest))?;
+    write_if_changed(&layout.traefik_static_path(), &render_static_yaml(manifest))?;
     if let Some(tunnel_id) = tunnel_id {
         let cloudflared = layout.cloudflared_dir();
         ensure_dir(&cloudflared)?;
-        atomic_write_str(
+        write_if_changed(
             &layout.cloudflared_config_path(),
             &render_cloudflared_yaml(manifest, tunnel_id),
         )?;
     }
+    Ok(())
+}
+
+/// Rewrites `target` atomically only when its content differs from `contents`.
+fn write_if_changed(target: &Path, contents: &str) -> IngressResult<()> {
+    if std::fs::read_to_string(target).is_ok_and(|existing| existing == contents) {
+        return Ok(());
+    }
+    atomic_write_str(target, contents)?;
     Ok(())
 }
 
