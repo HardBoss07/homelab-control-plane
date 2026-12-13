@@ -28,6 +28,16 @@ pub struct NodeInitData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tailscale_ip: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel_id: Option<String>,
+    #[serde(skip)]
+    pub tunnel_credentials: Option<Zeroizing<String>>,
+    #[serde(skip)]
+    pub cloudflare_credentials: SecretValues,
+    #[serde(default)]
+    pub prerequisites_verified: bool,
+    #[serde(default)]
+    pub master_key_confirmed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restic_repository: Option<String>,
     #[serde(skip)]
     pub totp_seed: Option<Zeroizing<Vec<u8>>>,
@@ -42,6 +52,14 @@ impl fmt::Debug for NodeInitData {
             .field("node_name", &self.node_name)
             .field("root_domain", &self.root_domain)
             .field("tailscale_ip", &self.tailscale_ip)
+            .field("tunnel_id", &self.tunnel_id)
+            .field("tunnel_credentials", &self.tunnel_credentials.is_some())
+            .field(
+                "cloudflare_secret_keys",
+                &self.cloudflare_credentials.keys(),
+            )
+            .field("prerequisites_verified", &self.prerequisites_verified)
+            .field("master_key_confirmed", &self.master_key_confirmed)
             .field("restic_repository", &self.restic_repository)
             .field("totp_enrolled", &self.totp_seed.is_some())
             .field("admin_secret_keys", &self.admin_secrets.keys())

@@ -26,6 +26,10 @@ pub fn commit_session(
     let (manifest, seed) = match &session.data {
         FlowData::InitNode(data) => {
             apply_admin_secrets(&mut vault, &data.admin_secrets);
+            apply_admin_secrets(&mut vault, &data.cloudflare_credentials);
+            if let Some(tunnel_id) = data.tunnel_id.as_deref() {
+                vault.set_admin("CF_TUNNEL_ID", tunnel_id);
+            }
             if let Some(repository) = data.restic_repository.as_deref() {
                 vault.set_admin("RESTIC_REPOSITORY", repository);
             }
@@ -50,6 +54,15 @@ pub fn commit_session(
         None => None,
     };
 
+    layout.ensure_base_dirs()?;
+    if let FlowData::InitNode(data) = &session.data
+        && let Some(credentials) = data.tunnel_credentials.as_deref()
+    {
+        atomic_write_secret(
+            &layout.cloudflared_credentials_path(),
+            credentials.as_bytes(),
+        )?;
+    }
     atomic_write_secret(&layout.vault_path(), &vault_ciphertext)?;
     if let Some(ciphertext) = totp_ciphertext {
         atomic_write_secret(&layout.totp_path(), &ciphertext)?;

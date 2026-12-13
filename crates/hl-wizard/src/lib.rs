@@ -27,3 +27,8 @@ pub use journal::{
 };
 pub use session::WizardSession;
 pub use steps::{ADD_STACK_STEPS, INIT_NODE_STEPS, WizardStep};
+
+/// TOTP issuer label shown in authenticator applications.
+pub const TOTP_ISSUER: &str = "Homelab Control Plane";
+/// TOTP account label shown in authenticator applications.
+pub const TOTP_ACCOUNT: &str = "admin";

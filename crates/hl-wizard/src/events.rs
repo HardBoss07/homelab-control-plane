@@ -10,6 +10,12 @@ use crate::data::FlowData;
 /// Input event applied by a UI adapter at the current wizard step.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum WizardEvent {
+    HostPrerequisitesVerified {
+        verified: bool,
+    },
+    MasterKeyConfirmed {
+        confirmed: bool,
+    },
     NodeIdentity {
         name: String,
     },
@@ -21,6 +27,8 @@ pub enum WizardEvent {
     },
     TotpEnrollment {
         seed: Vec<u8>,
+        verification_code: String,
+        unix_time: u64,
     },
     AdminCredentials {
         secrets: BTreeMap<String, String>,
@@ -45,6 +53,10 @@ pub enum WizardEvent {
         secrets: BTreeMap<String, String>,
         verified: bool,
     },
+    TunnelConfigured {
+        tunnel_id: String,
+        credentials_json: zeroize::Zeroizing<String>,
+    },
     SecretsProvided {
         secrets: BTreeMap<String, String>,
     },
@@ -66,6 +78,8 @@ impl WizardEvent {
     #[must_use]
     pub const fn kind_name(&self) -> &'static str {
         match self {
+            Self::HostPrerequisitesVerified { .. } => "HostPrerequisitesVerified",
+            Self::MasterKeyConfirmed { .. } => "MasterKeyConfirmed",
             Self::NodeIdentity { .. } => "NodeIdentity",
             Self::RootDomain { .. } => "RootDomain",
             Self::TailscaleIp { .. } => "TailscaleIp",
@@ -75,6 +89,7 @@ impl WizardEvent {
             Self::ServicesSelected { .. } => "ServicesSelected",
             Self::ExposureSelected { .. } => "ExposureSelected",
             Self::CloudflareCredentials { .. } => "CloudflareCredentials",
+            Self::TunnelConfigured { .. } => "TunnelConfigured",
             Self::SecretsProvided { .. } => "SecretsProvided",
             Self::VolumesSelected { .. } => "VolumesSelected",
             Self::BackupHookSelected { .. } => "BackupHookSelected",

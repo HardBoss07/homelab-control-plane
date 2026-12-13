@@ -5,9 +5,13 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 pub enum WizardStep {
     // InitNodeFlow
+    HostPrerequisites,
+    MasterKeyBackup,
     NodeIdentity,
     RootDomain,
     TailscaleIp,
+    CloudflareSetup,
+    TunnelSetup,
     TotpEnrollment,
     AdminCredentials,
     // AddStackFlow
@@ -25,9 +29,13 @@ impl WizardStep {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
+            Self::HostPrerequisites => "Host prerequisites",
+            Self::MasterKeyBackup => "Master key backup",
             Self::NodeIdentity => "Node identity",
             Self::RootDomain => "Root domain",
             Self::TailscaleIp => "Tailscale IP",
+            Self::CloudflareSetup => "Cloudflare credentials",
+            Self::TunnelSetup => "Tunnel setup",
             Self::TotpEnrollment => "TOTP enrollment",
             Self::AdminCredentials => "Admin credentials",
             Self::SourceSelection => "Source selection",
@@ -42,10 +50,14 @@ impl WizardStep {
 }
 
 /// Steps executed by `hl-cli init`.
-pub const INIT_NODE_STEPS: [WizardStep; 5] = [
+pub const INIT_NODE_STEPS: [WizardStep; 9] = [
+    WizardStep::HostPrerequisites,
+    WizardStep::MasterKeyBackup,
     WizardStep::NodeIdentity,
     WizardStep::RootDomain,
     WizardStep::TailscaleIp,
+    WizardStep::CloudflareSetup,
+    WizardStep::TunnelSetup,
     WizardStep::TotpEnrollment,
     WizardStep::AdminCredentials,
 ];
