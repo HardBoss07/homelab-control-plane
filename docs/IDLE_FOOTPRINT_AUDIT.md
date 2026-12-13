@@ -2,7 +2,7 @@
 
 ## 1. Executive Summary
 
-This audit examined the idle CPU wakeups, timer cadence, allocation churn, and long-lived memory layout of the `homelab-d` daemon and the `hl-core` shared model layer. It applied four code changes with no change to CLI, IPC, HTTP, webhook, scheduler, deploy, backup, manifest, or security behavior.
+This audit examined the idle CPU wakeups, timer cadence, allocation churn, and long-lived memory layout of the `homelab-d` daemon and the `hl-core` shared model layer. It applied seven changes with no change to CLI, IPC, HTTP, webhook, scheduler, deploy, backup, manifest, or security behavior: five runtime code changes, one dependency feature prune, and one service unit hardening pass.
 
 Key results:
 
@@ -11,6 +11,8 @@ Key results:
 - The scheduled update pass takes one `DaemonState` snapshot per tick instead of one full clone per configured stack.
 - The log SSE stream stats the log file and only reads it when the file grew. An idle connected console no longer rereads the whole log file once per second.
 - The Tokio multi-thread runtime is capped at two worker threads. Idle thread stacks and scheduler state no longer scale with host CPU count.
+- Static ingress config writes now skip identical content, removing about 4 fsyncs per idle minute when the manifest and tunnel are stable.
+- Unused Tokio, axum, and tracing-subscriber features are no longer compiled, and the service unit caps malloc arenas, accounts memory, bounds tasks, and drops unneeded privileges.
 
 Measured facts about layout:
 
@@ -29,7 +31,7 @@ All verification gates pass: `cargo test --workspace`, `cargo clippy --workspace
 - `SECURITY_AUDIT.md`
 - `xtask/src/arch_lint.rs`
 - `Cargo.toml`, `crates/homelab-d/Cargo.toml`
-- `deploy/homelab-d.service` (read only)
+- `deploy/homelab-d.service`
 
 ### 2.2 Code audited
 
@@ -152,6 +154,39 @@ Findings:
 - The post-deploy health gate polls at 5 seconds only while a deploy is in flight. It is not an idle timer.
 - `std::fs` synchronous reads and writes run on Tokio worker threads by design. Moving them to `spawn_blocking` was considered and rejected because it would change the ordering of the reconcile and state writes and widen the diff without reducing wakeups.
 
+#### 3.2.5 Static ingress config writes skip unchanged content
+
+- File: `crates/hl-ingress/src/static_config.rs:44-70`.
+- Before: every reconcile pass rewrote `traefik.yml` and, when a tunnel is configured, `cloudflared/config.yml`. Each `atomic_write_str` performs a write, a file `sync_all`, a rename, and a parent directory `sync_all`. At the default 60-second cadence that is about 4 fsyncs per minute of identical content, plus metadata churn that may make the Traefik file watcher reload.
+- After: `write_core_ingress` renders the desired text first and calls `write_if_changed`, which reads the existing file and returns before writing when the bytes match. A changed manifest, domain, or tunnel ID still triggers the full atomic write.
+- Behavior: file contents and permissions are identical. Only redundant writes and their fsyncs are skipped. `reconcile_local` still returns whether the dynamic config changed, so its contract is unchanged.
+- Estimated idle effect: removes about 4 fsyncs per idle minute when the ingress inputs are stable.
+
+### 3.3 Dependency Feature Pruning
+
+#### 3.3.1 Tokio, axum, and tracing-subscriber use only enabled features
+
+- File: `Cargo.toml:69-78`, `:105`.
+- Tokio moved from `features = ["full"]` to the used set: `rt-multi-thread`, `macros`, `sync`, `time`, `net`, `io-util`, `process`, `signal`, `fs`. `io-std` and `parking_lot` are no longer compiled. The `rt` feature is pulled in by `rt-multi-thread`, so `Builder::new_current_thread` and `tokio::spawn` still work.
+- `axum` dropped the `macros` feature. No handler uses `#[debug_handler]` or a `FromRequest` derive.
+- `tracing-subscriber` dropped the `json` feature. The configured `fmt` subscriber does not emit JSON.
+- Behavior: no runtime path changes. Only unused dependency feature code is removed from the build.
+
+### 3.4 Allocator and systemd Hardening
+
+#### 3.4.1 Service unit bounds arenas, memory accounting, and task count
+
+- File: `deploy/homelab-d.service:24-42`.
+- `MALLOC_ARENA_MAX=2` caps glibc per-thread arenas, which limits retained heap after bursty deploy and backup work.
+- `MemoryAccounting=true` exposes `MemoryCurrent` for measurement without enforcing a limit.
+- `TasksMax=256` bounds thread and process growth from the Tokio blocking pool.
+
+#### 3.4.2 Service unit sandboxing
+
+- File: `deploy/homelab-d.service:33-42`.
+- Added `CapabilityBoundingSet=` (empty), `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `PrivateDevices=true`, `ProtectKernelTunables=true`, `ProtectKernelModules=true`, `ProtectControlGroups=true`, `LockPersonality=true`, `RestrictSUIDSGID=true`, and `RemoveIPC=true`.
+- Child process execution is unaffected: Docker and Git run as unprivileged clients over the Docker socket and filesystem, and they need no capabilities, no devices, and no kernel or cgroup writes.
+
 ## 4. Intentionally Preserved Hotspots
 
 The following were inspected and deliberately left unchanged.
@@ -169,7 +204,7 @@ The following were inspected and deliberately left unchanged.
 5. State file recovery: `crates/homelab-d/src/state.rs:56-112`.
    - Corrupt-state quarantine, backup recovery, and the dual `state.json` plus `state.json.bak` write are unchanged. The backup copy is a recovery guarantee, not a redundant write to trim.
 6. Reconciliation writes: `hl_ingress::reconcile_local`, `write_core_ingress`, and the Cloudflare reconcile call.
-   - These remain unconditional per pass. Making the static Traefik and cloudflared writes conditional on changed content requires editing `hl-ingress`, which is outside this change's allowed file set. See Section 5 for the estimated impact.
+   - The dynamic Traefik file and the Cloudflare API reconcile still run on every pass. Static `traefik.yml` and `cloudflared/config.yml` writes are now content-conditional, so an unchanged input performs no write. See Section 3.2.5.
 7. Webhook HMAC verification, replay cache, bearer comparison, and wildcard bind guards.
    - All security checks run before any early return that could be added for performance.
 8. JSON, TOML, and IPC schemas.
@@ -179,31 +214,17 @@ The following were inspected and deliberately left unchanged.
 
 Ordered by expected idle impact per unit of risk. None were applied.
 
-1. Skip identical ingress config rewrites inside `hl-ingress`. High impact, low risk, outside the allowed file set.
-   - `crates/hl-ingress/src/static_config.rs:44-61` rewrites `traefik.yml` and, when a tunnel is configured, `cloudflared/config.yml` on every reconcile pass. Each `atomic_write_str` performs a write, a file `sync_all`, a rename, and a parent directory `sync_all`. At the default 60-second cadence that is about 4 fsyncs per minute of identical content, plus metadata churn that may make the Traefik file watcher reload.
-   - Recommendation: render first, read the existing file, and skip the write when bytes match. Until then, the daemon keeps the documented reconcile contract.
-2. Reduce `state.json` write amplification. Medium impact, medium risk.
+1. Reduce `state.json` write amplification. Medium impact, medium risk.
    - `reconcile_pass` calls `mark_reconcile(now)`, which rewrites both `state.json` and `state.json.bak` with two fsyncs each, every 60 seconds, because the timestamp changes. Persisting it less often would change `last_reconcile` observed over IPC and the web status endpoint, so it is not behavior-preserving. A future option is a separate small `runtime/timestamps.json` updated in place or a lower frequency with an explicitly documented status semantic.
-3. Prune idle dependency features in `Cargo.toml`. Small to medium impact on binary size and resident code pages, low risk, requires `Cargo.toml` edits.
-   - `tokio` uses `features = ["full"]`. Replace with the used set: `rt-multi-thread`, `macros`, `sync`, `time`, `net`, `io-util`, `process`, `signal`, `fs`. This can drop `io-std` and `parking_lot`.
-   - `tracing-subscriber` enables `json` but the configured `fmt` subscriber does not use it. Drop `json` unless a future structured log sink needs it.
-   - `axum` enables `macros`; confirm whether any handler attribute uses it.
-   - Keep `reqwest` at `default-features = false` with `rustls-tls`; it already avoids OpenSSL.
-4. Allocator tuning without new dependencies. Low to medium impact, low risk, `deploy/` edit.
-   - Set `Environment=MALLOC_ARENA_MAX=2` in `deploy/homelab-d.service` to cap glibc per-thread arenas. This limits retained heap after bursty deploy and backup work.
-   - Optionally call `malloc_trim(0)` after large batch phases. This needs a C binding or `libc`, so it is not proposed for this workspace.
-   - Adding `mimalloc` or `jemalloc` would add a dependency and is forbidden here.
-5. Systemd resource and hardening directives. Low impact on steady RSS, useful as a guardrail, `deploy/` edit.
-   - Add `MemoryAccounting=true`, `MemoryHigh=<measured>`, and `MemoryMax=<measured * 1.5>`. Measure first with `systemctl show -p MemoryCurrent homelab-d` under a real workload. Suggested starting points: `MemoryHigh=64M`, `MemoryMax=128M` may be too tight for concurrent Docker and Restic operations and must be validated.
-   - `TasksMax=` a modest value such as 256 to bound thread and process growth from the Tokio blocking pool.
-   - `CapabilityBoundingSet=` empty, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`, `PrivateDevices=true`, `ProtectKernelTunables=true`, `ProtectKernelModules=true`, `ProtectControlGroups=true`, `LockPersonality=true`, `RestrictSUIDSGID=true`, `RemoveIPC=true`.
+2. Validate memory limits and write-execute denial. Medium risk, `deploy/` edit.
+   - Measure with `systemctl show -p MemoryCurrent homelab-d` under a real workload before adding `MemoryHigh=<measured>` and `MemoryMax=<measured * 1.5>`. Suggested starting points `MemoryHigh=64M` and `MemoryMax=128M` may be too tight for concurrent Docker and Restic operations.
    - `MemoryDenyWriteExecute=true` is likely safe for a pure Rust build with no JIT, but validate against `docker` and `git` child processes before enabling.
    - Avoid `IOSchedulingClass=idle` if deploy latency matters. It would deprioritize state and config writes along with idle work.
-6. Long-lived map retention in `webhook/replay.rs` and `web/sessions.rs`. Very low impact.
+3. Long-lived map retention in `webhook/replay.rs` and `web/sessions.rs`. Very low impact.
    - Entries expire lazily on the next insert, so up to 1,024 delivery ids and 8 sessions can remain resident after traffic stops. Both are small and bounded. A periodic prune would add a wakeup and is not recommended.
-7. SSE poll interval. Not recommended without a behavior decision.
+4. SSE poll interval. Not recommended without a behavior decision.
    - The one-second poll remains. Raising it changes stream latency, which is observable. Filesystem notification would add a dependency and a new failure mode.
-8. Tokio blocking pool sizing. Low impact.
+5. Tokio blocking pool sizing. Low impact.
    - `max_blocking_threads` can be lowered from the default 512 through `Builder` to bound thread growth. Idle blocking threads are reaped after 10 seconds, so this affects peak, not steady idle. Apply only with a concurrency requirement in hand.
 
 ## 6. Verification Evidence
@@ -215,6 +236,8 @@ Commands and observed results:
 ```text
 cargo test --workspace
   exit 0, 51 test suites reported ok, 0 failed
+  includes tests/ingress_workflow.rs: 12 passed, 0 failed
+  includes tests/ingress_workflow/static_write.rs: 2 passed, 0 failed
   includes tests/daemon_workflow.rs: 30 passed, 0 failed
   includes tests/web_console.rs: 16 passed, 0 failed
   includes tests/wizard_workflow.rs: 23 passed, 0 failed
@@ -230,6 +253,11 @@ cargo run -p xtask -- arch
 
 Note: the audit brief named `arch-lint`; the actual subcommand in `xtask/src/main.rs` is `arch`, confirmed by running it.
 
+Integration tests added to cover the conditional static ingress writes:
+
+- `tests/tests/ingress_workflow/static_write.rs:9-36` `unchanged_static_ingress_files_are_not_rewritten`: writes both static files, captures their mtimes, rewrites with identical input, and asserts the mtimes did not move. This proves no write and no fsync occurred.
+- `tests/tests/ingress_workflow/static_write.rs:38-61` `changed_static_ingress_files_are_updated`: changes the domain and tunnel ID, asserts the new content is present and the mtime moved. This proves a real change still writes.
+
 Modified files:
 
 - `crates/homelab-d/src/context.rs`
@@ -238,11 +266,16 @@ Modified files:
 - `crates/homelab-d/src/web/logs.rs`
 - `crates/homelab-d/src/web/routes.rs`
 - `crates/homelab-d/src/main.rs`
+- `crates/hl-ingress/src/static_config.rs`
+- `tests/tests/ingress_workflow/static_write.rs`
+- `Cargo.toml`
+- `deploy/homelab-d.service`
+- `docs/IDLE_FOOTPRINT_AUDIT.md`
 
-No file outside `crates/homelab-d` and this report was modified. No dependency, `Cargo.toml`, `Cargo.lock`, `deploy/`, test, or schema change was made.
+No serde schema, IPC tag, secret path, or observable runtime output changed. No new dependency was added.
 
 ## 7. Residual Risks
 
 - The manifest cache trusts mtime plus size. A same-size rewrite that preserves mtime is not detected until the next real change. This requires filesystem timestamp manipulation and is not a normal CLI write path.
 - The two-worker runtime changes scheduling capacity, not correctness. A future feature that requires many simultaneously blocking synchronous operations should raise the cap deliberately.
-- Idle RSS is dominated by dependency code and thread stacks, so this change set yields modest resident savings on small hosts and larger relative savings on many-core hosts. Binary size and systemd limits are the next lever, and both are deferred to avoid forbidden file edits.
+- Idle RSS is dominated by dependency code and thread stacks, so this change set yields modest resident savings on small hosts and larger relative savings on many-core hosts. Memory limits and write-execute denial remain deferred until they are measured against real Docker and Restic workloads.
