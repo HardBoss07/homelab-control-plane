@@ -12,6 +12,8 @@ mod net;
 mod os_updates;
 #[path = "daemon_workflow/providers.rs"]
 mod providers;
+#[path = "daemon_workflow/refresh.rs"]
+mod refresh;
 #[path = "daemon_workflow/replay.rs"]
 mod replay;
 #[path = "daemon_workflow/rollback.rs"]

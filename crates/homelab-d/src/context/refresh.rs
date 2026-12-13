@@ -27,23 +27,25 @@ impl DaemonContext {
     /// Reloads `homelab.toml` when its mtime or size changed since the last parse.
     ///
     /// The file is still stat'ed on every call, so CLI edits are observed without
-    /// rereading and reparsing the TOML when nothing changed.
-    pub(crate) async fn refresh_manifest(&self) {
+    /// rereading and reparsing the TOML when nothing changed. Returns whether the
+    /// in-memory manifest was replaced.
+    pub async fn refresh_manifest(&self) -> bool {
         let path = self.layout.manifest_path();
         let Ok(metadata) = std::fs::metadata(&path) else {
-            return;
+            return false;
         };
         let stamp = ManifestStamp::of(&metadata);
         if *self.manifest_stamp.lock().await == Some(stamp) {
-            return;
+            return false;
         }
         let Ok(text) = std::fs::read_to_string(&path) else {
-            return;
+            return false;
         };
         let Ok(manifest) = Manifest::from_toml_str(&text) else {
-            return;
+            return false;
         };
         *self.manifest.write().await = Arc::new(manifest);
         *self.manifest_stamp.lock().await = Some(stamp);
+        true
     }
 }
