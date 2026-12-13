@@ -1,15 +1,26 @@
 use anyhow::{Result, bail};
 use hl_core::PathLayout;
+use hl_secrets::VaultIdentity;
 use hl_wizard::WizardEngine;
 
 use crate::host_checks::{chown_homelab_root, is_root};
-use crate::identity::{identity_exists, load_identity, save_identity};
+use crate::identity::{identity_exists, identity_path, load_identity, save_identity};
 use crate::prompts::Prompt;
+use crate::service_activation;
 use crate::util::{new_session_id, now_unix, read_manifest};
 use crate::wizard;
 
 /// Runs the guided node initialization flow and commits the manifest and vault.
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+    if let Some(transaction) = crate::commands::session::offer_init_resume(layout, prompt)? {
+        layout.ensure_base_dirs()?;
+        let identity = ensure_identity(layout, prompt)?;
+        let mut engine = WizardEngine::resume(layout.clone(), &transaction.path)?;
+        wizard::drive(&mut engine, layout, prompt, None).await?;
+        engine.commit(&identity)?;
+        return finish(layout, &identity, prompt);
+    }
+
     if layout.manifest_path().is_file() {
         bail!(
             "{} is already initialized; use `hl-cli add` to onboard stacks",
@@ -23,30 +34,36 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         )?;
     }
 
-    let identity = if identity_exists(layout) {
-        prompt.message("Reusing the age identity saved by a previous attempt.")?;
-        load_identity(layout)?
-    } else {
-        let identity = hl_secrets::vault_identity();
-        save_identity(layout, &identity)?;
-        identity
-    };
-
+    let identity = ensure_identity(layout, prompt)?;
     let mut engine = WizardEngine::start_init(layout.clone(), new_session_id("init"), now_unix())?;
     wizard::drive(&mut engine, layout, prompt, None).await?;
     engine.commit(&identity)?;
-    if is_root() {
-        chown_homelab_root()?;
-    }
+    finish(layout, &identity, prompt)
+}
 
+fn ensure_identity(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<VaultIdentity> {
+    if identity_exists(layout) {
+        prompt.message("Reusing the age identity saved by a previous attempt.")?;
+        load_identity(layout)
+    } else {
+        let identity = hl_secrets::vault_identity();
+        save_identity(layout, &identity)?;
+        Ok(identity)
+    }
+}
+
+fn finish(layout: &PathLayout, identity: &VaultIdentity, prompt: &mut dyn Prompt) -> Result<()> {
     let manifest = read_manifest(layout)?;
-    let vault = hl_secrets::load_vault(layout, &identity)?;
+    let vault = hl_secrets::load_vault(layout, identity)?;
     let tunnel_id = vault
         .admin_value("CF_TUNNEL_ID")
         .or_else(|| vault.admin_value("cf_tunnel_id"));
     hl_ingress::write_core_ingress(layout, &manifest, tunnel_id)?;
     hl_secrets::materialize_cf_dns_token(layout, &vault)?;
     hl_ingress::write_dynamic(layout, &manifest)?;
+    if is_root() {
+        chown_homelab_root()?;
+    }
 
     prompt.message(&format!(
         "Node initialized. Vault recipient: {}",
@@ -54,7 +71,7 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     ))?;
     prompt.message(&format!(
         "Identity key saved to {}. Back it up before adding secrets.",
-        crate::identity::identity_path(layout).display()
+        identity_path(layout).display()
     ))?;
-    Ok(())
+    service_activation::activate(layout, &manifest, &identity_path(layout), prompt)
 }

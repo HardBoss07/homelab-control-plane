@@ -4,11 +4,13 @@ use anyhow::{Context, Result, bail};
 use hl_backup::{
     BackupCredentials, ComposeBootstrapper, SystemRunner, bootstrap_restore, run_backup,
 };
-use hl_core::PathLayout;
+use hl_core::{Manifest, PathLayout};
+use hl_docker::DockerEngine;
 use hl_secrets::{VaultData, VaultIdentity, export_recovery_bundle, import_recovery_bundle};
 
-use crate::identity::{load_identity, save_identity};
+use crate::identity::{identity_path, load_identity, save_identity};
 use crate::prompts::Prompt;
+use crate::service_activation;
 use crate::util::{now_unix, read_manifest};
 
 /// Runs pre-hooks, the Restic snapshot, staging purge, and retention pruning.
@@ -89,6 +91,11 @@ pub async fn bootstrap(
 
     let manifest = read_manifest(layout)?;
     let vault = load_vault(layout, &identity)?;
+    restore_core_ingress(layout, &manifest, &vault)?;
+    let engine = DockerEngine::connect_local()
+        .context("failed to connect to the Docker Engine for bootstrap")?;
+    engine.ensure_default_proxy_network().await?;
+
     let policy = manifest
         .backup
         .as_ref()
@@ -113,6 +120,21 @@ pub async fn bootstrap(
     for stack in report.boot_order {
         prompt.message(&format!("Booted stack '{stack}'."))?;
     }
+    service_activation::activate(layout, &manifest, &identity_path(layout), prompt)
+}
+
+/// Rewrites Traefik, cloudflared, and Cloudflare token files after a restore.
+pub fn restore_core_ingress(
+    layout: &PathLayout,
+    manifest: &Manifest,
+    vault: &VaultData,
+) -> Result<()> {
+    let tunnel_id = vault
+        .admin_value("CF_TUNNEL_ID")
+        .or_else(|| vault.admin_value("cf_tunnel_id"));
+    hl_ingress::write_core_ingress(layout, manifest, tunnel_id)?;
+    hl_ingress::write_dynamic(layout, manifest)?;
+    hl_secrets::materialize_cf_dns_token(layout, vault)?;
     Ok(())
 }
 

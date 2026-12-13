@@ -32,6 +32,31 @@ pub fn offer_resume(
     Ok(pending.into_iter().nth(index))
 }
 
+/// Offers to resume an interrupted node-init session, or returns `None` to start fresh.
+pub fn offer_init_resume(
+    layout: &PathLayout,
+    prompt: &mut dyn Prompt,
+) -> Result<Option<PendingTransaction>> {
+    let pending = init_sessions(layout)?;
+    if pending.is_empty() {
+        return Ok(None);
+    }
+
+    let labels = pending
+        .iter()
+        .map(|transaction| describe(&transaction.session))
+        .collect::<Vec<_>>();
+    let start = labels.len();
+    let mut options = labels;
+    options.push("Start a new node initialization instead".to_owned());
+    let index = prompt.select("Found an interrupted node initialization", &options)?;
+    if index == start {
+        return Ok(None);
+    }
+    prompt.message("Resuming node initialization at the saved step.")?;
+    Ok(pending.into_iter().nth(index))
+}
+
 /// Resumes any pending wizard session and commits it on completion.
 pub async fn resume(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let pending = list_pending_transactions(layout)?;
@@ -91,6 +116,14 @@ pub fn add_stack_sessions(layout: &PathLayout) -> Result<Vec<PendingTransaction>
     Ok(list_pending_transactions(layout)?
         .into_iter()
         .filter(|transaction| transaction.session.add_stack_data().is_some())
+        .collect())
+}
+
+/// Returns pending sessions that belong to the node-init flow.
+pub fn init_sessions(layout: &PathLayout) -> Result<Vec<PendingTransaction>> {
+    Ok(list_pending_transactions(layout)?
+        .into_iter()
+        .filter(|transaction| transaction.session.node_data().is_some())
         .collect())
 }
 
