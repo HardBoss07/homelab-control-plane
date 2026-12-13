@@ -25,18 +25,25 @@ Every file managed by the control plane resides under a single root (`PathLayout
 ├── secrets/                            # Excluded from Git (chmod 0700)
 │   ├── identity.key                    # Master age x25519 private key (chmod 0600)
 │   ├── vault.age                       # Pure-Rust age-encrypted secret store
-│   └── totp.age                        # Encrypted RFC 6238 TOTP secret seed
+│   ├── totp.age                        # Encrypted RFC 6238 TOTP secret seed
+│   ├── cf_dns_api_token                # Cloudflare DNS token file for Traefik ACME (0600)
+│   └── cloudflared/
+│       └── credentials.json            # Cloudflare Tunnel credentials (0600)
 ├── runtime/                            # Ephemeral generated artifacts (rebuilt on apply)
 │   ├── transactions/                   # In-progress *.wizard.tmp crash-recovery files
 │   ├── traefik/
+│   │   ├── traefik.yml                 # Static entrypoints, file provider, and ACME resolver
 │   │   └── dynamic.yml                 # Atomic Traefik file-provider routing config
+│   ├── cloudflared/
+│   │   └── config.yml                  # Tunnel ingress rules
 │   ├── stacks/
 │   │   └── <stack>/
 │   │       ├── compose.yml             # Generated for Dockerfile-only or vendored stacks
-│   │       ├── compose.override.yml    # Generated overlay for upstream compose repos
-│   │       └── .env                    # Scoped environment variables (chmod 0600)
+│   │       └── compose.override.yml    # Generated overlay for upstream compose repos
 │   ├── state.json                      # Atomic JSON deployment history, digests, and timestamps
-│   └── audit.jsonl                     # Append-only JSONL drift and TOTP action audit log
+│   └── state.json.bak                  # Last-good copy used for corruption recovery
+├── logs/
+│   └── events.jsonl                    # Append-only, size-rotated JSONL audit journal
 ├── data/                               # Persistent application state (Restic backup target)
 │   ├── core-ingress/
 │   │   └── letsencrypt/
@@ -45,6 +52,8 @@ Every file managed by the control plane resides under a single root (`PathLayout
 │       └── <volume>/
 └── staging/                            # Temporary pre-backup SQL dumps (purged post-snapshot)
 ```
+
+Scoped runtime `.env` files never touch `/srv/homelab`. They are materialized on `tmpfs` at `/run/homelab-d/env/<stack>.env` (directory `0700`, file `0600`) and removed after `docker compose up -d`.
 
 ---
 
@@ -56,7 +65,7 @@ Upstream repositories and vendored images are never modified. When onboarding a 
 
 1. The control plane clones the repository unmodified into `/srv/homelab/sources/<stack>/`.
 2. `hl-inspect` parses `docker-compose.yml` and `.env.example` to extract service names, internal ports, database images (`postgres`, `mysql`, `mariadb`, `redis`), declared volumes, and required variable names.
-3. `hl-docker` generates `/srv/homelab/runtime/stacks/<stack>/compose.override.yml` and `/srv/homelab/runtime/stacks/<stack>/.env` (`0600`).
+3. `hl-docker` generates `/srv/homelab/runtime/stacks/<stack>/compose.override.yml` and materializes the scoped runtime `.env` on `tmpfs` at `/run/homelab-d/env/<stack>.env` (`0600`).
 4. The override file attaches routed services to the external `proxy-net` bridge network, binds declared volumes to `/srv/homelab/data/<stack>/<volume>`, and injects the scoped `.env` file.
 5. Containers are started via:
 
@@ -105,11 +114,14 @@ Step 4: Scoped Secrets & Auto-Generation (Masked input or auto-generate random s
      v
 Step 5: Persistent Volumes & Database Backup Hook Confirmation
      v
-Atomic Commit:
-  1. Write vault.age.tmp -> sync -> rename to vault.age
-  2. Write homelab.toml.tmp -> sync -> rename to homelab.toml
-  3. Delete *.wizard.tmp
-  4. Notify homelab-d via Unix socket to reconcile
+Atomic Commit (`hl_wizard::commit_session`):
+  1. Render the manifest, vault, and TOTP seed in memory and validate the TOML round-trip
+  2. Write cloudflared/credentials.json (0600) when a tunnel was provisioned
+  3. Write vault.age.tmp -> sync -> rename to vault.age
+  4. Write totp.age.tmp -> sync -> rename to totp.age (init flow only)
+  5. Write homelab.toml.tmp -> sync -> rename to homelab.toml
+  6. Delete *.wizard.tmp
+Then hl-cli writes the static ingress files, materializes the DNS token, and notifies homelab-d to reconcile.
 
 ```
 
@@ -139,14 +151,16 @@ JWT_SECRET = "..."
 
 ```
 
-- **Least Privilege Materialization:** When rendering runtime files for `my_web_app`, `hl-secrets` writes only the keys under `[stacks.my_web_app]` into `/srv/homelab/runtime/stacks/my_web_app/.env` (`chmod 0600`). Stacks never receive `[admin]` credentials or another stack's secrets.
+- **Least Privilege Materialization:** When rendering runtime files for `my_web_app`, `hl-secrets` writes only the keys under `[stacks.my_web_app]` into `/run/homelab-d/env/my_web_app.env` (`chmod 0600`) on `tmpfs`. Stacks never receive `[admin]` credentials or another stack's secrets.
 - **No External Cryptographic Dependencies:** Encryption and decryption use pure-Rust `age::x25519` identities and `age::scrypt` passphrases. No external `gpg` daemon or C libraries are required.
 - **Daemon Key Injection:** On systemd hosts, `homelab-d` receives the master `age` identity key via `LoadCredentialEncrypted` (bound to host TPM2 or host key) and holds it in `Zeroizing` memory.
+- **Per-Operation Decryption:** The daemon never caches plaintext secrets. Every HMAC verification, Cloudflare call, `.env` materialization, and backup decryption runs inside `hl_secrets::with_vault`, which loads the identity, decrypts `vault.age`, invokes the closure, and drops the `Zeroizing` buffers immediately.
 
 ### Standard RFC 6238 TOTP Gate (`totp-rs`)
 
 - During `hl-cli init`, the control plane generates a 20-byte cryptographic seed, encodes it as an `otpauth://` URI and terminal QR code using SHA-1 6-digit TOTP (`totp-rs`), and stores the seed in `/srv/homelab/secrets/totp.age`.
 - Any standard authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, Apple Passwords) is supported.
+- Verification uses `TotpGuard`, which rejects a reused code within the active window, locks out after repeated failures, and persists the failure and replay state so a restart cannot reset a lockout.
 - High-privilege actions require a valid 6-digit TOTP code:
 - Exporting or importing a portable recovery bundle
 - Modifying `[admin]` credentials
@@ -174,40 +188,60 @@ Running `hl-cli export-bundle --output recovery.age` bundles `config/homelab.tom
 | `tailscale`   | `Tailscale Client -> tailscale0 -> traefik -> container`               | Traefik (`tailscale` entrypoint, DNS-01 cert) | Tailscale WireGuard ACLs | Optional split-horizon `A` record (`100.x.y.z`) |
 | `internal`    | `Container -> stack_internal_net -> container`                         | None (internal bridge)                        | Docker network isolation | None                                            |
 
-### Dual-Target Atomic Compilation
+### Multi-Target Atomic Compilation
 
-`hl-ingress` compiles every route defined in `homelab.toml` into two targets simultaneously:
+`hl-ingress` compiles the manifest into four on-disk or remote targets:
 
-1. **Traefik File Provider (`/srv/homelab/runtime/traefik/dynamic.yml`):**
+1. **Traefik Static Configuration (`/srv/homelab/runtime/traefik/traefik.yml`):**
+
+- Declares the `websecure` entrypoint on `:443`, the `tailscale` entrypoint on `:8443`, the file provider watching `/etc/traefik`, and the Cloudflare DNS-01 ACME resolver.
+- Rendered first and written only when the bytes change, so a stable manifest does not rewrite or fsync the file.
+
+2. **Traefik File Provider (`/srv/homelab/runtime/traefik/dynamic.yml`):**
 
 - Generates routers, services, load-balancer backend URLs, and security headers (`HSTS`, `X-Content-Type-Options`, `X-Frame-Options`).
-- Attaches `public` and `zero-trust` routers to the `websecure` entrypoint, and `tailscale` routers strictly to the `tailscale` entrypoint bound to `node.tailscale_ip`.
+- Attaches `public` and `zero-trust` routers to the `websecure` entrypoint, and `tailscale` routers strictly to the `tailscale` entrypoint.
 - Written atomically via `.tmp` rename so Traefik hot-reloads routing tables in milliseconds without container restarts.
 
-2. **Cloudflare Tunnel and DNS Sync:**
+3. **Cloudflared Tunnel Config (`/srv/homelab/runtime/cloudflared/config.yml`):**
+
+- Renders the tunnel ID, credential path, and per-hostname ingress rules. Like the static Traefik file, it is rewritten only when its content differs.
+
+4. **Cloudflare Tunnel and DNS Sync:**
 
 - Pushes the complete ingress rule array for `public` and `zero-trust` routes to `PUT /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations`.
-- Ensures matching proxied `CNAME` records exist in Cloudflare DNS and deletes orphaned DNS records when a route is removed or downgraded to `tailscale` or `internal`.
+- Ensures matching proxied `CNAME` records exist in Cloudflare DNS and deletes only owned tunnel records when a route is removed or downgraded to `tailscale` or `internal`.
 
-3. **Drift Reconciliation Loop:**
+### Drift Reconciliation Loop
 
-- Every 60 seconds, `homelab-d` computes a SHA-256 digest of the desired ingress state and compares it against `runtime/traefik/dynamic.yml` and the live Cloudflare Tunnel configuration endpoint, automatically repairing any drift.
+- Every `ingress.reconcile_interval_secs` (default 60 seconds), `homelab-d` recomputes the desired ingress state, repairs `runtime/traefik/dynamic.yml`, and checks the live Cloudflare Tunnel configuration before writing.
+- The static Traefik and cloudflared files are content-conditional, so an idle, unchanged manifest produces no writes and no fsyncs.
 
 ---
 
 ## 7. Automated Deployments, Lightweight State Persistence, and Backups
 
-### Single-Writer Daemon State (`state.json` + `audit.jsonl`)
+### Single-Writer Daemon State (`state.json` + `logs/events.jsonl`)
 
-Because `homelab-d` is the sole coordinator of background deployments, drift healing, and backups (serving `hl-cli` and `hl-tui` over `/run/homelab-d.sock`), the control plane avoids embedded SQL engines and C dependencies in favor of two human-inspectable files:
+Because `homelab-d` is the sole coordinator of background deployments, drift healing, and backups (serving `hl-cli`, `hl-tui`, and `hl-mcp` over `/run/homelab-d/homelab-d.sock`), the control plane avoids embedded SQL engines and C dependencies in favor of two human-inspectable files:
 
-- **`/srv/homelab/runtime/state.json`:** Written atomically via `hl_core::atomic_write_str` whenever deployment or scheduler state changes. Stores a capped list (last 10 entries per stack) of `DeploymentRecord` items (image references, digests, timestamps) for rollback alongside the latest drift reconciliation and backup timestamps.
-- **`/srv/homelab/runtime/audit.jsonl`:** Opened in append mode (`O_APPEND`) so every drift repair, webhook trigger, and TOTP-verified administrative action is recorded as a newline-delimited JSON event without rewriting prior entries.
+- **`/srv/homelab/runtime/state.json`:** Written atomically via `hl_core::atomic_write_str` whenever deployment or scheduler state changes, with a `state.json.bak` copy for corruption recovery. Stores a capped list (last 10 entries per stack) of `DeploymentRecord` items (image references, digests, timestamps) for rollback alongside the latest drift reconciliation and backup timestamps.
+- **`/srv/homelab/logs/events.jsonl`:** Opened in append mode so every drift repair, webhook delivery, deploy, rollback, backup, integrity check, restore, and TOTP-verified administrative action is recorded as a newline-delimited JSON event. Each append calls `sync_data` before returning. The file rotates at 50 MiB and keeps one archive.
+
+### Daemon Runtime and Concurrency Model
+
+- `homelab-d` starts four long-lived tasks under a Tokio multithread runtime capped at two worker threads (`#[tokio::main(worker_threads = 2)]`): the scheduler, the IPC acceptor, the webhook acceptor, and the web console acceptor. Idle thread and scheduler state no longer scale with host CPU count.
+- `DaemonContext` holds the manifest behind `RwLock<Arc<Manifest>>`. `manifest_snapshot` increments a refcount instead of deep-cloning every stack and route.
+- `refresh_manifest` stats `homelab.toml` and compares its `(modified, len)` stamp with the last successful parse, so a steady-state tick does not reread or reparse the TOML.
+- The scheduled update pass takes one `DaemonState` snapshot per tick instead of one clone per configured stack.
+- The log SSE stream stats each log file and reads only when it grew, so an idle connected console does not reread the whole file every second.
+- Scheduler cadences come from `ingress.reconcile_interval_secs` (default 60 seconds), the manifest backup cron, a weekly Restic integrity check, and a 60 second update tick. All timers use `MissedTickBehavior::Delay`.
+- The systemd unit runs as the dedicated `homelab` user with `SupplementaryGroups=docker`, encrypted age credential injection, and hardening (`ProtectSystem=strict`, `NoNewPrivileges`, empty `CapabilityBoundingSet`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectControlGroups`, `RestrictSUIDSGID`, `RemoveIPC`, `TasksMax=256`, `MALLOC_ARENA_MAX=2`).
 
 ### GitHub Webhook and Registry Pipeline
 
-- `homelab-d` exposes a webhook endpoint (`POST /webhooks/github`) routed via `cloudflared` (or polled on a configurable interval if webhooks are disabled).
-- Incoming webhook payloads are verified using HMAC-SHA256 (`X-Hub-Signature-256`) against `admin.github_webhook_secret`.
+- `homelab-d` exposes provider-specific webhook endpoints (`POST /webhooks/{github,forgejo,registry,generic}`) routed via `cloudflared`, or polls registries on a configured interval when webhooks are disabled.
+- Incoming webhook payloads are authenticated before deserialization using HMAC-SHA256 (`X-Hub-Signature-256`) against the provider secret, and delivery IDs are deduplicated through a bounded replay cache.
 - When a push or package event matches a tracked stack:
 - If `build_mode = "ghcr"`, `hl-docker` runs `docker compose pull` and recreates only the updated stack containers.
 - If `build_mode = "local"`, `hl-docker` fast-forwards `/srv/homelab/sources/<stack>/`, rebuilds the image locally, and recreates the stack containers.
@@ -220,3 +254,40 @@ Because `homelab-d` is the sole coordinator of background deployments, drift hea
 2. `restic backup` snapshots `/srv/homelab/data/` and `/srv/homelab/staging/` to the configured S3, B2, SFTP, or local Restic repository using `admin.restic_password`.
 3. Staging dumps are purged immediately after snapshot verification, and retention policies (`keep-daily`, `keep-weekly`) prune old snapshots.
 4. Automated CI tests execute this full lifecycle inside an ephemeral `TestEnv` `PathLayout`, wipe `data/` and `runtime/`, run `bootstrap_restore`, and assert byte-for-byte file parity and Traefik config hashes.
+
+---
+
+## 8. Workspace Crate Map and Documentation
+
+### Crates
+
+| Crate           | Kind       | Responsibility                                                                                                                                |
+| :-------------- | :--------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hl-core`       | Library    | `homelab.toml` schema, `PathLayout`, allowlist validation, atomic file I/O with parent `sync_all`, shared constants, event journal constants. |
+| `hl-inspect`    | Library    | Static parser for upstream `docker-compose.yml`, `Dockerfile`, and `.env.example`, `${VAR}` scanning, and built-in presets.                   |
+| `hl-wizard`     | Library    | Serializable `init` and `add` state machine with `.wizard.tmp` crash recovery and atomic commit.                                              |
+| `hl-secrets`    | Library    | Pure-Rust `age` vault, `TotpSeed` and replay/lockout `TotpGuard`, recovery bundles, and `tmpfs` `.env` writer.                                |
+| `hl-docker`     | Library    | Docker Engine (`bollard`) lifecycle, Compose override and standalone rendering, image digests, and health checks.                             |
+| `hl-ingress`    | Library    | Static and dynamic Traefik YAML, cloudflared config, and Cloudflare Tunnel, DNS, and Access reconciliation.                                   |
+| `hl-backup`     | Library    | Pre-backup database hooks, Restic runner, weekly integrity check, and deterministic restore engine.                                           |
+| `hl-web`        | Library    | Zero-build embedded HTML, CSS, and JS console assets with per-response CSP nonces.                                                            |
+| `homelab-d`     | Binary     | Axum web console, multi-provider webhook receiver, Unix socket IPC, scheduler, drift reconciler, and backup/update coordinator.               |
+| `hl-cli`        | Binary     | Multiple-choice CLI wizard (`init`, `add`), `plan`/`apply`/`status`/`rollback`, secret management, and recovery tooling.                      |
+| `hl-tui`        | Binary     | Ratatui terminal dashboard for health, routes, and container metrics.                                                                         |
+| `hl-log`        | Binary     | Cross-stack structured log tailer with severity, container, time, and regex filters.                                                          |
+| `hl-mcp`        | Binary     | Model Context Protocol JSON-RPC server over `stdin`/`stdout` backed by the daemon IPC executor.                                               |
+| `xtask`         | Binary     | Workspace automation: `arch` linter, formatter, and `ci` gate.                                                                                |
+| `homelab-tests` | Test crate | Centralized integration and behavior suite under `tests/tests/` using `TestEnv` fixtures.                                                     |
+
+### Documentation
+
+| Document                       | Purpose                                                                      |
+| :----------------------------- | :--------------------------------------------------------------------------- |
+| `AGENTS.md`                    | Engineering rules, workspace layout, and verification gates.                 |
+| `ARCHITECTURE.md`              | This technical design document.                                              |
+| `README.md`                    | Project overview, crate map, installation, CLI reference, and interfaces.    |
+| `docs/STARTUP.md`              | Step-by-step server provisioning and onboarding guide.                       |
+| `docs/SETUP_GAPS.md`           | Implemented turnkey initialization specification and verification reference. |
+| `docs/AUDIT.md`                | Read-only structural audit and plan traceability snapshot.                   |
+| `docs/SECURITY_AUDIT.md`       | Security audit, trust model, findings, and remediation ledger.               |
+| `docs/IDLE_FOOTPRINT_AUDIT.md` | Idle CPU, timer, allocation, and memory footprint audit.                     |

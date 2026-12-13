@@ -5,6 +5,7 @@
 This repository implements a declarative, self-hosted homelab control plane written in Rust. Its purpose is to eliminate manual SSH server administration, scattered `.env` files, manual reverse proxy labeling, and fragile disaster recovery workflows.
 
 Core system invariants:
+
 - **Zero manual file editing:** All configuration, secret management, and service onboarding are driven through guided multiple-choice CLI wizards (`hl-cli`) backed by crash-safe transactional `.tmp` state files.
 - **Zero upstream modifications:** Self-written Git repositories and vendored Docker images are consumed as read-only inputs. The control plane generates thin runtime override files (`compose.override.yml`) and scoped `.env` files without requiring forks or repository changes.
 - **Zero router port forwarding:** Public and Zero Trust traffic enter through outbound `cloudflared` tunnels, while private administrative services bind exclusively to a Tailscale mesh interface with valid DNS-01 TLS certificates.
@@ -23,7 +24,8 @@ homelab-control-plane/
 ├── Cargo.toml
 ├── AGENTS.md
 ├── ARCHITECTURE.md
-├── IDEAS.md
+├── README.md
+├── docs/                   # Setup, audit, and reference documentation
 ├── example.homelab.toml
 ├── crates/
 │   ├── hl-core/            # Manifest models, PathLayout, state diffing, atomic file I/O
@@ -38,7 +40,7 @@ homelab-control-plane/
 │   ├── hl-cli/             # Binary: Interactive multiple-choice CLI wizard and recovery tool
 │   ├── hl-tui/             # Binary: Ratatui live terminal dashboard for health, routes, and metrics
 │   ├── hl-log/             # Binary: Cross-stack structured log tailer and filter
-│   └── hl-web/             # Binary: Embedded web console assets served by homelab-d
+│   ├── hl-web/             # Library: Embedded web console assets served by homelab-d
 ├── tests/                  # Centralized test suite crate (`homelab-tests`)
 │   ├── Cargo.toml
 │   ├── lib.rs              # Shared isolated test fixtures (`TestEnv`)
@@ -56,47 +58,46 @@ homelab-control-plane/
 AI coding agents and human contributors must follow these engineering rules strictly (enforced automatically by `cargo xtask arch`):
 
 1. **Single Responsibility Principle (SRP):**
-* Keep every Rust source file focused on one cohesive responsibility and at or below 250 lines of code.
-* Split large modules into submodules before they exceed 250 lines.
 
+- Keep every Rust source file focused on one cohesive responsibility and at or below 250 lines of code.
+- Split large modules into submodules before they exceed 250 lines.
 
 2. **Module File Naming:**
-* Use modern Rust module paths (`src/foo.rs` paired with `src/foo/bar.rs`).
-* Do not create `mod.rs` files anywhere in the workspace.
 
+- Use modern Rust module paths (`src/foo.rs` paired with `src/foo/bar.rs`).
+- Do not create `mod.rs` files anywhere in the workspace.
 
 3. **Centralized Testing Only:**
-* Place all tests inside the root `tests/tests/` directory using shared fixtures from `tests/lib.rs`.
-* Do not create per-crate `crates/*/tests/` directories and do not put inline `#[cfg(test)]` modules inside source files.
 
+- Place all tests inside the root `tests/tests/` directory using shared fixtures from `tests/lib.rs`.
+- Do not create per-crate `crates/*/tests/` directories and do not put inline `#[cfg(test)]` modules inside source files.
 
 4. **Error Handling:**
-* Library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-mcp`) must define typed error enums using `thiserror`.
-* Binary crates (`homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, `xtask`) may use `anyhow::Result` at the top-level entrypoint.
-* `.unwrap()`, `.expect()`, and `panic!()` are strictly forbidden in non-test code across all crates. Propagate errors explicitly using `?`.
 
+- Library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-mcp`) must define typed error enums using `thiserror`.
+- Binary crates (`homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, `xtask`) may use `anyhow::Result` at the top-level entrypoint.
+- `.unwrap()`, `.expect()`, and `panic!()` are strictly forbidden in non-test code across all crates. Propagate errors explicitly using `?`.
 
 5. **Atomic Filesystem Mutations:**
-* Never overwrite active configuration, secret vaults, or Traefik routing files in place.
-* Write to `<target>.tmp`, flush and sync (`File::sync_all`), and call `std::fs::rename` onto `<target>`.
 
+- Never overwrite active configuration, secret vaults, or Traefik routing files in place.
+- Write to `<target>.tmp`, flush and sync (`File::sync_all`), and call `std::fs::rename` onto `<target>`.
 
 6. **Path Abstraction for CI Testing:**
-* Never hardcode `/srv/homelab` inside library functions.
-* Always resolve paths through `hl_core::PathLayout` so integration and disaster-recovery tests can execute against temporary directories (such as `/tmp/hl-ci-test`).
 
+- Never hardcode `/srv/homelab` inside library functions.
+- Always resolve paths through `hl_core::PathLayout` so integration and disaster-recovery tests can execute against temporary directories (such as `/tmp/hl-ci-test`).
 
 7. **Secret Hygiene:**
-* Never log secret values, environment maps, API tokens, or decrypted vault payloads via `tracing` or `println!`.
-* Wrap sensitive in-memory byte buffers and strings in `zeroize::Zeroizing`.
-* Materialized `.env` files must be written with POSIX mode `0600`, and `/srv/homelab/secrets/` must enforce mode `0700`.
 
+- Never log secret values, environment maps, API tokens, or decrypted vault payloads via `tracing` or `println!`.
+- Wrap sensitive in-memory byte buffers and strings in `zeroize::Zeroizing`.
+- Materialized `.env` files must be written with POSIX mode `0600`, and `/srv/homelab/secrets/` must enforce mode `0700`.
 
 8. **Documentation Style:**
-* Write technical documentation in clear, concise, active-voice English (ASD-STE100 style).
-* Do not use emojis, em dashes, or en dashes in documentation, comments, or CLI output.
 
-
+- Write technical documentation in clear, concise, active-voice English (ASD-STE100 style).
+- Do not use emojis, em dashes, or en dashes in documentation, comments, or CLI output.
 
 ---
 
@@ -105,22 +106,21 @@ AI coding agents and human contributors must follow these engineering rules stri
 When building or extending interactive workflows:
 
 1. **Multiple-Choice First:**
-* Default to structured selection prompts (`Select`, `MultiSelect`, `Confirm` via `inquire`) for all enumerable choices: exposure tiers (`public`, `zero-trust`, `tailscale`, `internal`), build modes (`ghcr`, `local`, `image`), discovered Compose services, volume bindings, and recovery actions.
-* Restrict free-text input strictly to values that cannot be enumerated (Git repository URLs, custom domain names, secret values, passphrases).
 
+- Default to structured selection prompts (`Select`, `MultiSelect`, `Confirm` via `inquire`) for all enumerable choices: exposure tiers (`public`, `zero-trust`, `tailscale`, `internal`), build modes (`ghcr`, `local`, `image`), discovered Compose services, volume bindings, and recovery actions.
+- Restrict free-text input strictly to values that cannot be enumerated (Git repository URLs, custom domain names, secret values, passphrases).
 
 2. **Enforced Prerequisite Gates:**
-* Validate dependencies immediately when a step is answered rather than failing at the end.
-* Example: When a user selects `public` or `zero-trust` exposure during `hl-cli add`, `hl-wizard` immediately checks `vault.age` for valid Cloudflare credentials (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`). If missing, the wizard pauses the stack flow, runs the admin Cloudflare credential sub-flow, verifies the token against the Cloudflare API, saves it, and resumes the stack setup.
 
+- Validate dependencies immediately when a step is answered rather than failing at the end.
+- Example: When a user selects `public` or `zero-trust` exposure during `hl-cli add`, `hl-wizard` immediately checks `vault.age` for valid Cloudflare credentials (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`). If missing, the wizard pauses the stack flow, runs the admin Cloudflare credential sub-flow, verifies the token against the Cloudflare API, saves it, and resumes the stack setup.
 
 3. **Crash-Safe Transactions (`*.wizard.tmp`):**
-* `hl-wizard` must be completely decoupled from terminal I/O (`inquire`) so the same state machine can power `hl-cli`, `hl-tui`, and the future v1.x Web UI.
-* Serialize the state machine to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step transition.
-* Do not mutate `homelab.toml` or `vault.age` until the final confirmation step completes.
-* On startup, `hl-cli` must scan `runtime/transactions/*.wizard.tmp` and offer a multiple-choice prompt to **Resume** or **Discard** any interrupted setup.
 
-
+- `hl-wizard` must be completely decoupled from terminal I/O (`inquire`) so the same state machine can power `hl-cli`, `hl-tui`, and the future v1.x Web UI.
+- Serialize the state machine to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step transition.
+- Do not mutate `homelab.toml` or `vault.age` until the final confirmation step completes.
+- On startup, `hl-cli` must scan `runtime/transactions/*.wizard.tmp` and offer a multiple-choice prompt to **Resume** or **Discard** any interrupted setup.
 
 ---
 

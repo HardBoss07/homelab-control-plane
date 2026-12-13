@@ -61,8 +61,7 @@ The workspace targets Rust `1.100.0` (2024 edition) with `#![forbid(unsafe_code)
 │   ├── traefik/                # Generated traefik.yml and dynamic.yml
 │   ├── cloudflared/            # Generated config.yml
 │   ├── stacks/<stack>/         # Generated compose.yml or compose.override.yml
-│   ├── state.json              # Atomic deployment history and rollback digests
-│   └── audit.jsonl             # Append-only audit log
+│   └── state.json              # Atomic deployment history and rollback digests
 ├── logs/
 │   └── events.jsonl            # Size-rotated control-plane event journal (50 MiB cap)
 ├── data/                       # Persistent application volumes (Restic backup target)
@@ -144,7 +143,7 @@ Supported flags: `--stack` (repeatable), `--container`, `--level` (`trace`, `deb
 
 ### Model Context Protocol Server (`hl-mcp`)
 
-`hl-mcp` is optional and runs on demand over `stdin`/`stdout` without keeping a persistent port open. Read-only tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) redact secret values automatically, while mutating tools (`reconcile_stack`, `trigger_backup`) require a valid 6-digit `totp_code` and record every invocation in `audit.jsonl`.
+`hl-mcp` is optional and runs on demand over `stdin`/`stdout` without keeping a persistent port open. Read-only tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) redact secret values automatically, while mutating tools (`reconcile_stack`, `trigger_backup`) require a valid 6-digit `totp_code` and record every invocation in `logs/events.jsonl`.
 
 ## Development and Verification
 
@@ -156,6 +155,14 @@ cargo xtask fmt    # Format Rust code and normalize line endings
 cargo xtask test   # Run the centralized integration test suite (homelab-tests)
 cargo xtask ci     # Run arch lint, rustfmt check, clippy (-D warnings), and all tests
 ```
+
+## Documentation
+
+- [docs/STARTUP.md](docs/STARTUP.md): server provisioning and onboarding guide.
+- [docs/SETUP_GAPS.md](docs/SETUP_GAPS.md): implemented turnkey initialization specification.
+- [docs/AUDIT.md](docs/AUDIT.md): read-only structural audit snapshot.
+- [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md): security audit, trust model, and remediation ledger.
+- [docs/IDLE_FOOTPRINT_AUDIT.md](docs/IDLE_FOOTPRINT_AUDIT.md): idle CPU, timer, and memory footprint audit.
 
 ## License
 
