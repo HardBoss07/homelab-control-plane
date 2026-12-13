@@ -11,7 +11,9 @@ const DEFAULT_WEBHOOK_ADDR: &str = "127.0.0.1:8787";
 const DEFAULT_WEB_ADDR: &str = "127.0.0.1:8443";
 const WEB_CONSOLE_PORT: u16 = 8443;
 
-#[tokio::main]
+// Two worker threads handle the handful of concurrent webhook, IPC, and web
+// requests without reserving one runtime worker per host CPU on an idle box.
+#[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     init_tracing();
 
