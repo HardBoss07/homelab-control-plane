@@ -60,10 +60,26 @@ fn core_ingress_writes_acme_state_and_uses_distinct_internal_ports() -> Result<(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/core-ingress/compose.yml");
     let compose = std::fs::read_to_string(&compose_path)
         .with_context(|| format!("read {}", compose_path.display()))?;
-    assert!(compose.contains("host.docker.internal:host-gateway"));
+    assert!(
+        compose.contains("host.docker.internal:172.17.0.1"),
+        "Traefik must reach the daemon on the docker0 gateway:\n{compose}"
+    );
+    assert!(
+        !compose.contains("8787"),
+        "the webhook port must not be published on the host:\n{compose}"
+    );
     assert!(compose.contains("443:8443"));
     assert!(
         compose.contains("/srv/homelab/data/core-ingress/letsencrypt:/etc/traefik/letsencrypt:rw")
+    );
+
+    let unit_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/homelab-d.service");
+    let unit = std::fs::read_to_string(&unit_path)
+        .with_context(|| format!("read {}", unit_path.display()))?;
+    assert!(
+        unit.contains("Environment=HOMELAB_D_WEBHOOK_ADDR=172.17.0.1:8787"),
+        "the unit must bind the address pinned in compose:\n{unit}"
     );
     Ok(())
 }

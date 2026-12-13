@@ -11,8 +11,10 @@ services:
       - --configFile=/etc/traefik/traefik.yml
     environment:
       CF_DNS_API_TOKEN_FILE: /run/secrets/cf_dns_api_token
+    # The daemon webhook listener binds the docker0 gateway, not loopback.
+    # Override the address here and in homelab-d.service when docker0 differs.
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:172.17.0.1"
     # Public and Zero Trust traffic enters through cloudflared over proxy-net.
     # Only the Tailscale entrypoint publishes a host port, on the mesh address.
     ports:

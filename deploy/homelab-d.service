@@ -19,7 +19,9 @@ RestartSec=5s
 LoadCredentialEncrypted=age-identity:/etc/credstore.encrypted/homelab-age.cred
 
 Environment=HOMELAB_ROOT=/srv/homelab
-Environment=HOMELAB_D_WEBHOOK_ADDR=127.0.0.1:8787
+# Bind the webhook listener to the docker0 gateway so Traefik can reach it.
+# The webhook guard permits loopback, Tailscale CGNAT, and 172.16.0.0/12 only.
+Environment=HOMELAB_D_WEBHOOK_ADDR=172.17.0.1:8787
 Environment=HOMELAB_D_SOCKET=/run/homelab-d/homelab-d.sock
 Environment=RUST_LOG=info
 Environment=MALLOC_ARENA_MAX=2

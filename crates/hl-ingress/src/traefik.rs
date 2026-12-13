@@ -27,6 +27,9 @@ pub const TAILSCALE_INTERNAL_PORT: u16 = 8443;
 /// DNS resolver used for the ACME DNS-01 challenge.
 pub const DNS_RESOLVER: &str = "1.1.1.1:53";
 /// Host gateway backend for the daemon webhook listener.
+///
+/// `deploy/core-ingress/compose.yml` pins `host.docker.internal` to the
+/// docker0 gateway (`172.17.0.1`), which is the address the unit binds.
 pub const ADMIN_WEBHOOK_BACKEND: &str = "http://host.docker.internal:8787";
 /// Path prefix reserved for provider webhooks.
 pub const ADMIN_WEBHOOK_PATH: &str = "/webhooks";
