@@ -1,0 +1,368 @@
+# Deployment Readiness Audit: homelab-control-plane
+
+## 1. Audit Metadata
+
+| Field | Value |
+| :--- | :--- |
+| Audit date | 2026-12-13 |
+| Repository | homelab-control-plane |
+| Mode | Read-only static inspection plus documentation remediation |
+| Commands run | File reads, content searches, `git status --short` |
+| Compiler commands run | None |
+| Source, test, manifest, deploy, and Cargo files modified | None |
+| Files created | `docs/DEPLOYMENT_READINESS_AUDIT.md` |
+| Files edited | Existing Markdown documentation only |
+
+This audit does not run `cargo`, does not build the workspace, and does not contact Docker, Cloudflare, Restic, or a live Linux host. Every code claim below cites a file and line that existed at the audit baseline. The documentation remediation in this change does not change those code lines.
+
+## 2. Readiness Score
+
+### 2.1 Weighted Rubric
+
+| Area | Weight | Score | Weighted score | Main reason |
+| :--- | ---: | ---: | ---: | :--- |
+| Daemon, IPC, and durable state | 20% | 8.5 | 1.70 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, and scheduler delays are implemented. The scheduler has no external readiness endpoint. |
+| Packaging, systemd, and install | 15% | 6.5 | 0.98 | The unit is hardened and runs as `homelab`. The webhook bind conflicts with the in-container backend, ingress images are unpinned, and install is manual. |
+| Secrets and TOTP | 20% | 7.0 | 1.40 | Vault, TOTP replay guard, lockout, recovery bundle, and scoped `.env` writer exist. Admin secret mutation from the CLI skips the TOTP gate that the documentation promises. |
+| Ingress, Docker, and backup | 20% | 7.5 | 1.50 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Access applications are revoked. Snapshot verification precedes staging purge. The webhook path is not reachable. |
+| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 6.5 | 0.98 | The CLI, TUI, and log tailer are real. Production MCP statistics and log tools are empty. The web `init` flow cannot create the age identity. |
+| Documentation accuracy | 10% | 5.5 | 0.55 | Several documents describe behavior that the code does not implement, and two audits still describe resolved findings as open. |
+| **Total** | **100%** | | **7.1** | |
+
+**Readiness score at audit baseline: 7.1 / 10.**
+
+The documentation remediation in this change raises the documentation component to about 8.0 and the total to about 7.4 / 10. The remaining gap is code and deployment work, not prose.
+
+### 2.2 Score Bands
+
+| Band | Meaning |
+| :--- | :--- |
+| 9.0 to 10.0 | Ready for unattended production. |
+| 8.0 to 8.9 | Ready for a supervised first deployment. |
+| 7.0 to 7.9 | Usable in a homelab with known manual workarounds. |
+| 6.0 to 6.9 | Significant blockers. Do not deploy without fixes. |
+| Below 6.0 | Not deployable. |
+
+## 3. Critical Blockers
+
+### C-01: Webhook traffic cannot reach `homelab-d`
+
+**Evidence**
+
+- `deploy/homelab-d.service:22` sets `Environment=HOMELAB_D_WEBHOOK_ADDR=127.0.0.1:8787`.
+- `crates/hl-ingress/src/traefik.rs:30` sets `ADMIN_WEBHOOK_BACKEND` to `http://host.docker.internal:8787`.
+- `crates/hl-ingress/src/traefik.rs:110` uses that constant as the admin webhook service URL.
+- `deploy/core-ingress/compose.yml:14-15` adds `host.docker.internal:host-gateway` to the Traefik container.
+- `crates/homelab-d/src/net.rs:13-15` rejects a wildcard bind but accepts a loopback bind.
+
+**Failure scenario**
+
+Cloudflare sends a GitHub delivery to `https://control.<domain>/webhooks/github`. Cloudflared forwards it to Traefik. Traefik connects to `host.docker.internal:8787`. On Linux, `host.docker.internal` resolves to the host bridge address, not to `127.0.0.1`. The daemon listens only on `127.0.0.1:8787`. The connection is refused, and the provider sees a 502 response.
+
+**Impact**
+
+Automatic deployment on push, registry notifications, and generic webhooks do not work on the documented default deployment. Manual `hl-cli apply` and scheduled updates still work. A failed webhook is easy to miss because the daemon stays healthy.
+
+**Fix**
+
+1. Bind the webhook listener to an address that the Traefik container can reach, for example the `proxy-net` gateway address. Add a firewall rule that admits only the Docker bridge subnet.
+2. Or add a small reverse proxy on `proxy-net` that forwards to the daemon and is the only consumer of the loopback listener.
+3. Add a post-install check that resolves `host.docker.internal`, opens a TCP connection, and posts a signed test payload.
+4. Update `docs/STARTUP.md` with the chosen address and the firewall rule.
+
+### C-02: The web console `init` flow cannot commit on a fresh host
+
+**Evidence**
+
+- `crates/homelab-d/src/main.rs:24-31` stops the daemon when `homelab.toml` is missing. The web console cannot start before `hl-cli init` writes a manifest.
+- `crates/homelab-d/src/web/wizard.rs:34` starts the `init` flow.
+- `crates/homelab-d/src/web/wizard.rs:75-76` loads the existing identity at commit time.
+- `crates/hl-cli/src/commands/init.rs:44-52` is the only path that generates and saves the age identity.
+- `crates/homelab-d/src/web/wizard.rs:152-154` returns only an event template for the master key step. It does not return a key, a recipient, or a QR code.
+
+**Failure scenario**
+
+An operator opens the web console on a new host, starts `init`, and completes all steps. The commit endpoint calls `load_identity`. No identity file exists. The request fails with an internal error. The session journal remains, and the operator cannot finish the flow from the browser. On a host with no manifest, the daemon does not start, so the web console is not reachable at all.
+
+**Impact**
+
+The browser flow is not a recovery path for a lost CLI or a headless provisioning session. It also contradicts `docs/STARTUP.md`, which says the console can run the `init` wizard.
+
+**Fix**
+
+1. Generate the identity on the server when the `init` session starts, or add a dedicated identity step.
+2. Return the public recipient and the secret key exactly once, show the QR code, and require an explicit backup acknowledgement.
+3. Save the identity with mode `0600` before any commit attempt.
+4. Until the flow is complete, remove the `init` claim from the console documentation and return a clear error for web `init` sessions when no identity exists.
+
+## 4. High Findings
+
+### H-01: Production MCP statistics and log tools return empty data
+
+**Evidence**
+
+- `crates/hl-mcp/src/server.rs:42` wires `StaticStatsProvider::default()`, which has no entries.
+- `crates/hl-mcp/src/server.rs:43` wires `FileLogProvider`.
+- `crates/hl-mcp/src/providers.rs:76` reads `runtime/logs/<stack>.log`.
+- No production code writes `runtime/logs/<stack>.log`. The daemon journal is `/srv/homelab/logs/events.jsonl` (`crates/hl-core/src/constants.rs:39`).
+- The unit test suite injects real providers through `with_stats` and `with_logs` (`crates/hl-mcp/src/server.rs:66-77`), so the empty default is not covered.
+
+**Failure scenario**
+
+An AI client calls `get_container_stats` or `tail_logs` against a real host. The tool returns an empty list and `isError: false`. The client reports that no containers or logs exist.
+
+**Impact**
+
+The advertised diagnostic interface is misleading. An operator may conclude that stacks are down or that logs are missing when the real fault is the provider wiring.
+
+**Fix**
+
+1. Add a Docker-backed `StatsProvider` in `hl-docker` and wire it in `McpServer::new`.
+2. Add a Docker-backed log provider, or write per-stack log files under `runtime/logs` from the daemon.
+3. Return an explicit error when a provider is not configured, rather than an empty success.
+
+### H-02: Admin secret mutation is not TOTP-gated
+
+**Evidence**
+
+- `crates/hl-cli/src/commands/secret.rs:25-41` implements `secret set` without a TOTP prompt or verification.
+- `crates/hl-cli/src/commands/secret.rs:43-61` implements `secret rotate` without a TOTP prompt or verification.
+- `ARCHITECTURE.md:168` acknowledges that the CLI does not enforce a TOTP gate for these two commands.
+
+**Failure scenario**
+
+A local user with access to the `homelab` account and the age identity runs `hl-cli secret set`, selects the admin scope, and overwrites `WEB_API_TOKEN`, a Cloudflare token, or a webhook secret. No second factor is requested.
+
+**Impact**
+
+The documented high-privilege control is absent on the path that changes ingress and webhook credentials. An attacker who reaches the service account can lock out the operator or redirect ingress without a TOTP code.
+
+**Fix**
+
+1. Require a current TOTP code before any admin-scope `secret set` or `secret rotate`.
+2. Reuse `TotpGuard` so replay and lockout rules apply.
+3. Keep stack-scope secret edits frictionless, or gate them behind a separate policy.
+4. Alternatively, remove the claim from `ARCHITECTURE.md` and document the actual trust model.
+
+### H-03: The web console bind guard accepts any non-wildcard address
+
+**Evidence**
+
+- `crates/homelab-d/src/main.rs:100-103` reads `HOMELAB_WEB_ADDR` and calls `parse_guarded_bind` with `allow_unspecified = false`.
+- `crates/homelab-d/src/net.rs:9-16` rejects only the unspecified address.
+- At the audit baseline, `README.md` stated that the console is restricted to Tailscale CGNAT or loopback addresses.
+
+**Failure scenario**
+
+An operator sets `HOMELAB_WEB_ADDR=192.168.1.10:8443` to troubleshoot. The daemon accepts the address and binds the console to the LAN interface. The bearer token and TOTP still apply, but the admin surface is now reachable from the LAN.
+
+**Impact**
+
+The documented network restriction is not enforced. A token leak, a browser extension, or a misconfigured reverse proxy exposes the console beyond the Tailscale mesh.
+
+**Fix**
+
+1. Parse the address and require a loopback address or an address inside `100.64.0.0/10`.
+2. Apply the same rule to the webhook listener. Add `HOMELAB_ALLOW_PUBLIC_WEB` for an explicit override.
+3. Keep the default `node.tailscale_ip:8443` and reject every other value with a clear error.
+
+### H-04: Core ingress images are not pinned by digest
+
+**Evidence**
+
+- `deploy/core-ingress/compose.yml:8` uses `traefik:v3.3`.
+- `deploy/core-ingress/compose.yml:28` uses `cloudflare/cloudflared:latest`.
+- `docs/SECURITY_AUDIT.md` records this as backlog item `B-02`.
+
+**Failure scenario**
+
+The upstream tag is retagged, compromised, or broken. The next `docker compose pull` changes the ingress data plane or the Cloudflare Access enforcement point without a manifest change.
+
+**Impact**
+
+A supply-chain event or an accidental upstream break takes down ingress or weakens Access enforcement. There is no digest record for rollback.
+
+**Fix**
+
+1. Pin both images by digest in `deploy/core-ingress/compose.yml`.
+2. Add a documented update procedure with a tested previous digest.
+3. Add a CI check that rejects floating tags in `deploy/`.
+
+### H-05: `--root` is not honored by the init checks and the core ingress templates
+
+**Evidence**
+
+- `crates/hl-cli/src/host_checks.rs:28-29` stats `/srv/homelab`.
+- `crates/hl-cli/src/host_checks.rs:146-153` creates and chowns `/srv/homelab`.
+- `deploy/core-ingress/compose.yml:21-23` and `:34-35` mount `/srv/homelab` paths.
+- `README.md:100` states that `--root <PATH>` overrides the default for the CLI tools.
+
+**Failure scenario**
+
+An operator runs `hl-cli --root /opt/homelab init`. The wizard verifies and repairs `/srv/homelab`, not `/opt/homelab`. The committed manifest and vault live under `/opt/homelab`, but the service unit and ingress compose file still reference `/srv/homelab`.
+
+**Impact**
+
+A non-default root produces mixed state and a service that cannot read its manifest or secrets. The `--root` flag is safe for read-only commands, not for `init`, `apply`, or activation.
+
+**Fix**
+
+1. Pass the root into `HostStatus` and `auto_install` and replace the hardcoded paths.
+2. Render the ingress compose file from `PathLayout` instead of storing absolute paths in a static file.
+3. Or document `--root` as a test-only feature and reject it for `init` and activation.
+
+## 5. Medium and Low Findings
+
+### M-01: Scoped `.env` files are not removed after start
+
+At the audit baseline, `ARCHITECTURE.md` stated that runtime `.env` files are removed after `docker compose up -d`. `crates/homelab-d/src/context/env.rs:24` writes the file. No code removes it. The file remains on `tmpfs` with mode `0600` until the daemon stops or the host reboots. This change corrects the document.
+
+Impact: the documentation overstates the secret lifetime. The file is still protected by `tmpfs` and mode `0600`, so the practical risk is small.
+
+Fix: correct the document, or unlink the file after the containers start and after every operation that needs it.
+
+### M-02: The backup cron parser has a partial fallback
+
+`crates/homelab-d/src/scheduler.rs:32` defines `FALLBACK_BACKUP_INTERVAL_SECS` as six hours. `crates/homelab-d/src/scheduler.rs:42` logs a warning when the expression has the wrong field count. The resolved interval is not exposed through the status endpoint, so an operator cannot confirm the active cadence without reading the journal. Some valid cron shapes also fall back because the parser supports only common daily, weekly, hourly, and per-minute forms (`crates/homelab-d/src/scheduler.rs:34-37`).
+
+Fix: expose the resolved interval in the status response, and reject or warn on valid but unsupported expressions instead of falling back silently.
+
+### M-03: `homelab-d` has no external readiness probe
+
+`crates/homelab-d/src/main.rs:16-45` starts the scheduler and the three listeners. `crates/hl-cli/src/service_activation.rs:187-204` checks `systemctl is-active` and the presence of the `traefik` and `cloudflared` containers. It does not call `/api/status`, the IPC socket, or the webhook endpoint.
+
+Impact: a daemon that starts but cannot read the vault, bind the socket, or parse the manifest can pass the installation check.
+
+Fix: add an unauthenticated loopback-only `/healthz` endpoint and check it after `systemctl enable --now`.
+
+### M-04: TOTP and bearer failure counters are partially in memory
+
+`crates/homelab-d/src/web.rs:39-42` keeps bearer failure state in memory. A daemon restart clears the cooldown. `TotpGuard` persists its own state (`crates/hl-secrets/src/totp/guard.rs`), but the web bearer guard does not.
+
+Impact: an attacker can reset the bearer cooldown with a daemon restart. The token is operator-chosen, so the exposure is limited.
+
+Fix: persist the bearer failure state, or add a small fixed delay on failure.
+
+### M-05: Dependency advisory remains open
+
+`docs/SECURITY_AUDIT.md` records `RUSTSEC-2026-0620` for `curve25519-dalek 4.1.3` through `age`. The default build does not enable the affected AVX-512 backend. The advisory cannot be removed without an `age` update.
+
+Impact: low for the default build. A future toolchain or feature change could enable the affected path.
+
+Fix: track the `age` release that pulls a fixed `curve25519-dalek`, and add a CI advisory gate with a documented allow list.
+
+### M-06: Recovery bundle import trusts the archive contents after path validation
+
+`crates/hl-secrets/src/bundle/archive.rs` validates entry paths and rejects traversal, and the security audit records this as `R-05`. The restored `config/` and `secrets/` still overwrite the target tree. A corrupt or malicious bundle from an untrusted source can replace the manifest and vault.
+
+Impact: the operator must trust the bundle source. The bundle is passphrase-encrypted and TOTP-gated, so this is a trust-boundary note, not a defect.
+
+Fix: verify the bundle with an authenticated digest, or restore into a staging directory and require an explicit confirmation before activation.
+
+### M-07: The CLI does not validate secret key names
+
+`crates/hl-cli/src/commands/secret.rs:29-38` accepts a free-text key and stores it in the vault. The key is later serialized into TOML and joined into an `.env` line. The TOML serializer escapes the key, but a key with `=` or a newline can produce a confusing `.env` entry.
+
+Impact: low. The operator controls the key, and the value is not printed.
+
+Fix: require `[A-Za-z_][A-Za-z0-9_]*` for secret keys and reject duplicates with a clear message.
+
+### M-08: `hl-cli init` requires a preinstalled `homelab-d` binary
+
+`crates/hl-cli/src/service_activation.rs:111-120` runs `systemctl enable --now homelab-d` after installing the unit. It does not verify that `/usr/local/bin/homelab-d` exists.
+
+Impact: a missed binary install produces a failed unit and a partially activated host. The operator sees a `systemctl` error, but the wizard has already committed the manifest and vault.
+
+Fix: check the binary path before activation and print the install command when it is missing.
+
+## 6. Missing Features
+
+The following features are absent or incomplete. They are ordered by deployment impact.
+
+1. A one-command installer that creates the `homelab` user, installs binaries and `deploy/`, seals the credential, and enables the unit.
+2. A web `init` flow that can create and back up the age identity.
+3. A webhook self-test and a reachable default webhook bind.
+4. Real MCP statistics and log providers.
+5. TOTP enforcement for admin secret mutation in the CLI.
+6. A loopback-only health endpoint and a systemd watchdog or `ExecStartPost` check.
+7. Digest pinning and an update procedure for the core ingress images.
+8. A full `--root` implementation for init, activation, and ingress compose rendering.
+9. An upgrade and rollback path for the daemon, the unit file, and the manifest schema.
+10. An automated restore drill that starts from a bare host and verifies the webhook path, TLS, and stack health.
+11. A `deny.toml` and a CI advisory gate.
+12. A `hl-cli doctor` command that checks permissions, identity resolution, vault decryption, and endpoint reachability.
+
+## 7. Documentation Gaps
+
+The following statements were inaccurate at the audit baseline. This change corrects the referenced documents.
+
+| Document | Inaccurate statement | Code truth |
+| :--- | :--- | :--- |
+| `docs/STARTUP.md` | The MCP mutating tools are audited in `audit.jsonl`. | The daemon journal is `logs/events.jsonl` (`crates/hl-core/src/constants.rs:39`). |
+| `docs/STARTUP.md` | Step 2 and Step 3 are joined on one line. | The steps are separate procedures. |
+| `docs/STARTUP.md` | The web console can run the `init` wizard. | Web `init` cannot create the age identity (C-02). |
+| `docs/STARTUP.md` | The web console binds strictly to the Tailscale IP. | The guard rejects only wildcard addresses (H-03). |
+| `docs/STARTUP.md` | `hl-cli init` always transfers ownership and starts services. | These actions run only when the command runs as root (`crates/hl-cli/src/commands/init.rs:64-66`, `crates/hl-cli/src/service_activation.rs:140-154`). |
+| `README.md` | The web console is restricted to Tailscale CGNAT or loopback addresses. | The guard rejects only unspecified addresses (H-03). |
+| `README.md` | The workspace has `#![forbid(unsafe_code)]`. | The policy is the workspace lint `unsafe_code = "forbid"` (`Cargo.toml:44`). |
+| `ARCHITECTURE.md` | Runtime `.env` files are removed after `docker compose up -d`. | The files remain on `tmpfs` (M-01). |
+| `ARCHITECTURE.md` | Modifying `[admin]` credentials requires TOTP. | The CLI does not enforce TOTP for admin secrets (H-02). |
+| `docs/AUDIT.md` | The systemd unit sets `User=root`. | The unit sets `User=homelab` and `Group=homelab` (`deploy/homelab-d.service:10-11`). |
+| `docs/SECURITY_AUDIT.md` | Three confirmed issues remain, including `User=root`. | `F-01` through `F-03` are marked resolved, and the unit runs as `homelab`. The detailed text was stale. |
+
+## 8. Prioritized Path to 10/10
+
+### 8.1 Must Fix Before First Deployment
+
+1. Make the webhook path work. Bind `homelab-d` to a reachable address, add a firewall rule, and add a signed self-test. Resolves C-01.
+2. Complete or disable web `init`. Do not advertise a flow that cannot commit. Resolves C-02.
+3. Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02.
+4. Restrict `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR` to Tailscale or loopback, with an explicit override. Resolves H-03.
+5. Pin the core ingress images by digest. Resolves H-04.
+6. Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Partially done in this change.
+
+The expected score after these fixes is 8.5 to 8.8.
+
+### 8.2 Recommended Before Unattended Production
+
+1. Wire real MCP statistics and log providers. Resolves H-01.
+2. Add the loopback health endpoint and an activation check. Resolves M-03.
+3. Make `--root` work for init and activation, or reject it with a clear error. Resolves H-05.
+4. Persist the bearer failure state and add a fixed failure delay. Resolves M-04.
+5. Add `deny.toml`, an advisory gate, and a dependency update plan. Resolves M-05.
+6. Add the upgrade, rollback, and uninstall procedures.
+7. Add an automated bare-host restore and webhook drill.
+
+The expected score after this work is 9.2 to 9.5.
+
+### 8.3 Polish
+
+1. Validate secret key names. Resolves M-07.
+2. Log the resolved backup interval when the cron parser falls back. Resolves M-02.
+3. Verify the daemon binary before activation. Resolves M-08.
+4. Add a staged bundle import with a digest check. Resolves M-06.
+5. Add a `hl-cli doctor` command.
+6. Add screenshots and a browser walkthrough for the console.
+
+The expected score after this work is 9.7 to 10.0.
+
+## 9. Verification Performed
+
+- `git status --short` after the change lists only this audit file and the edited Markdown files.
+- No Rust source, test, Cargo, manifest, or deploy file was modified.
+- No `cargo` command was run.
+- Each code citation was checked against the file content at the audit baseline.
+- The documentation changes preserve commands, paths, TOML keys, and systemd directives verbatim.
+
+## 10. Residual Uncertainty
+
+The following items require a live Linux host and were not verified:
+
+1. Whether `host.docker.internal` resolves to an address that the daemon can bind in the operator's Docker configuration. The source inspection shows the default loopback bind and the bridge backend do not match.
+2. Whether `systemd-creds` can bind to TPM2 on the target host. The unit and the activation command are correct, but the host capability is unknown.
+3. Whether the Tailscale interface accepts the `:443` host port mapping without a conflict.
+4. Whether Cloudflare Access policy replacement revokes a removed identity immediately. The reconciler now deletes stale managed applications, but the edge behavior needs a live check.
+5. Whether Restic repository credentials and retention work against the operator's storage backend.
+6. Whether the browser console renders correctly in every supported browser.
+
+Until these checks run on the target host, treat the score as a static readiness estimate, not a deployment guarantee.
