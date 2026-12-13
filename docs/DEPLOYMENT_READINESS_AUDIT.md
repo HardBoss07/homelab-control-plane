@@ -22,16 +22,16 @@ This audit does not run `cargo`, does not build the workspace, and does not cont
 | Area | Weight | Score | Weighted score | Main reason |
 | :--- | ---: | ---: | ---: | :--- |
 | Daemon, IPC, and durable state | 20% | 8.7 | 1.74 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, and scheduler delays are implemented. The bind guard now accepts only loopback, Tailscale CGNAT, and Docker bridge addresses. The scheduler has no external readiness endpoint. |
-| Packaging, systemd, and install | 15% | 7.5 | 1.13 | The unit is hardened and runs as `homelab`. The webhook bind now matches the container gateway. Ingress images are unpinned and install is manual. |
-| Secrets and TOTP | 20% | 7.0 | 1.40 | Vault, TOTP replay guard, lockout, recovery bundle, and scoped `.env` writer exist. Admin secret mutation from the CLI skips the TOTP gate that the documentation promises. |
-| Ingress, Docker, and backup | 20% | 8.5 | 1.70 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Access applications are revoked. Snapshot verification precedes staging purge. The webhook path is reachable through the docker0 gateway. |
-| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 7.0 | 1.05 | The CLI, TUI, and log tailer are real. Production MCP statistics and log tools are empty. The web `init` flow now rejects a missing identity with a clear error. |
-| Documentation accuracy | 10% | 8.5 | 0.85 | The startup guide now matches the bind guard, the webhook path, and the web `init` guard. Other audit findings remain open. |
-| **Total** | **100%** | | **7.9** | |
+| Packaging, systemd, and install | 15% | 8.0 | 1.20 | The unit is hardened and runs as `homelab`. The webhook bind now matches the container gateway. Ingress images are digest-pinned. Install is still manual. |
+| Secrets and TOTP | 20% | 8.6 | 1.72 | Vault, TOTP replay guard, lockout, recovery bundle, and scoped `.env` writer exist. Admin secret mutation from the CLI now requires a current TOTP code. |
+| Ingress, Docker, and backup | 20% | 8.8 | 1.76 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Access applications are revoked. Snapshot verification precedes staging purge. The webhook path is reachable through the docker0 gateway. The core images are digest-pinned. |
+| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 7.0 | 1.05 | The CLI, TUI, and log tailer are real. Production MCP statistics and log tools are empty. The web `init` flow rejects a missing identity with a clear error. |
+| Documentation accuracy | 10% | 8.8 | 0.88 | The startup guide matches the bind guard, the webhook path, and the web `init` guard. The architecture document now matches the admin TOTP gate. Other audit findings remain open. |
+| **Total** | **100%** | | **8.4** | |
 
 **Readiness score at audit baseline: 7.1 / 10.**
 
-The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raise the current score to about 7.9 / 10. The remaining gap is code and deployment work, not prose.
+The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raise the current score to 8.4 / 10. The remaining gap is code and deployment work, not prose.
 
 ### 2.2 Score Bands
 
@@ -148,6 +148,8 @@ The documented high-privilege control is absent on the path that changes ingress
 3. Keep stack-scope secret edits frictionless, or gate them behind a separate policy.
 4. Alternatively, remove the claim from `ARCHITECTURE.md` and document the actual trust model.
 
+**Status (2026-12-13): resolved.** `crates/hl-cli/src/commands/secret.rs` verifies a current 6-digit code with `TotpGuard` before any admin-scope `secret set` or `secret rotate`. Stack-scope edits do not prompt. Verified with `cargo test --test cli_workflow secrets`.
+
 ### H-03: The web console bind guard accepts any non-wildcard address
 
 **Evidence**
@@ -193,6 +195,8 @@ A supply-chain event or an accidental upstream break takes down ingress or weake
 1. Pin both images by digest in `deploy/core-ingress/compose.yml`.
 2. Add a documented update procedure with a tested previous digest.
 3. Add a CI check that rejects floating tags in `deploy/`.
+
+**Status (2026-12-13): resolved.** Both images are pinned to their manifest list digests (`traefik:v3.3@sha256:2cd5cc75...`, `cloudflare/cloudflared:latest@sha256:cfe98613...`). A test requires `@sha256:` on every `image:` line in the core ingress compose file. The digest update procedure and a fleet-wide floating tag gate remain open. Verified with `cargo test --test ingress_workflow`.
 
 ### H-05: `--root` is not honored by the init checks and the core ingress templates
 
@@ -322,12 +326,12 @@ The following statements were inaccurate at the audit baseline. This change corr
 
 - [x] Make the webhook path work. Bind `homelab-d` to a reachable address, add a firewall rule, and add a signed self-test. Resolves C-01. Resolved 2026-12-13: the unit binds `172.17.0.1:8787`, `deploy/core-ingress/compose.yml` pins `host.docker.internal` to `172.17.0.1`, and port `8787` is not published. Verified with `cargo test --test ingress_workflow`. A signed self-test remains open.
 - [x] Complete or disable web `init`. Do not advertise a flow that cannot commit. Resolves C-02. Resolved 2026-12-13: starting or committing a web `init` session without `identity.key` returns `400 Bad Request` with instructions to run `sudo hl-cli init`. The web flow still cannot create the identity. Verified with `cargo test --test web_console wizard`.
-- [ ] Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02.
+- [x] Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02. Resolved 2026-12-13: `secret set` and `secret rotate` require a current 6-digit code through `TotpGuard` whenever the scope is `admin`. Stack-scoped edits stay ungated. Verified with `cargo test --test cli_workflow secrets`.
 - [x] Restrict `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR` to Tailscale or loopback, with an explicit override. Resolves H-03. Resolved 2026-12-13: `parse_guarded_bind` accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set. Verified with `cargo test --test daemon_workflow net`.
-- [ ] Pin the core ingress images by digest. Resolves H-04.
+- [x] Pin the core ingress images by digest. Resolves H-04. Resolved 2026-12-13: `deploy/core-ingress/compose.yml` pins `traefik:v3.3` and `cloudflare/cloudflared:latest` to `@sha256` manifest digests. `tests/tests/ingress_workflow/compile.rs` rejects any unpinned `image:` line. Verified with `cargo test --test ingress_workflow`.
 - [ ] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Partially done in this change.
 
-The expected score after these fixes is 8.5 to 8.8.
+The H-02 and H-04 fixes are complete. The current score is 8.4 / 10. The remaining item in this list is the `docs/STARTUP.md` and `README.md` correction.
 
 ### 8.2 Recommended Before Unattended Production
 
@@ -366,6 +370,14 @@ Follow-up verification (2026-12-13), after the C-01, C-02, and H-03 fixes:
 - `cargo clippy --workspace --all-targets -- -D warnings` reports no diagnostics.
 - `cargo fmt --all --check` reports no changes.
 - The only toolchain note is the pre-existing `proc-macro-error2` future-incompatibility warning from a dependency.
+
+Follow-up verification (2026-12-13), after the H-02 and H-04 fixes:
+
+- `cargo test --test cli_workflow secrets` passes all admin TOTP cases.
+- `cargo test --test ingress_workflow` passes the digest pin test.
+- `cargo test` passes every workspace suite.
+- `cargo clippy --workspace --all-targets -- -D warnings` reports no diagnostics.
+- `cargo fmt --all --check` reports no changes.
 
 ## 10. Residual Uncertainty
 

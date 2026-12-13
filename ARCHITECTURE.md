@@ -162,10 +162,9 @@ JWT_SECRET = "..."
 - Any standard authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, Apple Passwords) is supported.
 - Verification uses `TotpGuard`, which rejects a reused code within the active window, locks out after repeated failures, and persists the failure and replay state so a restart cannot reset a lockout.
 - These actions require a valid 6-digit TOTP code:
+- Changing an admin-scope secret with `hl-cli secret set` or `hl-cli secret rotate`. Stack-scope edits stay ungated.
 - Exporting or importing a portable recovery bundle
 - Triggering remote stack rollbacks, restores, or vault unlocks via the web API or MCP
-
-The CLI does not enforce a TOTP gate for `hl-cli secret set` or `hl-cli secret rotate`. A local operator with the master age identity can change admin secrets. Treat shell access to the `homelab` account as a high-privilege control. See `docs/DEPLOYMENT_READINESS_AUDIT.md` finding H-02.
 
 ### Portable Recovery Bundle
 

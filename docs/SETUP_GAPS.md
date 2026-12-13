@@ -6,6 +6,18 @@ This document specifies the gap analysis between the target turnkey initializati
 
 Every section is written as an implementation specification so an engineering agent can implement and verify the changes without guessing module layouts, types, or CLI prompts.
 
+## Deployment readiness cross-reference
+
+The initialization gaps in this document are complete. The related deployment readiness findings in `docs/DEPLOYMENT_READINESS_AUDIT.md` now have the following status:
+
+| Finding | Status | Evidence |
+| :--- | :--- | :--- |
+| C-01 (webhook reachability) | Resolved | The unit binds `172.17.0.1:8787`, and the ingress compose file pins `host.docker.internal` to the same address. Verified with `cargo test --test ingress_workflow`. |
+| C-02 (web `init` commit) | Resolved by a clear guard | A web `init` session without `identity.key` returns `400` with instructions to run `sudo hl-cli init`. The browser flow still cannot create the identity. Verified with `cargo test --test web_console wizard`. |
+| H-02 (admin secret TOTP) | Resolved | `hl-cli secret set` and `hl-cli secret rotate` verify a current code with `TotpGuard` for the admin scope. Stack-scope edits stay ungated. Verified with `cargo test --test cli_workflow secrets`. |
+| H-03 (console bind guard) | Resolved | `parse_guarded_bind` accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set. Verified with `cargo test --test daemon_workflow net`. |
+| H-04 (ingress image digests) | Resolved | Both core ingress images are pinned to `@sha256` digests, and a test rejects an unpinned `image:` line. Verified with `cargo test --test ingress_workflow`. |
+
 ---
 
 ## 1. Engineering Constraints for Implementation
