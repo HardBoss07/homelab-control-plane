@@ -4,6 +4,7 @@ use std::str::FromStr;
 use age::secrecy::{ExposeSecret, SecretString};
 use age::x25519;
 use hl_core::{PathLayout, atomic_write_secret};
+use totp_rs::qrcodegen_image::qrcodegen::{QrCode, QrCodeEcc};
 use zeroize::Zeroizing;
 
 use crate::error::{SecretsError, SecretsResult};
@@ -41,6 +42,14 @@ impl VaultIdentity {
     pub fn secret_key(&self) -> Zeroizing<String> {
         let secret = self.identity.to_string();
         Zeroizing::new(secret.expose_secret().to_owned())
+    }
+
+    /// Renders the secret key as a scannable ASCII QR code for offline backup.
+    pub fn qr_ascii(&self) -> SecretsResult<String> {
+        let secret = self.secret_key();
+        let code = QrCode::encode_text(&secret, QrCodeEcc::Medium)
+            .map_err(|error| SecretsError::InvalidIdentity(error.to_string()))?;
+        Ok(crate::totp::render_ascii_qr(&code))
     }
 }
 

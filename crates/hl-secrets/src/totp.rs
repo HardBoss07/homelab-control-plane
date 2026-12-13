@@ -166,7 +166,7 @@ pub fn load_totp(layout: &PathLayout, identity: &VaultIdentity) -> SecretsResult
     TotpSeed::from_bytes(plaintext.to_vec())
 }
 
-fn render_ascii_qr(code: &QrCode) -> String {
+pub(crate) fn render_ascii_qr(code: &QrCode) -> String {
     const BORDER: i32 = 2;
     let size = code.size();
     let mut rendered = String::new();

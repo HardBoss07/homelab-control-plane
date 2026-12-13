@@ -27,6 +27,17 @@ fn x25519_vault_round_trip_and_identity_parsing() -> Result<()> {
 }
 
 #[test]
+fn master_identity_renders_a_scannable_ascii_qr() -> Result<()> {
+    let identity = VaultIdentity::generate();
+    let qr = identity.qr_ascii()?;
+    assert!(qr.contains("##"), "QR must contain dark modules");
+    assert!(qr.lines().count() > 10, "QR must contain multiple rows");
+    assert_eq!(identity.qr_ascii()?, qr);
+    assert_ne!(VaultIdentity::generate().qr_ascii()?, qr);
+    Ok(())
+}
+
+#[test]
 fn vault_file_persists_admin_and_stack_secrets_separately() -> Result<()> {
     let env = TestEnv::new()?;
     let identity = VaultIdentity::generate();
