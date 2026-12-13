@@ -14,6 +14,8 @@ pub const UPDATE_TICK_SECS: u64 = SECONDS_PER_MINUTE;
 pub async fn update_pass(context: &DaemonContext) -> DaemonResult<Vec<UpdateOutcome>> {
     context.refresh_manifest().await;
     let now = context.clock().now_unix();
+    // One snapshot per tick instead of one full state clone per stack.
+    let state = context.state_snapshot().await;
     let manifest = context.manifest_snapshot().await;
     let mut outcomes = Vec::new();
 
@@ -24,7 +26,7 @@ pub async fn update_pass(context: &DaemonContext) -> DaemonResult<Vec<UpdateOutc
         let Some(schedule) = stack.update.schedule.as_deref() else {
             continue;
         };
-        if !cron::is_due(schedule, now) || !is_new_slot(context, name, now).await {
+        if !cron::is_due(schedule, now) || !is_new_slot(&state, name, now) {
             continue;
         }
         if let Err(error) = context.mark_update(name, now).await {
@@ -42,10 +44,8 @@ pub async fn update_pass(context: &DaemonContext) -> DaemonResult<Vec<UpdateOutc
     Ok(outcomes)
 }
 
-async fn is_new_slot(context: &DaemonContext, stack: &str, now: u64) -> bool {
-    context
-        .state_snapshot()
-        .await
+fn is_new_slot(state: &crate::state::DaemonState, stack: &str, now: u64) -> bool {
+    state
         .last_update(stack)
         .is_none_or(|last| last / SECONDS_PER_MINUTE != now / SECONDS_PER_MINUTE)
 }

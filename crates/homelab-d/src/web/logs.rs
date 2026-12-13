@@ -71,15 +71,25 @@ pub(super) async fn stream(
             if let Some(line) = current.pending.pop() {
                 return Some((Ok(Event::default().data(line)), current));
             }
-            let text = tokio::fs::read_to_string(&current.path)
+            let len = tokio::fs::metadata(&current.path)
                 .await
-                .unwrap_or_default();
-            if text.len() < current.offset {
+                .map(|metadata| metadata.len() as usize)
+                .unwrap_or(0);
+            if len < current.offset {
                 current.offset = 0;
             }
-            if let Some(slice) = complete_lines(&text, &mut current.offset) {
-                current.pending =
-                    parse_block(&current.stack, slice, &current.filter, &current.redactor);
+            // Skip the read while the log has not grown past the consumed offset.
+            if len > current.offset {
+                let text = tokio::fs::read_to_string(&current.path)
+                    .await
+                    .unwrap_or_default();
+                if text.len() < current.offset {
+                    current.offset = 0;
+                }
+                if let Some(slice) = complete_lines(&text, &mut current.offset) {
+                    current.pending =
+                        parse_block(&current.stack, slice, &current.filter, &current.redactor);
+                }
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
