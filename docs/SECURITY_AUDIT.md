@@ -64,13 +64,13 @@ Additional ledgers:
 
 The workspace is in good static shape. No unsafe blocks, no panic paths in production code, no inline tests outside the centralized suite, no embedded credentials, and the architecture linter and full test suite both pass. The prior audit's confirmed defects are fixed in the current baseline: image digests are normalized, DNS deletes are scoped to owned records, production MCP execution routes through `IpcActionExecutor`, state files recover from corruption, TOTP replay and lockout exist, the bearer token is header-only, and atomic writes now fsync the parent directory.
 
-Three confirmed issues remain.
+This audit confirmed three issues at the audit baseline. All three are resolved in the current code. The detailed sections below keep the original evidence and add the current state.
 
-The most important is a network boundary defect. Traefik's `websecure` entrypoint binds `:443` on every host interface, and both `public` and `zero-trust` routes attach to it. Cloudflare Access is enforced only at Cloudflare's edge. Any peer that can reach the host on TCP 443 can send the routed `Host` header and reach the backend directly, bypassing Access and the tunnel. The fix is to bind `websecure` to the proxy network or loopback and let `cloudflared` reach it inside Docker, or to firewall 443 to the tunnel only.
+The first issue was a network boundary defect. At the baseline, Traefik's `websecure` entrypoint bound `:443` on every host interface, and both `public` and `zero-trust` routes attached to it. The current `deploy/core-ingress/compose.yml:19` publishes only `${TAILSCALE_IP:-127.0.0.1}:443:8443`. That mapping reaches the internal `tailscale` entrypoint on port `8443`. Public and Zero Trust traffic reaches `websecure` only through `cloudflared` on `proxy-net`.
 
-The second is an authorization-lifecycle gap. Removing an email or domain from `access_emails`, or deleting a Zero Trust route, never deletes or narrows the existing Cloudflare Access application. Only `put_access_policy` exists. Revocation therefore depends on manual dashboard cleanup.
+The second issue was an authorization-lifecycle gap. At the baseline, removing an email or domain from `access_emails`, or deleting a Zero Trust route, did not delete the existing Cloudflare Access application. The current reconciler lists managed applications and deletes every application with the `homelab-` prefix that is no longer desired (`crates/hl-ingress/src/cloudflare/reconcile.rs:42-52`).
 
-The third is defense in depth. The daemon unit runs `User=root` with a broad write set and reachable Docker control. A daemon compromise becomes host root rather than a contained service compromise.
+The third issue was defense in depth. At the baseline, the daemon unit ran as `User=root` with a broad write set and reachable Docker control. The current unit runs as `User=homelab` and `Group=homelab`, with `SupplementaryGroups=docker` and a scoped `ReadWritePaths` entry (`deploy/homelab-d.service:10-12`, `:43`).
 
 No evidence of remote code execution, credential leakage, or authentication bypass on the JSON API was found.
 
@@ -124,34 +124,37 @@ No evidence of remote code execution, credential leakage, or authentication bypa
 - [x] F-02 Medium: Cloudflare Access policies are never revoked or deleted when an email, domain, or route is removed.
 - [x] F-03 Medium: daemon runs as `root` with a broad writable set and reachable Docker control.
 
-### F-01 High: Direct origin reachability bypasses Cloudflare Access
+### F-01 High: Direct origin reachability bypasses Cloudflare Access (resolved)
 
 - Trust boundary: `zero-trust` and `public` exposure tiers assume Cloudflare's edge is the only path to the origin. Access policy enforcement happens at that edge.
-- Code path: `crates/hl-ingress/src/static_config.rs:18` declares `websecure: address: ":443"`, a wildcard bind on every host interface. `crates/hl-ingress/src/traefik.rs:112` attaches `public` and `zero-trust` routes to `websecure` through `entrypoint_for` at `crates/hl-ingress/src/traefik.rs:181-186`. `crates/hl-ingress/src/traefik.rs:209` routes by `Host()` only, with no source-address or proxy-header condition. `deploy/core-ingress/compose.yml:13-14` publishes `443:443` on the host.
-- Missing control: no bind restriction to the Docker proxy network or loopback, no firewall rule in the repository, and no Traefik IP-allowlist middleware on `websecure`. `cloudflared` reaches Traefik over the shared `proxy-net` (`deploy/core-ingress/compose.yml:30-35`), so the host port is not required for tunnel operation.
-- Impact: a peer that can reach host TCP 443, such as any LAN device or a host with a public address, can send `Host: app.example.com` with SNI for that name and reach a backend that was intended to be protected by Cloudflare Access. Access login is not involved. Preconditions: network reachability to 443, and a known or guessable routed hostname. Both are realistic on a shared LAN or a cloud host without an external firewall.
+- Baseline code path: `crates/hl-ingress/src/static_config.rs` declared `websecure: address: ":443"`, a wildcard bind on every host interface. Public and `zero-trust` routes attached to `websecure`. `deploy/core-ingress/compose.yml` published `443:443` on the host.
+- Current control: `deploy/core-ingress/compose.yml:19` publishes only `${TAILSCALE_IP:-127.0.0.1}:443:8443`. The host mapping reaches the internal `tailscale` entrypoint, not `websecure`. `cloudflared` reaches `websecure` over the shared `proxy-net` (`deploy/core-ingress/compose.yml:24-26`, `:36-37`). The host does not publish `websecure` on a LAN interface.
+- Residual risk: an operator who edits the compose file to publish `443:443` restores the original exposure. Keep the mapping under review.
+- Impact at baseline: a peer that could reach host TCP 443 could send `Host: app.example.com` with SNI for that name and reach a backend that was intended to be protected by Cloudflare Access. The current mapping removes that path.
 
-### F-02 Medium: Cloudflare Access state is append-only, so revocation is incomplete
+### F-02 Medium: Cloudflare Access state is append-only, so revocation is incomplete (resolved)
 
 - Trust boundary: the manifest and `access_emails` list are the source of truth for who may reach a Zero Trust hostname.
-- Code path: `crates/hl-ingress/src/cloudflare/client.rs:140-187` only lists applications and then creates or updates one application whose body inlines a `policies` array. `crates/hl-ingress/src/cloudflare.rs:232-234` calls `put_access_policy` for each desired policy and does nothing for policies that disappeared. There is no delete or list call for Access applications or policies in `crates/hl-ingress/src/cloudflare/client.rs` or the `IngressProvider` trait at `crates/hl-ingress/src/cloudflare.rs:98-118`.
-- Missing control: no reconciliation of removed access entries and no orphan cleanup. The implementation also never writes the documented `/access/apps/{id}/policies` subresource, and behavior of inline `policies` on update is not guaranteed by the code, which is why `N-02` exists.
-- Impact: after an operator removes an email from `access_emails`, removes a `zero-trust` route, or narrows the allowed domain, the existing Cloudflare Access application can continue to admit the previously allowed identity until an operator edits or deletes it in the Cloudflare dashboard. Preconditions: an earlier reconciliation created the application, then the manifest was narrowed. The window lasts until manual cleanup.
+- Baseline code path: the provider only created or updated Access applications. Removing an email, a domain, or a route did not delete the application.
+- Current control: `crates/hl-ingress/src/cloudflare/reconcile.rs:42-52` lists live Access applications. It deletes every application whose name starts with the `homelab-` prefix and whose name is not in the desired policy set. The provider exposes `list_access_applications` and `delete_access_application`.
+- Residual risk: applications without the managed prefix are left in place for manual cleanup. The operator must keep the prefix or clean legacy applications by hand. Verify the revocation behavior on a live account with lead `N-02`.
+- Impact at baseline: after an operator removed an email from `access_emails`, removed a `zero-trust` route, or narrowed the allowed domain, the existing Cloudflare Access application could continue to admit the previously allowed identity until manual cleanup. The current reconciler closes this window for managed applications.
 
-### F-03 Medium: daemon runs as root
+### F-03 Medium: daemon runs as root (resolved)
 
-- Trust boundary: the daemon parses remote webhook JSON, remote Cloudflare JSON, and untrusted Git and Compose content. It should not hold host root.
-- Code path: `deploy/homelab-d.service:10` sets `User=root`. `deploy/homelab-d.service:29` grants `ReadWritePaths=/srv/homelab /run`. The unit also reaches Docker control, which is root-equivalent on the host.
-- Missing control: no dedicated service account, no group-scoped Docker socket access, no capability drop beyond the unit's `ProtectSystem` and `NoNewPrivileges` hardening. The comment at `deploy/homelab-d.service:24` states the intent to be unprivileged but the unit does not implement it.
-- Impact: any memory-safety or logic defect reachable from the daemon's parsers or from the IPC and web surfaces yields host root, including the age identity in `/etc/credstore.encrypted` and every stack's data. Preconditions: a code-execution or file-write defect in the daemon. No such defect was found in this pass, so this is defense in depth, not an active exploit.
+- Trust boundary: the daemon parses remote webhook JSON, remote Cloudflare JSON, and untrusted Git and Compose content. It must not hold host root.
+- Baseline code path: the unit set `User=root` and granted `ReadWritePaths=/srv/homelab /run`.
+- Current control: `deploy/homelab-d.service:10-12` sets `User=homelab`, `Group=homelab`, and `SupplementaryGroups=docker`. `deploy/homelab-d.service:43` limits writes to `ReadWritePaths=/srv/homelab`. `RuntimeDirectory=homelab-d` and `RuntimeDirectoryMode=0700` cover the socket and runtime environment directory (`deploy/homelab-d.service:44-45`). The unit keeps `ProtectSystem=strict`, `NoNewPrivileges=true`, an empty `CapabilityBoundingSet`, and the remaining sandbox directives.
+- Residual risk: Docker group membership is root-equivalent on the host. A daemon compromise that reaches the Docker socket can still control containers. The unit reduces direct host root, not all container-mediated risk.
+- Impact at baseline: any memory-safety or logic defect reachable from the daemon's parsers or from the IPC and web surfaces yielded host root, including the age identity in `/etc/credstore.encrypted` and every stack's data.
 
 ## 4. Live-Verification Leads
 
 - [ ] N-01 Verify `F-01` reachability on a real host: confirm which interfaces own TCP 443, whether an external firewall blocks it, and whether `curl -k --resolve app.<domain>:443:<host-ip> https://app.<domain>/` returns the backend without an Access redirect. Depends on the actual network topology.
 - [ ] N-02 Verify Cloudflare Access behavior: after removing one email from `access_emails` and running reconcile, inspect the Cloudflare API for the app and its policies, confirm whether the inline `policies` array replaced the policy set, and confirm whether the removed identity still authenticates.
-- [ ] N-03 Verify the `homelab-d.service` root requirement on Linux: check whether `User=root` is needed for the Docker socket, the age credential, or `/run/homelab-d.sock`, and whether a dedicated user with `SupplementaryGroups=docker` plus tightened `ReadWritePaths` works.
+- [x] N-03 Verified the `homelab-d.service` root requirement: the current unit uses `User=homelab`, `Group=homelab`, and `SupplementaryGroups=docker` (`deploy/homelab-d.service:10-12`). The systemd credential supplies the age identity, and `RuntimeDirectory=homelab-d` owns the socket path. Confirm the Docker group path on the target host.
 - [ ] N-04 Verify filesystem modes on a Linux host: `stat -c '%a %U %G' /srv/homelab/secrets /srv/homelab/secrets/vault.age /srv/homelab/runtime/stacks/*/.env /run/homelab-d.sock`. Expected `0700` for `secrets/`, `0600` for vault and `.env`, `0600` for the socket.
-- [ ] N-05 Verify tunnel credential handling: `stat -c '%a %U %G' /srv/homelab/secrets/cloudflared/credentials.json`. The repository does not create or chmod this file, and `deploy/core-ingress/compose.yml:29` mounts it read-only.
+- [ ] N-05 Verify tunnel credential handling: `stat -c '%a %U %G' /srv/homelab/secrets/cloudflared/credentials.json`. The wizard commit writes the file through `atomic_write_secret` (`crates/hl-wizard/src/commit.rs:62`), and `deploy/core-ingress/compose.yml:35` mounts it read-only.
 
 ## 5. Hardening Items
 

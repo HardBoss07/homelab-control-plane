@@ -277,5 +277,5 @@ No serde schema, IPC tag, secret path, or observable runtime output changed. No 
 ## 7. Residual Risks
 
 - The manifest cache trusts mtime plus size. A same-size rewrite that preserves mtime is not detected until the next real change. This requires filesystem timestamp manipulation and is not a normal CLI write path.
-- The two-worker runtime changes scheduling capacity, not correctness. A future feature that requires many simultaneously blocking synchronous operations should raise the cap deliberately.
+- The two-worker runtime changes scheduling capacity, not correctness. A future feature that needs many simultaneous blocking synchronous operations must raise the cap deliberately.
 - Idle RSS is dominated by dependency code and thread stacks, so this change set yields modest resident savings on small hosts and larger relative savings on many-core hosts. Memory limits and write-execute denial remain deferred until they are measured against real Docker and Restic workloads.

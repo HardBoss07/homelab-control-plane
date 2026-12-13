@@ -1,6 +1,8 @@
 # Homelab Control Plane: Read-Only Audit
 
 > Historical snapshot. The `PLAN.md` checklist was implemented and the scratchpad was retired; the audit findings were carried into `docs/SECURITY_AUDIT.md`.
+>
+> Status update: this document records the audit baseline, not the current code. Findings C1, C2, C3, H1, H2, H3, H4, H5, H6, H7, M1, M2, M3, M4, M5, M6, M8, M9, M10, L2, L5, L6, L7, I2, and I3 were remediated in later changes. The line numbers below refer to the baseline and do not describe the current files. Use `docs/DEPLOYMENT_READINESS_AUDIT.md` for the current deployment readiness assessment. The `User=root` finding I4 is closed: the unit now runs as `homelab` (`deploy/homelab-d.service:10`).
 
 Audit performed against `PLAN.md`, `AGENTS.md`, `ARCHITECTURE.md`, `example.homelab.toml`, `Cargo.toml`, `clippy.toml`, `rust-toolchain.toml`, and `xtask/`. No files were created, edited, formatted, or deleted; no mutating git commands were run. All claims cite source lines or command output.
 
@@ -125,7 +127,7 @@ The hook output is also written to `staging/<stack>/pre_hook.sql` (`snapshot.rs:
 - Web console: `crates/homelab-d/src/web.rs:83-96`, `crates/hl-web/src/lib.rs`.
 - Plan: `crates/hl-cli/src/commands/plan.rs`, `commands/plan/{ingress,dns}.rs`.
 - Health gate: `crates/homelab-d/src/context/deploy.rs:16-18` (`HEALTH_WINDOW = 60s`).
-  The checkboxes should be updated, or the implementations should be marked partially complete because of C1/H1.
+  Update the checkboxes, or mark the implementations partially complete because of C1/H1.
 
 **M8. Wizard-created stacks can never auto-deploy**
 `crates/hl-wizard/src/commit/manifest.rs:95-110` always writes `auto_deploy: false` and `branch: None`. No wizard step collects either value. Stacks added through `hl-cli add` or the web console will not react to webhooks (`ensure_auto_deploy` in `crates/homelab-d/src/deploy.rs` requires `auto_deploy`).
@@ -169,16 +171,16 @@ The hook output is also written to `staging/<stack>/pre_hook.sql` (`snapshot.rs:
 ### INFO
 
 **I1. Phase 7 checklist is operational, not code**
-`PLAN.md` Phase 7 contains "Production Migration Checklist" as a live-server task. Leaving it `[ ]` is appropriate unless the migration has actually been performed. It should not be treated as an implementation gap.
+`PLAN.md` Phase 7 contains "Production Migration Checklist" as a live-server task. Leaving it `[ ]` is appropriate unless the migration has actually been performed. Do not treat it as an implementation gap.
 
-**I2. `ARCHITECTURE.md` omits `hl-web` from the workspace tree**
-`ARCHITECTURE.md` and `AGENTS.md` describe 12 crates; `Cargo.toml:3-18` defines 13. `hl-web` is missing from the `AGENTS.md` workspace diagram.
+**I2. `ARCHITECTURE.md` omits `hl-web` from the workspace tree (resolved)**
+At the audit baseline, `ARCHITECTURE.md` and `AGENTS.md` described 12 crates and `Cargo.toml` defined 13. `hl-web` was missing from the `AGENTS.md` workspace diagram. Both files now list `hl-web`.
 
-**I3. No deployable core ingress stack is provided**
-`ARCHITECTURE.md:41-46` shows `data/core-ingress/`, and the whole design depends on `traefik` and `cloudflared`, but `deploy/` contains only `homelab-d.service`. There is no Compose file, static Traefik config, or cloudflared config for the core ingress.
+**I3. No deployable core ingress stack is provided (resolved)**
+At the audit baseline, `ARCHITECTURE.md:41-46` showed `data/core-ingress/`, and the whole design depended on `traefik` and `cloudflared`, but `deploy/` contained only `homelab-d.service`. The repository now provides `deploy/core-ingress/compose.yml`. See `docs/DEPLOYMENT_READINESS_AUDIT.md` finding C-01 for the remaining webhook reachability defect.
 
-**I4. Systemd unit runs as root**
-`deploy/homelab-d.service:9` sets `User=root`, and its comment says "Keep the daemon unprivileged beyond the Docker socket and host paths it owns" (`deploy/homelab-d.service:20`). The hardening directives are good, but `User=root` contradicts the comment. This is a deliberate tradeoff for Docker socket access, not a code bug.
+**I4. Systemd unit runs as root (closed)**
+At the audit baseline, `deploy/homelab-d.service:9` set `User=root`. The current unit sets `User=homelab` and `Group=homelab` at `deploy/homelab-d.service:10-11`, and it grants Docker socket access through `SupplementaryGroups=docker`. This finding is closed.
 
 ---
 
@@ -236,4 +238,4 @@ These behaviors require a live host and were not exercised:
 - **Windows vs Linux semantics:** file modes (`0600`/`0700`), symlink behavior, and Unix socket permissions are not exercised on this Windows host.
 - **Corrupt or partial state recovery:** `state.json` corruption, interrupted wizard commits, and partial vault writes are not covered by integration tests.
 
-I did not execute a live deployment, contact Cloudflare, or start Docker containers. Findings C1, C2, H1, H2, and H3 are derived from source inspection and should be confirmed against a real host before remediation is considered complete.
+I did not execute a live deployment, contact Cloudflare, or start Docker containers. Findings C1, C2, H1, H2, and H3 are derived from source inspection. Confirm them against a real host before you consider remediation complete.
