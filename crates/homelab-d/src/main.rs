@@ -69,15 +69,18 @@ fn build_context(layout: PathLayout, manifest: Manifest) -> Result<DaemonContext
     )
 }
 
+fn allow_non_private_bind() -> bool {
+    std::env::var("HOMELAB_ALLOW_NON_PRIVATE_BIND")
+        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+}
+
 async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
     let address =
         std::env::var("HOMELAB_D_WEBHOOK_ADDR").unwrap_or_else(|_| DEFAULT_WEBHOOK_ADDR.to_owned());
-    let allow_public = std::env::var("HOMELAB_ALLOW_PUBLIC_WEBHOOK")
-        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
-    let bind_address =
-        homelab_d::net::parse_guarded_bind(&address, allow_public).map_err(|error| {
+    let bind_address = homelab_d::net::parse_guarded_bind(&address, allow_non_private_bind())
+        .map_err(|error| {
             anyhow::anyhow!(
-                "HOMELAB_D_WEBHOOK_ADDR {error}; set HOMELAB_ALLOW_PUBLIC_WEBHOOK=1 to override"
+                "HOMELAB_D_WEBHOOK_ADDR {error}; set HOMELAB_ALLOW_NON_PRIVATE_BIND=1 to override"
             )
         })?;
     let listener = tokio::net::TcpListener::bind(bind_address)
@@ -98,9 +101,12 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
         format!("{tailscale}:{WEB_CONSOLE_PORT}")
     };
     let address = std::env::var("HOMELAB_WEB_ADDR").unwrap_or(default);
-    let bind_address = homelab_d::net::parse_guarded_bind(&address, false).map_err(|error| {
-        anyhow::anyhow!("HOMELAB_WEB_ADDR {error}; bind a Tailscale or loopback address")
-    })?;
+    let bind_address = homelab_d::net::parse_guarded_bind(&address, allow_non_private_bind())
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "HOMELAB_WEB_ADDR {error}; bind a Tailscale or loopback address or set HOMELAB_ALLOW_NON_PRIVATE_BIND=1"
+            )
+        })?;
     let listener = tokio::net::TcpListener::bind(bind_address)
         .await
         .with_context(|| format!("failed to bind web console on {address}"))?;
