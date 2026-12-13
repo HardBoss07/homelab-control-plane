@@ -10,6 +10,7 @@ use hl_wizard::{
 pub mod add;
 pub mod init;
 pub mod source;
+pub mod tunnel;
 
 /// TOTP issuer label shown in authenticator applications.
 pub const TOTP_ISSUER: &str = "Homelab Control Plane";
@@ -17,14 +18,14 @@ pub const TOTP_ISSUER: &str = "Homelab Control Plane";
 pub const TOTP_ACCOUNT: &str = "admin";
 
 /// Answers every remaining step of a wizard session and journals each transition.
-pub fn drive(
+pub async fn drive(
     engine: &mut WizardEngine,
     layout: &PathLayout,
     prompt: &mut dyn PromptLike,
     vault: Option<&VaultData>,
 ) -> Result<()> {
     while let Some(step) = engine.session().current_step() {
-        let event = next_event(engine, step, layout, prompt)?;
+        let event = next_event(engine, step, layout, prompt).await?;
         let outcome = engine.apply(event, vault)?;
         if outcome == StepOutcome::NeedsCloudflareCredentials {
             let secrets = collect_cloudflare(prompt)?;
@@ -43,7 +44,7 @@ pub fn drive(
 /// Minimal prompt surface used by the wizard adapters.
 pub use crate::prompts::Prompt as PromptLike;
 
-fn next_event(
+async fn next_event(
     engine: &WizardEngine,
     step: WizardStep,
     layout: &PathLayout,
@@ -52,7 +53,11 @@ fn next_event(
     if let Some(data) = engine.session().add_stack_data() {
         return add::next_event(step, data, layout, prompt);
     }
-    init::next_event(step, prompt)
+    let data = engine
+        .session()
+        .node_data()
+        .ok_or_else(|| anyhow::anyhow!("node initialization data is missing"))?;
+    init::next_event(step, prompt, layout, data).await
 }
 
 fn collect_cloudflare(prompt: &mut dyn PromptLike) -> Result<BTreeMap<String, String>> {

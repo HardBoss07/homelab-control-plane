@@ -1,16 +1,44 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use hl_core::TAILSCALE_CIDR;
+use hl_core::{PathLayout, TAILSCALE_CIDR};
 use hl_secrets::TotpSeed;
-use hl_wizard::{WizardEvent, WizardStep};
+use hl_wizard::{NodeInitData, WizardEvent, WizardStep};
 
+use crate::host_checks::{HostStatus, auto_install, is_root, sudo_command};
 use crate::prompts::Prompt;
 use crate::wizard::{TOTP_ACCOUNT, TOTP_ISSUER};
 
 /// Converts the current init step into a wizard event after prompting the user.
-pub fn next_event(step: WizardStep, prompt: &mut dyn Prompt) -> Result<WizardEvent> {
+pub async fn next_event(
+    step: WizardStep,
+    prompt: &mut dyn Prompt,
+    layout: &PathLayout,
+    data: &NodeInitData,
+) -> Result<WizardEvent> {
     let event = match step {
+        WizardStep::HostPrerequisites => WizardEvent::HostPrerequisitesVerified {
+            verified: verify_prerequisites(prompt)?,
+        },
+        WizardStep::MasterKeyBackup => {
+            let identity = crate::identity::load_identity(layout)?;
+            prompt.message(&format!(
+                "Master age public recipient: {}",
+                identity.recipient_string()
+            ))?;
+            prompt.message(&format!(
+                "Master age secret key: {}",
+                identity.secret_key().as_str()
+            ))?;
+            prompt.message(&identity.qr_ascii()?)?;
+            prompt.message(
+                "Store the key or scan the QR code into a password manager (Bitwarden, 1Password, KeePassXC, Apple Passwords) or an offline safe.",
+            )?;
+            WizardEvent::MasterKeyConfirmed {
+                confirmed: prompt
+                    .confirm("Have you saved the master age encryption key in a safe place?")?,
+            }
+        }
         WizardStep::NodeIdentity => WizardEvent::NodeIdentity {
             name: prompt.text("Node name", None)?,
         },
@@ -20,15 +48,39 @@ pub fn next_event(step: WizardStep, prompt: &mut dyn Prompt) -> Result<WizardEve
         WizardStep::TailscaleIp => WizardEvent::TailscaleIp {
             ip: prompt.text(&format!("Tailscale IPv4 address ({TAILSCALE_CIDR})"), None)?,
         },
+        WizardStep::CloudflareSetup => {
+            let secrets = super::tunnel::collect_cloudflare(prompt).await?;
+            WizardEvent::CloudflareCredentials {
+                secrets,
+                verified: true,
+            }
+        }
+        WizardStep::TunnelSetup => super::tunnel::configure_tunnel(prompt, data).await?,
         WizardStep::TotpEnrollment => {
             let seed = TotpSeed::generate();
             prompt.message(&seed.qr_ascii(TOTP_ISSUER, TOTP_ACCOUNT)?)?;
-            prompt.message("Scan the QR code with an authenticator, then confirm enrollment.")?;
-            if !prompt.confirm("TOTP enrollment scanned?")? {
+            prompt.message(&seed.uri(TOTP_ISSUER, TOTP_ACCOUNT)?)?;
+            if !prompt
+                .confirm("Yes, I have scanned and saved the TOTP seed in my authenticator app")?
+            {
                 anyhow::bail!("TOTP enrollment must be completed before continuing");
             }
-            WizardEvent::TotpEnrollment {
-                seed: seed.secret_bytes().to_vec(),
+            loop {
+                let code = prompt.text(
+                    "Enter the current 6-digit code from your authenticator app",
+                    None,
+                )?;
+                let unix_time = crate::util::now_unix();
+                match seed.verify_code(TOTP_ISSUER, TOTP_ACCOUNT, &code, unix_time) {
+                    Ok(()) => {
+                        return Ok(WizardEvent::TotpEnrollment {
+                            seed: seed.secret_bytes().to_vec(),
+                            verification_code: code,
+                            unix_time,
+                        });
+                    }
+                    Err(error) => prompt.message(&format!("Code rejected: {error}. Try again."))?,
+                }
             }
         }
         WizardStep::AdminCredentials => {
@@ -54,4 +106,46 @@ pub fn next_event(step: WizardStep, prompt: &mut dyn Prompt) -> Result<WizardEve
         ),
     };
     Ok(event)
+}
+
+fn verify_prerequisites(prompt: &mut dyn Prompt) -> Result<bool> {
+    let mut status = HostStatus::probe();
+    if status.all_ready() {
+        prompt.message("Host prerequisites are already satisfied.")?;
+        return Ok(true);
+    }
+    if is_root() {
+        report_missing(prompt, &status, false)?;
+        if prompt.confirm(
+            "Automatically install/update missing prerequisites and configure the homelab user?",
+        )? {
+            auto_install(&status)?;
+            status = HostStatus::probe();
+        }
+    }
+    while !status.all_ready() {
+        report_missing(prompt, &status, true)?;
+        let options = vec![
+            "Re-check prerequisites now".to_owned(),
+            "Abort setup".to_owned(),
+        ];
+        let choice = prompt.select("Host prerequisites", &options)?;
+        if choice == 1 {
+            anyhow::bail!("host prerequisites must be satisfied before continuing");
+        }
+        status = HostStatus::probe();
+    }
+    Ok(true)
+}
+
+fn report_missing(prompt: &mut dyn Prompt, status: &HostStatus, with_sudo: bool) -> Result<()> {
+    for (label, command) in status.missing() {
+        let command = if with_sudo {
+            sudo_command(command)
+        } else {
+            command.to_owned()
+        };
+        prompt.message(&format!("[MISSING] {label}: {command}"))?;
+    }
+    Ok(())
 }

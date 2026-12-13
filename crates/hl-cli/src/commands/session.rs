@@ -33,7 +33,7 @@ pub fn offer_resume(
 }
 
 /// Resumes any pending wizard session and commits it on completion.
-pub fn resume(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+pub async fn resume(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let pending = list_pending_transactions(layout)?;
     if pending.is_empty() {
         prompt.message("No interrupted wizard sessions were found.")?;
@@ -58,7 +58,7 @@ pub fn resume(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         VaultData::new()
     };
     let vault_ref = engine.session().add_stack_data().map(|_| &vault);
-    wizard::drive(&mut engine, layout, prompt, vault_ref)?;
+    wizard::drive(&mut engine, layout, prompt, vault_ref).await?;
     engine.commit(&identity)?;
     prompt.message("Resumed session committed.")?;
     Ok(())

@@ -2,13 +2,14 @@ use anyhow::{Result, bail};
 use hl_core::PathLayout;
 use hl_wizard::WizardEngine;
 
+use crate::host_checks::{chown_homelab_root, is_root};
 use crate::identity::{identity_exists, load_identity, save_identity};
 use crate::prompts::Prompt;
-use crate::util::{new_session_id, now_unix};
+use crate::util::{new_session_id, now_unix, read_manifest};
 use crate::wizard;
 
 /// Runs the guided node initialization flow and commits the manifest and vault.
-pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     if layout.manifest_path().is_file() {
         bail!(
             "{} is already initialized; use `hl-cli add` to onboard stacks",
@@ -16,6 +17,11 @@ pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         );
     }
     layout.ensure_base_dirs()?;
+    if !is_root() {
+        prompt.message(
+            "Notice: Running without sudo. Automated system setup is disabled; you will be shown exact commands to run in a second terminal and verified at each step. Running 'sudo hl-cli init' is recommended on a fresh server.",
+        )?;
+    }
 
     let identity = if identity_exists(layout) {
         prompt.message("Reusing the age identity saved by a previous attempt.")?;
@@ -27,8 +33,20 @@ pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     };
 
     let mut engine = WizardEngine::start_init(layout.clone(), new_session_id("init"), now_unix())?;
-    wizard::drive(&mut engine, layout, prompt, None)?;
+    wizard::drive(&mut engine, layout, prompt, None).await?;
     engine.commit(&identity)?;
+    if is_root() {
+        chown_homelab_root()?;
+    }
+
+    let manifest = read_manifest(layout)?;
+    let vault = hl_secrets::load_vault(layout, &identity)?;
+    let tunnel_id = vault
+        .admin_value("CF_TUNNEL_ID")
+        .or_else(|| vault.admin_value("cf_tunnel_id"));
+    hl_ingress::write_core_ingress(layout, &manifest, tunnel_id)?;
+    hl_secrets::materialize_cf_dns_token(layout, &vault)?;
+    hl_ingress::write_dynamic(layout, &manifest)?;
 
     prompt.message(&format!(
         "Node initialized. Vault recipient: {}",

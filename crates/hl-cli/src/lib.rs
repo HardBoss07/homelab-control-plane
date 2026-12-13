@@ -2,6 +2,7 @@
 
 pub mod cli;
 pub mod commands;
+pub mod host_checks;
 pub mod identity;
 pub mod prompts;
 pub mod util;
@@ -16,9 +17,9 @@ use crate::prompts::Prompt;
 /// Executes one parsed CLI command against a control plane root.
 pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     match cli.command {
-        CliCommand::Init => commands::init::run(&layout, prompt),
-        CliCommand::Add => commands::add::run(&layout, prompt),
-        CliCommand::Resume => commands::session::resume(&layout, prompt),
+        CliCommand::Init => commands::init::run(&layout, prompt).await,
+        CliCommand::Add => commands::add::run(&layout, prompt).await,
+        CliCommand::Resume => commands::session::resume(&layout, prompt).await,
         CliCommand::Discard => commands::session::discard(&layout, prompt),
         CliCommand::Apply { no_start } => {
             commands::apply::run_apply(&layout, prompt, no_start).await
