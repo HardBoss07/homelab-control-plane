@@ -12,14 +12,22 @@ use crate::error::DaemonResult;
 /// Builds a Cloudflare runtime from the manifest's key names and the vault.
 fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<CloudflareRuntime> {
     let ingress = &manifest.ingress;
-    let token = vault.admin_value(&ingress.cf_api_token_key)?;
-    let account = vault.admin_value(&ingress.cf_account_id_key)?;
-    let zone = vault.admin_value(&ingress.cf_zone_id_key)?;
-    let tunnel = vault.admin_value(&ingress.cf_tunnel_id_key)?;
+    let token = lookup_admin(vault, &ingress.cf_api_token_key)?;
+    let account = lookup_admin(vault, &ingress.cf_account_id_key)?;
+    let zone = lookup_admin(vault, &ingress.cf_zone_id_key)?;
+    let tunnel = lookup_admin(vault, &ingress.cf_tunnel_id_key)?;
     Some(CloudflareRuntime {
         client: CloudflareClient::new(token, account, zone),
         tunnel_id: tunnel.to_owned(),
     })
+}
+
+/// Looks up an admin key in its declared, uppercase, or lowercase spelling.
+fn lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str> {
+    vault
+        .admin_value(key)
+        .or_else(|| vault.admin_value(&key.to_ascii_uppercase()))
+        .or_else(|| vault.admin_value(&key.to_ascii_lowercase()))
 }
 
 impl DaemonContext {

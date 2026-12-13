@@ -12,10 +12,10 @@ proxy_network = "proxy-net"
 [ingress]
 provider = "cloudflare"
 # References keys stored under [admin] in vault.age
-cf_api_token_key = "cf_api_token"
-cf_account_id_key = "cf_account_id"
-cf_zone_id_key = "cf_zone_id"
-cf_tunnel_id_key = "cf_tunnel_id"
+cf_api_token_key = "CF_API_TOKEN"
+cf_account_id_key = "CF_ACCOUNT_ID"
+cf_zone_id_key = "CF_ZONE_ID"
+cf_tunnel_id_key = "CF_TUNNEL_ID"
 # Automatically reconcile Traefik dynamic.yml and Cloudflare Tunnel rules every 60s
 reconcile_interval_secs = 60
 
