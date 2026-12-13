@@ -136,12 +136,10 @@ fn run_stack(
 fn build_command(layout: &PathLayout, stack: &str, cli: &Cli) -> Command {
     let directory = layout.runtime_stack_dir(stack);
     let mut command = Command::new("docker");
-    command
-        .arg("compose")
-        .arg("--project-name")
-        .arg(stack)
-        .arg("--env-file")
-        .arg(directory.join(".env"));
+    command.arg("compose").arg("--project-name").arg(stack);
+    if let Some(env_file) = hl_log::existing_runtime_env(layout, stack) {
+        command.arg("--env-file").arg(env_file);
+    }
 
     if let Some(compose) = compose_file(&directory) {
         command.arg("-f").arg(compose);
