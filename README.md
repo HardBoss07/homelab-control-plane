@@ -7,14 +7,14 @@ A declarative, self-hosted control plane written in Rust for managing Docker wor
 - **Single Declarative Manifest (`homelab.toml`):** Generated and updated through interactive multiple-choice CLI and Web UI wizards backed by crash-safe `.wizard.tmp` transaction journals. Safe to commit to Git with zero plaintext secrets.
 - **Zero Upstream Modifications:** Consumes existing Git repositories (with `docker-compose.yml` or `Dockerfile`), built-in presets (Nextcloud, Jellyfin, Vaultwarden, Portainer, Immich, Forgejo), or container images as read-only inputs by generating thin `compose.override.yml` overlays or standalone `compose.yml` files.
 - **Zero Router Port Forwarding:** Routes external traffic through outbound `cloudflared` tunnels and restricts administrative traffic to a Tailscale CGNAT interface (`100.64.0.0/10`) with DNS-01 TLS certificates.
-- **Four-Tier Exposure Model:** Supports `public`, `zero-trust` (Cloudflare Access), `tailscale`, and `internal` routing per service, reconciled every 60 seconds against Traefik `dynamic.yml`, Cloudflare Tunnel rules, DNS `CNAME` records, and Access policies.
+- **Four-Tier Exposure Model:** Supports `public`, `zero-trust` (Cloudflare Access), `tailscale`, and `internal` routing per service. The daemon reconciles Traefik `dynamic.yml`, Cloudflare Tunnel rules, DNS `CNAME` records, and Access policies at the `ingress.reconcile_interval_secs` cadence (default 60 seconds).
 - **Zero-Linger Secret Lifecycle:** Encrypts all admin and stack secrets in `/srv/homelab/secrets/vault.age` using `age` (`x25519` / `scrypt`), decrypts secrets per operation inside `zeroize` memory buffers, and materializes scoped stack `.env` files onto RAM-backed `tmpfs` (`/run/homelab-d/env/`).
 - **Authenticated Webhooks and Health-Gated Updates:** Verifies HMAC-SHA256 webhooks from GitHub, Forgejo, container registries, or generic senders before parsing payloads, deduplicates delivery IDs, performs digest-pinned container updates, and automatically rolls back on failed health checks.
 - **Deterministic Disaster Recovery:** Standardizes host volumes under `/srv/homelab/data/<stack>/`, runs pre-backup database dump hooks into `/srv/homelab/staging/`, executes scheduled Restic snapshots with weekly `restic check --read-data-subset=5%` verification, and exports passphrase-encrypted recovery bundles.
 
 ## Workspace Architecture
 
-The workspace targets Rust `1.100.0` (2024 edition) with `#![forbid(unsafe_code)]`, strict Clippy lints (`unwrap`, `expect`, and `panic` denied in non-test code), and a centralized integration test suite in `tests/`.
+The workspace targets Rust `1.100.0` (2024 edition) and sets the workspace lint `unsafe_code = "forbid"`. It also denies `unwrap`, `expect`, and `panic` in non-test code, and keeps a centralized integration test suite in `tests/`.
 
 ### Binaries
 
@@ -139,7 +139,7 @@ Supported flags: `--stack` (repeatable), `--container`, `--level` (`trace`, `deb
 
 ### Operator Web Console (`hl-web`)
 
-`homelab-d` serves a zero-build operator web console bound exclusively to your node Tailscale IP on port `8443` (overridable via `HOMELAB_WEB_ADDR`, restricted to Tailscale CGNAT or loopback addresses). All `/api/*` endpoints require a `Bearer` token configured via `WEB_API_TOKEN` in `vault.age` or the `HOMELAB_WEB_TOKEN` environment variable. Mutating actions (`rollback` and `restore`) require a current 6-digit TOTP code.
+`homelab-d` serves a zero-build operator web console. By default, the console binds to the node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. The daemon rejects an unspecified address, but it accepts any other non-wildcard address. Use a Tailscale or loopback address. All `/api/*` endpoints require a `Bearer` token configured via `WEB_API_TOKEN` in `vault.age` or the `HOMELAB_WEB_TOKEN` environment variable. Mutating actions (`rollback` and `restore`) require a current 6-digit TOTP code.
 
 ### Model Context Protocol Server (`hl-mcp`)
 
@@ -163,6 +163,7 @@ cargo xtask ci     # Run arch lint, rustfmt check, clippy (-D warnings), and all
 - [docs/AUDIT.md](docs/AUDIT.md): read-only structural audit snapshot.
 - [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md): security audit, trust model, and remediation ledger.
 - [docs/IDLE_FOOTPRINT_AUDIT.md](docs/IDLE_FOOTPRINT_AUDIT.md): idle CPU, timer, and memory footprint audit.
+- [docs/DEPLOYMENT_READINESS_AUDIT.md](docs/DEPLOYMENT_READINESS_AUDIT.md): deployment readiness score, blockers, and remediation path.
 
 ## License
 

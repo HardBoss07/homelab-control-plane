@@ -53,7 +53,7 @@ Every file managed by the control plane resides under a single root (`PathLayout
 └── staging/                            # Temporary pre-backup SQL dumps (purged post-snapshot)
 ```
 
-Scoped runtime `.env` files never touch `/srv/homelab`. They are materialized on `tmpfs` at `/run/homelab-d/env/<stack>.env` (directory `0700`, file `0600`) and removed after `docker compose up -d`.
+Scoped runtime `.env` files never touch `/srv/homelab`. They are materialized on `tmpfs` at `/run/homelab-d/env/<stack>.env` (directory `0700`, file `0600`). The files remain on `tmpfs` for the life of the daemon or the host boot. The daemon does not remove them after `docker compose up -d`.
 
 ---
 
@@ -161,10 +161,11 @@ JWT_SECRET = "..."
 - During `hl-cli init`, the control plane generates a 20-byte cryptographic seed, encodes it as an `otpauth://` URI and terminal QR code using SHA-1 6-digit TOTP (`totp-rs`), and stores the seed in `/srv/homelab/secrets/totp.age`.
 - Any standard authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, Apple Passwords) is supported.
 - Verification uses `TotpGuard`, which rejects a reused code within the active window, locks out after repeated failures, and persists the failure and replay state so a restart cannot reset a lockout.
-- High-privilege actions require a valid 6-digit TOTP code:
+- These actions require a valid 6-digit TOTP code:
 - Exporting or importing a portable recovery bundle
-- Modifying `[admin]` credentials
-- Triggering remote stack rollbacks or vault unlocks via API/MCP
+- Triggering remote stack rollbacks, restores, or vault unlocks via the web API or MCP
+
+The CLI does not enforce a TOTP gate for `hl-cli secret set` or `hl-cli secret rotate`. A local operator with the master age identity can change admin secrets. Treat shell access to the `homelab` account as a high-privilege control. See `docs/DEPLOYMENT_READINESS_AUDIT.md` finding H-02.
 
 ### Portable Recovery Bundle
 
@@ -174,6 +175,7 @@ Running `hl-cli export-bundle --output recovery.age` bundles `config/homelab.tom
 2. Run `hl-cli bootstrap --bundle recovery.age`.
 3. Enter the bundle passphrase and a current 6-digit TOTP code.
 4. `hl-cli` initializes `/srv/homelab`, decrypts the vault, restores Restic data snapshots, compiles Traefik and Cloudflare routes, and brings all stacks online.
+5. When the command runs as root, it also seals the age credential and starts `homelab-d` and the core ingress stack. Otherwise, it prints the exact `sudo` commands to run in a second terminal.
 
 ---
 
@@ -246,7 +248,7 @@ Because `homelab-d` is the sole coordinator of background deployments, drift hea
 - If `build_mode = "ghcr"`, `hl-docker` runs `docker compose pull` and recreates only the updated stack containers.
 - If `build_mode = "local"`, `hl-docker` fast-forwards `/srv/homelab/sources/<stack>/`, rebuilds the image locally, and recreates the stack containers.
 
-- Previous container image digests and Compose snapshots are recorded in `runtime/state.json` to support single-command rollback (`hl-cli rollback <stack>`).
+- Previous container image digests and Compose snapshots are recorded in `runtime/state.json`. The daemon uses the image digests for health-gated rollback. `hl-cli rollback <stack>` restores the previous generated Compose file. It does not read the image digest from `state.json`.
 
 ### Deterministic Backups (`hl-backup`)
 
