@@ -5,9 +5,13 @@
   const TEXTAREA_ROWS = 4;
   const VOLUME_SPEC_PARTS = 3;
   const STEP_TAGS = {
+    "host-prerequisites": "host-prerequisites",
+    "master-key-backup": "master-key-backup",
     "node-identity": "node-identity",
     "root-domain": "root-domain",
     "tailscale-ip": "tailscale-ip",
+    "cloudflare-setup": "cloudflare-credentials",
+    "tunnel-setup": "tunnel-setup",
     "totp-enrollment": "totp-enrollment",
     "admin-credentials": "admin-credentials",
     "source-selection": "source-selected",
@@ -20,10 +24,25 @@
     "deployment-options": "deployment-selected"
   };
   const FIELDS = {
+    "host-prerequisites": [
+      { name: "verified", label: "I verified Docker, the homelab user, /srv/homelab, and proxy-net", type: "checkbox" }
+    ],
+    "master-key-backup": [
+      { name: "confirmed", label: "I saved the master age encryption key in a safe place", type: "checkbox" }
+    ],
     "node-identity": [{ name: "name", label: "Node name" }],
     "root-domain": [{ name: "domain", label: "Root domain" }],
     "tailscale-ip": [{ name: "ip", label: "Tailscale IP (100.64.0.0/10)" }],
-    "totp-enrollment": [],
+    "cloudflare-setup": [
+      { name: "secrets", label: "Cloudflare credentials (KEY=value per line: CF_API_TOKEN, CF_ACCOUNT_ID, CF_ZONE_ID)", type: "lines" }
+    ],
+    "tunnel-setup": [
+      { name: "tunnel_id", label: "Cloudflare Tunnel ID" },
+      { name: "credentials_json", label: "Tunnel credentials JSON", type: "lines" }
+    ],
+    "totp-enrollment": [
+      { name: "code", label: "Current 6-digit code from your authenticator app" }
+    ],
     "admin-credentials": [
       { name: "secrets", label: "Admin secrets (KEY=value per line)", type: "lines" },
       { name: "restic_repository", label: "Restic repository (optional)" }
@@ -218,6 +237,7 @@
     }
 
     function parseLines(text, name) {
+      if (name === "credentials_json") return text;
       if (name === "volumes") {
         return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
           const parts = line.split(/\s+/);

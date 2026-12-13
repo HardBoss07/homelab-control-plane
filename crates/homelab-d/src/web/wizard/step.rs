@@ -7,13 +7,13 @@ use axum::Json;
 use axum::extract::{Path as RoutePath, State};
 use hl_core::{BuildMode, Exposure, SourceType, VolumeMapping};
 use hl_ingress::CloudflareClient;
-use hl_wizard::{WizardEngine, WizardEvent};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::describe;
+mod event;
 use crate::clock::now_unix;
-use crate::web::{ApiError, WebState, inspect};
+use crate::web::{ApiError, WebState};
 
 /// Body shared by `POST /api/wizard/init/step` and `/api/wizard/add/step`.
 #[derive(Debug, Deserialize)]
@@ -27,6 +27,14 @@ pub struct StepRequest {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "step", rename_all = "kebab-case")]
 pub enum StepInput {
+    HostPrerequisites {
+        #[serde(default)]
+        verified: bool,
+    },
+    MasterKeyBackup {
+        #[serde(default)]
+        confirmed: bool,
+    },
     NodeIdentity {
         name: String,
     },
@@ -36,7 +44,9 @@ pub enum StepInput {
     TailscaleIp {
         ip: String,
     },
-    TotpEnrollment,
+    TotpEnrollment {
+        code: String,
+    },
     AdminCredentials {
         #[serde(default)]
         secrets: BTreeMap<String, String>,
@@ -62,6 +72,10 @@ pub enum StepInput {
     CloudflareCredentials {
         #[serde(default)]
         secrets: BTreeMap<String, String>,
+    },
+    TunnelSetup {
+        tunnel_id: String,
+        credentials_json: String,
     },
     SecretsProvided {
         #[serde(default)]
@@ -151,84 +165,4 @@ fn required(secrets: &BTreeMap<String, String>, key: &str) -> Result<String, Api
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ApiError::bad_request(format!("missing Cloudflare value {key}")))
-}
-
-impl StepInput {
-    async fn into_event(
-        self,
-        state: &WebState,
-        engine: &WizardEngine,
-    ) -> Result<WizardEvent, ApiError> {
-        let event = match self {
-            Self::NodeIdentity { name } => WizardEvent::NodeIdentity { name },
-            Self::RootDomain { domain } => WizardEvent::RootDomain { domain },
-            Self::TailscaleIp { ip } => WizardEvent::TailscaleIp { ip },
-            Self::TotpEnrollment => {
-                let seed = state
-                    .totp_seeds
-                    .lock()
-                    .await
-                    .get_or_create(&engine.session().id, now_unix());
-                WizardEvent::TotpEnrollment {
-                    seed: seed.to_vec(),
-                }
-            }
-            Self::AdminCredentials {
-                secrets,
-                restic_repository,
-            } => WizardEvent::AdminCredentials {
-                secrets,
-                restic_repository,
-            },
-            Self::SourceSelected {
-                stack_name,
-                source_type,
-                location,
-                build_mode,
-            } => WizardEvent::SourceSelected {
-                stack_name,
-                source_type,
-                location,
-                build_mode,
-            },
-            Self::ServicesSelected {
-                services,
-                published_port,
-            } => {
-                let data = engine
-                    .session()
-                    .add_stack_data()
-                    .ok_or_else(|| ApiError::bad_request("not an add-stack session"))?;
-                let inspected = inspect::inspect(data, state.layout())?;
-                WizardEvent::ServicesSelected {
-                    inspected,
-                    services,
-                    published_port,
-                }
-            }
-            Self::ExposureSelected {
-                exposure,
-                subdomain,
-            } => WizardEvent::ExposureSelected {
-                exposure,
-                subdomain,
-            },
-            Self::CloudflareCredentials { secrets } => WizardEvent::CloudflareCredentials {
-                secrets,
-                verified: true,
-            },
-            Self::SecretsProvided { secrets } => WizardEvent::SecretsProvided { secrets },
-            Self::VolumesSelected { volumes } => WizardEvent::VolumesSelected { volumes },
-            Self::BackupHookSelected { hook } => WizardEvent::BackupHookSelected { hook },
-            Self::DeploymentSelected {
-                auto_deploy,
-                branch,
-            } => WizardEvent::DeploymentSelected {
-                auto_deploy,
-                branch,
-            },
-            Self::Back => WizardEvent::Back,
-        };
-        Ok(event)
-    }
 }

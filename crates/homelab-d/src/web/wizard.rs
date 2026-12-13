@@ -106,7 +106,9 @@ async fn describe(
 
     if step == Some(WizardStep::TotpEnrollment) {
         let seed = state.totp_seeds.lock().await.get_or_create(id, now_unix());
-        event_template = json!({ "TotpEnrollment": { "seed": seed.as_slice() } });
+        event_template = json!({
+            "TotpEnrollment": { "seed": seed.as_slice(), "verification_code": "" }
+        });
         if let Ok(enrollment) = TotpSeed::from_slice(&seed) {
             let issuer = session
                 .node_data()
@@ -144,9 +146,21 @@ async fn describe(
 
 fn template(step: Option<WizardStep>) -> Value {
     match step {
+        Some(WizardStep::HostPrerequisites) => {
+            json!({ "HostPrerequisitesVerified": { "verified": true } })
+        }
+        Some(WizardStep::MasterKeyBackup) => {
+            json!({ "MasterKeyConfirmed": { "confirmed": false } })
+        }
         Some(WizardStep::NodeIdentity) => json!({ "NodeIdentity": { "name": "" } }),
         Some(WizardStep::RootDomain) => json!({ "RootDomain": { "domain": "" } }),
         Some(WizardStep::TailscaleIp) => json!({ "TailscaleIp": { "ip": "" } }),
+        Some(WizardStep::CloudflareSetup) => {
+            json!({ "CloudflareCredentials": { "secrets": {} } })
+        }
+        Some(WizardStep::TunnelSetup) => json!({
+            "TunnelConfigured": { "tunnel_id": "", "credentials_json": "" }
+        }),
         Some(WizardStep::AdminCredentials) => json!({
             "AdminCredentials": { "secrets": {}, "restic_repository": null }
         }),
