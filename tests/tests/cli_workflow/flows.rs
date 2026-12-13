@@ -29,12 +29,12 @@ fn init_creates_identity_vault_and_manifest() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn add_preset_stack_writes_route_volume_and_compose() -> Result<()> {
+#[tokio::test]
+async fn add_preset_stack_writes_route_volume_and_compose() -> Result<()> {
     let (env, _) = initialized()?;
     let layout = env.layout();
     let mut prompt = add_script();
-    add::run(layout, &mut prompt)?;
+    add::run(layout, &mut prompt).await?;
 
     let manifest = Manifest::from_toml_str(&std::fs::read_to_string(layout.manifest_path())?)?;
     let stack = manifest.stacks.get("media").expect("media stack");
@@ -60,11 +60,46 @@ fn add_preset_stack_writes_route_volume_and_compose() -> Result<()> {
 }
 
 #[test]
-fn apply_snapshots_previous_and_rollback_restores_it() -> Result<()> {
+fn render_runtime_writes_core_ingress_files_and_dns_token() -> Result<()> {
+    let (env, identity) = initialized()?;
+    let layout = env.layout();
+    let mut vault = hl_secrets::load_vault(layout, &identity)?;
+    vault.set_admin("CF_API_TOKEN", "cf-token-value");
+    vault.set_admin("CF_TUNNEL_ID", "tunnel-123");
+    hl_secrets::save_vault(layout, &identity, &vault)?;
+
+    let manifest = Manifest::from_toml_str(&std::fs::read_to_string(layout.manifest_path())?)?;
+    apply::render_runtime(layout, &manifest, &vault)?;
+
+    assert!(layout.traefik_static_path().is_file());
+    assert!(layout.traefik_dynamic_path().is_file());
+    assert!(layout.cloudflared_config_path().is_file());
+    assert!(layout.cf_dns_token_path().is_file());
+    assert!(layout.cloudflared_secrets_dir().is_dir());
+    assert!(layout.acme_dir().is_dir());
+    assert_eq!(
+        std::fs::read_to_string(layout.cf_dns_token_path())?,
+        "cf-token-value"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(layout.cf_dns_token_path())?
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn apply_snapshots_previous_and_rollback_restores_it() -> Result<()> {
     let (env, _) = initialized()?;
     let layout = env.layout();
     let mut prompt = add_script();
-    add::run(layout, &mut prompt)?;
+    add::run(layout, &mut prompt).await?;
     let manifest = Manifest::from_toml_str(&std::fs::read_to_string(layout.manifest_path())?)?;
     let identity = hl_cli::identity::load_identity(layout)?;
     let vault = hl_secrets::load_vault(layout, &identity)?;
@@ -87,7 +122,7 @@ async fn rollback_pins_the_recorded_digest_from_state() -> Result<()> {
     let (env, _) = initialized()?;
     let layout = env.layout();
     let mut prompt = add_script();
-    add::run(layout, &mut prompt)?;
+    add::run(layout, &mut prompt).await?;
 
     let mut state = DaemonState::load(layout)?;
     state.save_deployment(

@@ -61,18 +61,18 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 
 ## 3. Summary Matrix of Gaps
 
-| ID       | Severity | Affected Crates / Files                          | Gap Summary                                                                                                          |
-| :------- | :------- | :----------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- |
-| `GAP-01` | Critical | `deploy/core-ingress/compose.yml`, `hl-ingress`  | Traefik bridge networking breaks `127.0.0.1:8787` webhooks, `<tailscale_ip>:443` binding, and read-only `acme.json`  |
-| `GAP-02` | Critical | `hl-core`, `hl-secrets`, `hl-cli`, `hl-ingress`  | `init` and `apply` do not generate `traefik.yml`, `cloudflared/config.yml`, or `secrets/cf_dns_api_token`            |
-| `GAP-03` | Critical | `hl-wizard`, `hl-cli`                            | `init` lacks privilege detection, Docker/user/network prerequisite checks, and two-terminal unprivileged guidance    |
-| `GAP-04` | Critical | `hl-secrets`, `hl-wizard`, `hl-cli`              | `init` does not render a QR code for `identity.key` (`AGE-SECRET-KEY-1...`) or require backup confirmation           |
-| `GAP-05` | High     | `hl-wizard`, `hl-cli`, `homelab-d`, `hl-web`     | `TotpEnrollment` does not require verifying a live 6-digit TOTP code before advancing                                |
-| `GAP-06` | High     | `hl-ingress`, `hl-wizard`, `hl-cli`, `homelab-d` | `init` omits guided Cloudflare credential entry, live zone check, and 3-mode tunnel creation/import                  |
-| `GAP-07` | High     | `hl-wizard`, `hl-cli`                            | `init` does not generate `WEB_API_TOKEN` or automate/verify `systemd-creds`, `homelab-d`, and `core-ingress` startup |
-| `GAP-08` | High     | `homelab-d`, `example.homelab.toml`              | `cloudflare_runtime` performs a case-sensitive lookup for `CF_*` vault keys                                          |
-| `GAP-09` | Medium   | `hl-log`, `hl-cli`                               | `hl-log` passes a stale persistent `.env` path, and `hl-cli init` skips `.wizard.tmp` session recovery               |
-| `GAP-10` | Medium   | `hl-secrets`, `hl-cli`                           | `hl-cli bootstrap` does not archive/restore `cloudflared/credentials.json` or re-render core ingress files           |
+| ID       | Severity | Affected Crates / Files                          | Gap Summary                                                                                                           Status |
+| :------- | :------- | :----------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- | :------- |
+| [x] `GAP-01` | Critical | `deploy/core-ingress/compose.yml`, `hl-ingress`  | Traefik bridge networking breaks `127.0.0.1:8787` webhooks, `<tailscale_ip>:443` binding, and read-only `acme.json`  |
+| [x] `GAP-02` | Critical | `hl-core`, `hl-secrets`, `hl-cli`, `hl-ingress`  | `init` and `apply` do not generate `traefik.yml`, `cloudflared/config.yml`, or `secrets/cf_dns_api_token`            |
+| [x] `GAP-03` | Critical | `hl-wizard`, `hl-cli`                            | `init` lacks privilege detection, Docker/user/network prerequisite checks, and two-terminal unprivileged guidance    |
+| [x] `GAP-04` | Critical | `hl-secrets`, `hl-wizard`, `hl-cli`              | `init` does not render a QR code for `identity.key` (`AGE-SECRET-KEY-1...`) or require backup confirmation           |
+| [x] `GAP-05` | High     | `hl-wizard`, `hl-cli`, `homelab-d`, `hl-web`     | `TotpEnrollment` does not require verifying a live 6-digit TOTP code before advancing                                |
+| [x] `GAP-06` | High     | `hl-ingress`, `hl-wizard`, `hl-cli`, `homelab-d` | `init` omits guided Cloudflare credential entry, live zone check, and 3-mode tunnel creation/import                  |
+| [ ] `GAP-07` | High     | `hl-wizard`, `hl-cli`                            | `init` does not generate `WEB_API_TOKEN` or automate/verify `systemd-creds`, `homelab-d`, and `core-ingress` startup |
+| [ ] `GAP-08` | High     | `homelab-d`, `example.homelab.toml`              | `cloudflare_runtime` performs a case-sensitive lookup for `CF_*` vault keys                                          |
+| [ ] `GAP-09` | Medium   | `hl-log`, `hl-cli`                               | `hl-log` passes a stale persistent `.env` path, and `hl-cli init` skips `.wizard.tmp` session recovery               |
+| [ ] `GAP-10` | Medium   | `hl-secrets`, `hl-cli`                           | `hl-cli bootstrap` does not archive/restore `cloudflared/credentials.json` or re-render core ingress files           |
 
 ---
 
@@ -94,14 +94,14 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 
 #### Implementation Steps
 
-1. Update `crates/hl-ingress/src/static_config.rs`:
+- [x] Update `crates/hl-ingress/src/static_config.rs`:
    - Set `certificatesResolvers.cloudflare.acme.storage` to `/etc/traefik/letsencrypt/acme.json`.
    - Bind the `tailscale` entrypoint inside Traefik to `:8443` (or keep `:443` if using host port mapping `<tailscale_ip>:443:8443` so it never collides with `websecure` `:443` inside the container).
-2. Update `deploy/core-ingress/compose.yml`:
+- [x] Update `deploy/core-ingress/compose.yml`:
    - Add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `traefik` service.
    - Publish `<tailscale_ip>:443:8443` (or bind `homelab-d` webhook listener to the `proxy-net` bridge gateway IP and set `ADMIN_WEBHOOK_BACKEND` to `http://host.docker.internal:8787`).
    - Mount `/srv/homelab/data/core-ingress/letsencrypt:/etc/traefik/letsencrypt:rw` on the `traefik` service.
-3. Update `ADMIN_WEBHOOK_BACKEND` in `crates/hl-ingress/src/traefik.rs` to `"http://host.docker.internal:8787"` (or make it configurable via `IngressConfig` with `http://host.docker.internal:8787` as default).
+- [x] Update `ADMIN_WEBHOOK_BACKEND` in `crates/hl-ingress/src/traefik.rs` to `"http://host.docker.internal:8787"` (or make it configurable via `IngressConfig` with `http://host.docker.internal:8787` as default).
 
 #### Tests to Add
 
@@ -126,13 +126,13 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 
 #### Implementation Steps
 
-1. In `crates/hl-core/src/layout.rs`:
+- [x] In `crates/hl-core/src/layout.rs`:
    - Add helper methods `cloudflared_secrets_dir(&self) -> PathBuf` (`self.secrets_dir().join("cloudflared")`), `cf_dns_token_path(&self) -> PathBuf` (`self.secrets_dir().join("cf_dns_api_token")`), `cloudflared_credentials_path(&self) -> PathBuf` (`self.cloudflared_secrets_dir().join("credentials.json")`), and `acme_dir(&self) -> PathBuf` (`self.stack_data_dir("core-ingress").join("letsencrypt")`).
    - Create these directories in `ensure_base_dirs()` and enforce `0700` on `cloudflared_secrets_dir()`.
-2. Add `materialize_cf_dns_token(layout: &PathLayout, vault: &VaultData) -> SecretsResult<bool>` in `hl-secrets`:
+- [x] Add `materialize_cf_dns_token(layout: &PathLayout, vault: &VaultData) -> SecretsResult<bool>` in `hl-secrets`:
    - Look up `CF_API_TOKEN` (or `cf_api_token`) in `vault.admin`.
    - If present and non-empty, write it atomically via `atomic_write_secret(&layout.cf_dns_token_path(), token.as_bytes())` (`0600`) and return `Ok(true)`.
-3. In `crates/hl-cli/src/commands/apply.rs` (`render_runtime`) and `crates/hl-cli/src/commands/init.rs`:
+- [x] In `crates/hl-cli/src/commands/apply.rs` (`render_runtime`) and `crates/hl-cli/src/commands/init.rs`:
    - Read `CF_TUNNEL_ID` from `vault` and call `hl_ingress::write_core_ingress(layout, &manifest, tunnel_id.as_deref())?`.
    - Call `hl_secrets::materialize_cf_dns_token(layout, &vault)?`.
 
@@ -159,11 +159,11 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 
 #### Implementation Steps
 
-1. **Privilege Detection (`crates/hl-cli/src/host_checks.rs`):**
+- [x] **Privilege Detection (`crates/hl-cli/src/host_checks.rs`):**
    - Implement `is_root() -> bool` (`libc::geteuid() == 0` on Unix, or `id -u` check without adding unsafe code).
    - When `!is_root()`, print a clear startup notice before step 1:
      `Notice: Running without sudo. Automated system setup is disabled; you will be shown exact commands to run in a second terminal and verified at each step. Running 'sudo hl-cli init' is recommended on a fresh server.`
-2. **System Probe Struct (`HostStatus`):**
+- [x] **System Probe Struct (`HostStatus`):**
    - Check and report:
      - `docker_version: Option<String>` (via `docker --version`, verifying Docker Engine >= 24.0)
      - `compose_version: Option<String>` (via `docker compose version`, verifying Compose v2)
@@ -172,7 +172,7 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
      - `root_owned_by_homelab: bool` (stat `/srv/homelab` UID/GID matches `homelab`)
      - `proxy_net_exists: bool` (via `docker network inspect proxy-net`)
      - `tailscale_detected_ip: Option<String>` (via `tailscale ip -4`, pre-filling Step 5 default if valid `100.64.0.0/10`)
-3. **Interactive Gate Behavior in `crates/hl-cli/src/wizard/init.rs`:**
+- [x] **Interactive Gate Behavior in `crates/hl-cli/src/wizard/init.rs`:**
    - **If `is_root()` is true:**
      - Display a summary table of missing prerequisites and ask `Confirm("Automatically install/update missing prerequisites and configure the homelab user?")`.
      - If confirmed, run:
@@ -186,7 +186,7 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
        - Print each failing check with `[MISSING]` and the exact copy-pasteable `sudo` command to run in a second terminal window.
        - Present a `Select` menu: `["Re-check prerequisites now", "Abort setup"]`.
        - Only advance once `status.all_ready()` returns `true` and the user confirms.
-4. **Permissions on Commit when Run via `sudo`:**
+- [x] **Permissions on Commit when Run via `sudo`:**
    - When `hl-cli init` runs as `root`, ensure `chown -R homelab:homelab /srv/homelab` is executed after `engine.commit(&identity)` so unprivileged `homelab-d` (`User=homelab`) and `sudo -u homelab hl-cli` can read `config/` and `secrets/`.
 
 #### Tests to Add
@@ -212,11 +212,11 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 
 #### Implementation Steps
 
-1. In `crates/hl-secrets/src/vault.rs`:
+- [x] In `crates/hl-secrets/src/vault.rs`:
    - Add `pub fn qr_ascii(&self) -> SecretsResult<String>` on `VaultIdentity` using `totp_rs::qrcodegen_image::qrcodegen::{QrCode, QrCodeEcc}` to encode `self.secret_key().as_str()` into an ASCII QR block (reusing the border rendering helper from `totp.rs`).
-2. Add `WizardStep::MasterKeyBackup` as Step 2 of `INIT_NODE_STEPS` and `WizardEvent::MasterKeyConfirmed { confirmed: bool }`.
-3. Reject `MasterKeyConfirmed { confirmed: false }` in `crates/hl-wizard/src/flows/init.rs` with `WizardError::Validation("master age key backup must be confirmed before continuing".into())`.
-4. In `crates/hl-cli/src/wizard/init.rs`:
+- [x] Add `WizardStep::MasterKeyBackup` as Step 2 of `INIT_NODE_STEPS` and `WizardEvent::MasterKeyConfirmed { confirmed: bool }`.
+- [x] Reject `MasterKeyConfirmed { confirmed: false }` in `crates/hl-wizard/src/flows/init.rs` with `WizardError::Validation("master age key backup must be confirmed before continuing".into())`.
+- [x] In `crates/hl-cli/src/wizard/init.rs`:
    - Display:
      - Public recipient (`age1...`)
      - Secret key (`AGE-SECRET-KEY-1...`)
@@ -247,7 +247,7 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-1. Extend `WizardEvent::TotpEnrollment` in `crates/hl-wizard/src/events.rs`:
+- [x] Extend `WizardEvent::TotpEnrollment` in `crates/hl-wizard/src/events.rs`:
    ```rust
    TotpEnrollment {
        seed: Vec<u8>,
@@ -255,14 +255,14 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
        unix_time: u64,
    }
    ```
-2. In `crates/hl-wizard/src/flows/init.rs`:
+- [x] In `crates/hl-wizard/src/flows/init.rs`:
    - Construct `TotpSeed::from_slice(&seed)?` and validate `verification_code` via `totp.verify_code(TOTP_ISSUER, TOTP_ACCOUNT, &verification_code, unix_time)`.
    - Return `WizardError::Validation` if the 6-digit code does not match, allowing the user to retry without regenerating the seed.
-3. In `crates/hl-cli/src/wizard/init.rs`:
+- [x] In `crates/hl-cli/src/wizard/init.rs`:
    - Render the ASCII QR code and `otpauth://` URI.
    - Require `Confirm("Yes, I have scanned and saved the TOTP seed in my authenticator app")` (`true`).
    - Prompt `Text("Enter the current 6-digit code from your authenticator app")` and loop until `engine.apply` succeeds.
-4. Update `StepInput::TotpEnrollment { code: String }` in `crates/homelab-d/src/web/wizard/step.rs` and `crates/hl-web/src/ui/wizard.js` to include a 6-digit code input field.
+- [x] Update `StepInput::TotpEnrollment { code: String }` in `crates/homelab-d/src/web/wizard/step.rs` and `crates/hl-web/src/ui/wizard.js` to include a 6-digit code input field.
 
 #### Tests to Add
 
@@ -289,20 +289,20 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-1. **Extend `CloudflareClient` (`crates/hl-ingress/src/cloudflare/client.rs`):**
+- [x] **Extend `CloudflareClient` (`crates/hl-ingress/src/cloudflare/client.rs`):**
    - Add `pub struct CreatedTunnel { pub id: String, pub name: String, pub credentials_json: Zeroizing<String> }`.
    - Implement `pub async fn create_tunnel(&self, name: &str) -> IngressResult<CreatedTunnel>`:
      - Generate a 32-byte random tunnel secret encoded as base64.
      - Call `POST /accounts/{account_id}/cfd_tunnel` with `{"name": name, "tunnel_secret": base64_secret, "config_src": "cloudflare"}`.
      - Format the standard `cloudflared` credentials JSON (`{"AccountTag": account_id, "TunnelSecret": base64_secret, "TunnelID": id}`) wrapped in `Zeroizing<String>`.
    - Implement `pub async fn list_tunnels(&self) -> IngressResult<Vec<TunnelSummary>>` (`GET /accounts/{account_id}/cfd_tunnel?is_deleted=false`).
-2. **Add `WizardStep::CloudflareSetup` (Step 6):**
+- [x] **Add `WizardStep::CloudflareSetup` (Step 6):**
    - Display step-by-step instructions and direct dashboard links:
      - API Token URL: `https://dash.cloudflare.com/profile/api-tokens` (Create Custom Token with `Zone:DNS:Edit`, `Account:Cloudflare Tunnel:Edit`, `Account:Access:Apps and Policies:Edit`).
      - Account ID and Zone ID URL: `https://dash.cloudflare.com/` (Select your domain -> Overview -> right-hand API sidebar).
    - Prompt for `CF_API_TOKEN` (masked password), `CF_ACCOUNT_ID`, and `CF_ZONE_ID`.
    - Immediately call `CloudflareClient::new(token, account_id, zone_id).verify_zone().await` before advancing; on error, display the Cloudflare API error message and re-prompt.
-3. **Add `WizardStep::TunnelSetup` (Step 7):**
+- [x] **Add `WizardStep::TunnelSetup` (Step 7):**
    - Present a multiple-choice `Select` prompt with three options:
      1. **`Create a new Cloudflare Tunnel automatically (Recommended)`:**
         - Prompt for tunnel name (default `<node_name>-tunnel`).
@@ -314,7 +314,7 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
      3. **`Configure a tunnel manually (Bring Your Own)`:**
         - Display instructions (`https://one.dash.cloudflare.com/` -> Networks -> Tunnels -> Create a tunnel -> Cloudflared).
         - Prompt for `CF_TUNNEL_ID` (UUID) and the local file path to `credentials.json`, validate JSON keys (`AccountTag`, `TunnelSecret`, `TunnelID`), and read into `Zeroizing<String>`.
-4. **Persist on Commit (`crates/hl-wizard/src/commit.rs`):**
+- [x] **Persist on Commit (`crates/hl-wizard/src/commit.rs`):**
    - Store `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, and `CF_TUNNEL_ID` in `vault.age` under `[admin]`.
    - Write `credentials_json` atomically via `atomic_write_secret(&layout.cloudflared_credentials_path(), creds.as_bytes())` (`0600`).
 
@@ -340,11 +340,11 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-1. **Web Console Token Generation in `AdminCredentials` (Step 9):**
+- [ ] **Web Console Token Generation in `AdminCredentials` (Step 9):**
    - Generate a 32-byte random hex `WEB_API_TOKEN` via `hl_wizard::gates::generate_secret(32)`.
    - Display `WEB_API_TOKEN` once in the terminal and require `Confirm("Have you saved WEB_API_TOKEN to your password manager?")` (`true`) before advancing.
    - Optionally ask `Confirm("Configure a GitHub webhook secret now?")` and store `GITHUB_WEBHOOK_SECRET` if requested.
-2. **Post-Commit `ServiceActivation` Gate (`crates/hl-cli/src/commands/init.rs`):**
+- [ ] **Post-Commit `ServiceActivation` Gate (`crates/hl-cli/src/commands/init.rs`):**
    - Locate `deploy/homelab-d.service` and `deploy/core-ingress/compose.yml` (checking `/srv/homelab/deploy/` first, then relative `./deploy/`).
    - **When `is_root()` is true:**
      - Create `/etc/credstore.encrypted` (`0700`) and execute:
@@ -372,9 +372,9 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-1. Add a helper `lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str>` in `crates/homelab-d/src/context/secrets.rs` that tries `key`, `key.to_ascii_uppercase()`, and `key.to_ascii_lowercase()`.
-2. Use `lookup_admin` in `cloudflare_runtime` for `cf_api_token_key`, `cf_account_id_key`, `cf_zone_id_key`, and `cf_tunnel_id_key`.
-3. Update `example.homelab.toml` lines 14-17 to use uppercase keys (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`) to match `build_init_manifest`.
+- [ ] Add a helper `lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str>` in `crates/homelab-d/src/context/secrets.rs` that tries `key`, `key.to_ascii_uppercase()`, and `key.to_ascii_lowercase()`.
+- [ ] Use `lookup_admin` in `cloudflare_runtime` for `cf_api_token_key`, `cf_account_id_key`, `cf_zone_id_key`, and `cf_tunnel_id_key`.
+- [ ] Update `example.homelab.toml` lines 14-17 to use uppercase keys (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`) to match `build_init_manifest`.
 
 #### Tests to Add
 
@@ -397,9 +397,9 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-1. In `crates/hl-log/src/main.rs`:
+- [ ] In `crates/hl-log/src/main.rs`:
    - Resolve `let env_file = layout.runtime_env_dir().join(format!("{stack}.env"));` and only append `--env-file` when `env_file.is_file()`.
-2. In `crates/hl-cli/src/commands/session.rs` and `crates/hl-cli/src/commands/init.rs`:
+- [ ] In `crates/hl-cli/src/commands/session.rs` and `crates/hl-cli/src/commands/init.rs`:
    - Add `offer_init_resume(layout, prompt)` filtering `list_pending_transactions(layout)` where `transaction.session.node_data().is_some()`.
    - Invoke `offer_init_resume` at the start of `crates/hl-cli/src/commands/init.rs` before checking `layout.manifest_path().is_file()`.
 
@@ -422,9 +422,9 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
 
 #### Implementation Steps
 
-1. In `crates/hl-secrets/src/bundle.rs`:
+- [ ] In `crates/hl-secrets/src/bundle.rs`:
    - Include `secrets/cloudflared/credentials.json` in the recovery bundle archive when present, and restore it with `0600` permissions during `import_recovery_bundle`.
-2. In `crates/hl-cli/src/commands/backup.rs` (`bootstrap`):
+- [ ] In `crates/hl-cli/src/commands/backup.rs` (`bootstrap`):
    - After `import_recovery_bundle` and `save_identity`, materialize `cf_dns_api_token`, call `hl_ingress::write_core_ingress` and `hl_ingress::write_dynamic`, ensure `proxy-net` exists via `DockerEngine::ensure_default_proxy_network()`, and print the `systemd-creds encrypt` and `core-ingress` startup commands (or execute them automatically when running as `root`).
 
 #### Tests to Add

@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 
 use anyhow::{Result, bail};
-use hl_cli::commands::init;
 use hl_secrets::VaultIdentity;
+use hl_wizard::{WizardEngine, WizardEvent};
 use homelab_tests::TestEnv;
 use zeroize::Zeroizing;
 
@@ -89,17 +89,6 @@ impl hl_cli::prompts::Prompt for ScriptedPrompt {
     }
 }
 
-pub fn init_script() -> ScriptedPrompt {
-    ScriptedPrompt::new(vec![
-        Reply::Text("node-01".into()),
-        Reply::Text("example.com".into()),
-        Reply::Text("100.64.0.10".into()),
-        Reply::Confirm(true),
-        Reply::Text("local:/repo".into()),
-        Reply::Password("restic-pass".into()),
-    ])
-}
-
 pub fn add_script() -> ScriptedPrompt {
     ScriptedPrompt::new(vec![
         Reply::Select(1),
@@ -118,8 +107,57 @@ pub fn add_script() -> ScriptedPrompt {
 
 pub fn initialized() -> Result<(TestEnv, VaultIdentity)> {
     let env = TestEnv::new()?;
-    let mut prompt = init_script();
-    init::run(env.layout(), &mut prompt)?;
-    let identity = hl_cli::identity::load_identity(env.layout())?;
+    let layout = env.layout();
+    let identity = VaultIdentity::generate();
+    hl_cli::identity::save_identity(layout, &identity)?;
+    let mut engine = WizardEngine::start_init(layout.clone(), "init-test", 1_700_000_000)?;
+    let events = [
+        WizardEvent::HostPrerequisitesVerified { verified: true },
+        WizardEvent::MasterKeyConfirmed { confirmed: true },
+        WizardEvent::NodeIdentity {
+            name: "node-01".into(),
+        },
+        WizardEvent::RootDomain {
+            domain: "example.com".into(),
+        },
+        WizardEvent::TailscaleIp {
+            ip: "100.64.0.10".into(),
+        },
+        WizardEvent::CloudflareCredentials {
+            secrets: std::collections::BTreeMap::from([
+                ("CF_API_TOKEN".to_owned(), "token".to_owned()),
+                ("CF_ACCOUNT_ID".to_owned(), "account".to_owned()),
+                ("CF_ZONE_ID".to_owned(), "zone".to_owned()),
+            ]),
+            verified: true,
+        },
+        WizardEvent::TunnelConfigured {
+            tunnel_id: "tunnel-123".to_owned(),
+            credentials_json: zeroize::Zeroizing::new(
+                r#"{"AccountTag":"account","TunnelSecret":"secret","TunnelID":"tunnel-123"}"#
+                    .to_owned(),
+            ),
+        },
+        WizardEvent::TotpEnrollment {
+            seed: vec![7_u8; 20],
+            verification_code: hl_secrets::TotpSeed::from_slice(&[7_u8; 20])?.generate_code(
+                hl_wizard::TOTP_ISSUER,
+                hl_wizard::TOTP_ACCOUNT,
+                1_700_000_000,
+            )?,
+            unix_time: 1_700_000_000,
+        },
+        WizardEvent::AdminCredentials {
+            secrets: std::collections::BTreeMap::from([(
+                "RESTIC_PASSWORD".to_owned(),
+                "restic-pass".to_owned(),
+            )]),
+            restic_repository: Some("local:/repo".to_owned()),
+        },
+    ];
+    for event in events {
+        engine.apply(event, None)?;
+    }
+    engine.commit(&identity)?;
     Ok((env, identity))
 }

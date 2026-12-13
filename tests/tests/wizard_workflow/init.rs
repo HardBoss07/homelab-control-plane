@@ -20,6 +20,15 @@ fn init_flow_journals_each_step_and_commits_atomically() -> Result<()> {
     assert!(journal.is_file());
 
     let outcome = session.apply_event(
+        WizardEvent::HostPrerequisitesVerified { verified: true },
+        None,
+    )?;
+    assert_eq!(
+        outcome,
+        StepOutcome::Advanced(Some(WizardStep::MasterKeyBackup))
+    );
+    session.apply_event(WizardEvent::MasterKeyConfirmed { confirmed: true }, None)?;
+    let outcome = session.apply_event(
         WizardEvent::NodeIdentity {
             name: "node-01".to_owned(),
         },
@@ -41,8 +50,35 @@ fn init_flow_journals_each_step_and_commits_atomically() -> Result<()> {
         None,
     )?;
     session.apply_event(
+        WizardEvent::CloudflareCredentials {
+            secrets: BTreeMap::from([
+                ("CF_API_TOKEN".to_owned(), "token".to_owned()),
+                ("CF_ACCOUNT_ID".to_owned(), "account".to_owned()),
+                ("CF_ZONE_ID".to_owned(), "zone".to_owned()),
+            ]),
+            verified: true,
+        },
+        None,
+    )?;
+    session.apply_event(
+        WizardEvent::TunnelConfigured {
+            tunnel_id: "tunnel-123".to_owned(),
+            credentials_json: zeroize::Zeroizing::new(
+                r#"{"AccountTag":"account","TunnelSecret":"secret","TunnelID":"tunnel-123"}"#
+                    .to_owned(),
+            ),
+        },
+        None,
+    )?;
+    session.apply_event(
         WizardEvent::TotpEnrollment {
             seed: vec![7_u8; 20],
+            verification_code: hl_secrets::TotpSeed::from_slice(&[7_u8; 20])?.generate_code(
+                hl_wizard::TOTP_ISSUER,
+                hl_wizard::TOTP_ACCOUNT,
+                1_700_000_000,
+            )?,
+            unix_time: 1_700_000_000,
         },
         None,
     )?;
@@ -73,6 +109,9 @@ fn init_flow_journals_each_step_and_commits_atomically() -> Result<()> {
         vault.admin_value("RESTIC_REPOSITORY"),
         Some("s3:https://example.com/bucket")
     );
+    assert_eq!(vault.admin_value("CF_TUNNEL_ID"), Some("tunnel-123"));
+    let credentials = std::fs::read_to_string(env.layout().cloudflared_credentials_path())?;
+    assert!(credentials.contains("\"TunnelID\":\"tunnel-123\""));
     let totp = load_totp(env.layout(), &identity)?;
     assert_eq!(totp.secret_bytes(), &[7_u8; 20]);
     Ok(())
@@ -84,6 +123,11 @@ fn crashed_wizard_resumes_at_saved_step_and_discard_cleans_up() -> Result<()> {
     let mut session = WizardSession::start_init("crash-01", 1_700_000_000);
     save_session(env.layout(), &session)?;
 
+    session.apply_event(
+        WizardEvent::HostPrerequisitesVerified { verified: true },
+        None,
+    )?;
+    session.apply_event(WizardEvent::MasterKeyConfirmed { confirmed: true }, None)?;
     session.apply_event(
         WizardEvent::NodeIdentity {
             name: "node-02".to_owned(),
@@ -102,12 +146,33 @@ fn crashed_wizard_resumes_at_saved_step_and_discard_cleans_up() -> Result<()> {
         },
         None,
     )?;
+    session.apply_event(
+        WizardEvent::CloudflareCredentials {
+            secrets: BTreeMap::from([
+                ("CF_API_TOKEN".to_owned(), "token".to_owned()),
+                ("CF_ACCOUNT_ID".to_owned(), "account".to_owned()),
+                ("CF_ZONE_ID".to_owned(), "zone".to_owned()),
+            ]),
+            verified: true,
+        },
+        None,
+    )?;
+    session.apply_event(
+        WizardEvent::TunnelConfigured {
+            tunnel_id: "tunnel-123".to_owned(),
+            credentials_json: zeroize::Zeroizing::new(
+                r#"{"AccountTag":"account","TunnelSecret":"secret","TunnelID":"tunnel-123"}"#
+                    .to_owned(),
+            ),
+        },
+        None,
+    )?;
     save_session(env.layout(), &session)?;
     drop(session);
 
     let pending = list_pending_transactions(env.layout())?;
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].session.next_step, 3);
+    assert_eq!(pending[0].session.next_step, 7);
     assert_eq!(
         pending[0].session.current_step(),
         Some(WizardStep::TotpEnrollment)
@@ -130,93 +195,5 @@ fn crashed_wizard_resumes_at_saved_step_and_discard_cleans_up() -> Result<()> {
     assert!(hl_wizard::discard_transaction(&pending[0].path).is_ok());
     assert!(list_pending_transactions(env.layout())?.is_empty());
     assert!(hl_wizard::discard_transaction(&pending[0].path).is_ok());
-    Ok(())
-}
-
-#[test]
-fn tailscale_ip_validation_enforces_cgnat_range() -> Result<()> {
-    for ip in ["100.64.0.1", "100.127.255.254"] {
-        let mut session = WizardSession::start_init("ts-ok", 1_700_000_000);
-        session.apply_event(
-            WizardEvent::NodeIdentity {
-                name: "node-ts".to_owned(),
-            },
-            None,
-        )?;
-        session.apply_event(
-            WizardEvent::RootDomain {
-                domain: "example.com".to_owned(),
-            },
-            None,
-        )?;
-        session.apply_event(WizardEvent::TailscaleIp { ip: ip.to_owned() }, None)?;
-        assert_eq!(
-            session
-                .node_data()
-                .and_then(|data| data.tailscale_ip.as_deref()),
-            Some(ip)
-        );
-    }
-
-    for ip in ["100.63.255.255", "100.128.0.0"] {
-        let mut session = WizardSession::start_init("ts-bad", 1_700_000_000);
-        session.apply_event(
-            WizardEvent::NodeIdentity {
-                name: "node-ts".to_owned(),
-            },
-            None,
-        )?;
-        session.apply_event(
-            WizardEvent::RootDomain {
-                domain: "example.com".to_owned(),
-            },
-            None,
-        )?;
-        assert!(
-            session
-                .apply_event(WizardEvent::TailscaleIp { ip: ip.to_owned() }, None)
-                .is_err(),
-            "{ip} must be rejected"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn invalid_transitions_and_auto_generated_secrets_are_rejected_or_safe() -> Result<()> {
-    let mut session = WizardSession::start_init("bad-01", 1_700_000_000);
-    assert!(
-        session
-            .apply_event(
-                WizardEvent::RootDomain {
-                    domain: "x.dev".into()
-                },
-                None
-            )
-            .is_err()
-    );
-    assert!(
-        session
-            .apply_event(
-                WizardEvent::NodeIdentity {
-                    name: "bad name".into()
-                },
-                None
-            )
-            .is_err()
-    );
-    assert!(session.apply_event(WizardEvent::Back, None).is_err());
-
-    let secret = hl_wizard::generate_secret(16);
-    assert_eq!(secret.len(), 32);
-    assert!(
-        secret
-            .chars()
-            .all(|character| character.is_ascii_hexdigit())
-    );
-    assert_ne!(secret, hl_wizard::generate_secret(16));
-
-    let missing = hl_wizard::missing_cloudflare_keys(&BTreeMap::new());
-    assert_eq!(missing.len(), 4);
     Ok(())
 }

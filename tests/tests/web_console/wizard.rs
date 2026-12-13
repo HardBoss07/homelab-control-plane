@@ -26,10 +26,44 @@ async fn wizard_requires_bearer_and_journals_each_step() -> Result<()> {
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(started["step"], "node-identity");
+    assert_eq!(started["step"], "host-prerequisites");
     let id = started["session_id"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("session id missing"))?;
+
+    let (status, advanced) = call(
+        &app,
+        request(
+            "POST",
+            "/api/wizard/init/step",
+            Some("test-token"),
+            Some(json!({
+                "session_id": id,
+                "step": "host-prerequisites",
+                "verified": true
+            })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(advanced["step"], "master-key-backup");
+
+    let (status, advanced) = call(
+        &app,
+        request(
+            "POST",
+            "/api/wizard/init/step",
+            Some("test-token"),
+            Some(json!({
+                "session_id": id,
+                "step": "master-key-backup",
+                "confirmed": true
+            })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(advanced["step"], "node-identity");
 
     let (status, advanced) = call(
         &app,

@@ -8,3 +8,9 @@ mod common;
 mod gates;
 #[path = "wizard_workflow/init.rs"]
 mod init;
+#[path = "wizard_workflow/prerequisites.rs"]
+mod prerequisites;
+#[path = "wizard_workflow/totp.rs"]
+mod totp;
+#[path = "wizard_workflow/tunnel.rs"]
+mod tunnel;
