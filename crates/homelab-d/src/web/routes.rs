@@ -12,7 +12,7 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
     let manifest = state.context.manifest_snapshot().await;
     let config = hl_ingress::compile_dynamic(&manifest)?;
     Ok(Json(json!({
-        "node": manifest.node,
+        "node": manifest.node.clone(),
         "routers": config.http.routers,
         "services": config.http.services,
         "middlewares": config.http.middlewares,

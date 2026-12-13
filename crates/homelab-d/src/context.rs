@@ -22,6 +22,7 @@ use hl_secrets::VaultData;
 use tokio::sync::{Mutex, RwLock};
 use zeroize::Zeroizing;
 
+use self::refresh::ManifestStamp;
 use crate::audit::AuditLogger;
 use crate::clock::{Clock, SystemClock};
 use crate::deploy::StackDeployer;
@@ -40,7 +41,8 @@ pub struct CloudflareRuntime {
 /// Long-lived dependencies shared by the webhook router, IPC server, and scheduler.
 pub struct DaemonContext {
     layout: PathLayout,
-    manifest: RwLock<Manifest>,
+    manifest: RwLock<Arc<Manifest>>,
+    manifest_stamp: Mutex<Option<ManifestStamp>>,
     state: Mutex<DaemonState>,
     deploy_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     deliveries: Mutex<DeliveryCache>,
@@ -80,7 +82,8 @@ impl DaemonContext {
         let audit = AuditLogger::for_layout(&layout);
         Ok(Self {
             layout,
-            manifest: RwLock::new(manifest),
+            manifest: RwLock::new(Arc::new(manifest)),
+            manifest_stamp: Mutex::new(None),
             state: Mutex::new(state),
             deploy_locks: Mutex::new(HashMap::new()),
             deliveries: Mutex::new(DeliveryCache::default()),
@@ -204,8 +207,12 @@ impl DaemonContext {
     }
 
     /// Clones the current manifest snapshot.
-    pub async fn manifest_snapshot(&self) -> Manifest {
-        self.manifest.read().await.clone()
+    ///
+    /// The manifest is treated as immutable once parsed, so snapshots share one
+    /// allocation instead of deep-cloning every stack and route string.
+    pub async fn manifest_snapshot(&self) -> Arc<Manifest> {
+        let manifest = self.manifest.read().await;
+        Arc::clone(&manifest)
     }
 
     /// Returns the deploy lock for one stack so unrelated stacks deploy concurrently.
