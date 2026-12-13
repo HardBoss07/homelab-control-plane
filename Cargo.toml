@@ -66,8 +66,18 @@ hl-web = { path = "crates/hl-web" }
 hl-cli = { path = "crates/hl-cli" }
 homelab-d = { path = "crates/homelab-d" }
 
-tokio = { version = "1", features = ["full"] }
-axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "time",
+    "net",
+    "io-util",
+    "process",
+    "signal",
+    "fs",
+] }
+axum = "0.8"
 tower = "0.5"
 async-trait = "0.1"
 futures-util = "0.3"
@@ -99,5 +109,5 @@ bollard = "0.18"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tempfile = "3"
