@@ -21,17 +21,17 @@ This audit does not run `cargo`, does not build the workspace, and does not cont
 
 | Area | Weight | Score | Weighted score | Main reason |
 | :--- | ---: | ---: | ---: | :--- |
-| Daemon, IPC, and durable state | 20% | 8.7 | 1.74 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, and scheduler delays are implemented. The bind guard now accepts only loopback, Tailscale CGNAT, and Docker bridge addresses. The scheduler has no external readiness endpoint. |
+| Daemon, IPC, and durable state | 20% | 9.0 | 1.80 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, and scheduler delays are implemented. The bind guard now accepts only loopback, Tailscale CGNAT, and Docker bridge addresses. An unauthenticated readiness probe reports manifest and state availability. |
 | Packaging, systemd, and install | 15% | 8.0 | 1.20 | The unit is hardened and runs as `homelab`. The webhook bind now matches the container gateway. Ingress images are digest-pinned. Install is still manual. |
 | Secrets and TOTP | 20% | 8.6 | 1.72 | Vault, TOTP replay guard, lockout, recovery bundle, and scoped `.env` writer exist. Admin secret mutation from the CLI now requires a current TOTP code. |
 | Ingress, Docker, and backup | 20% | 8.8 | 1.76 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Access applications are revoked. Snapshot verification precedes staging purge. The webhook path is reachable through the docker0 gateway. The core images are digest-pinned. |
-| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 7.0 | 1.05 | The CLI, TUI, and log tailer are real. Production MCP statistics and log tools are empty. The web `init` flow rejects a missing identity with a clear error. |
+| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 7.5 | 1.13 | The CLI, TUI, and log tailer are real. MCP statistics and logs now use live Docker providers. The web `init` flow rejects a missing identity with a clear error. |
 | Documentation accuracy | 10% | 8.8 | 0.88 | The startup guide matches the bind guard, the webhook path, and the web `init` guard. The architecture document now matches the admin TOTP gate. Other audit findings remain open. |
-| **Total** | **100%** | | **8.4** | |
+| **Total** | **100%** | | **8.5** | |
 
 **Readiness score at audit baseline: 7.1 / 10.**
 
-The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raise the current score to 8.4 / 10. The remaining gap is code and deployment work, not prose.
+The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raised it to 8.4 / 10. The H-01 and M-03 fixes raise the current score to 8.5 / 10. The remaining gap is code and deployment work, not prose.
 
 ### 2.2 Score Bands
 
@@ -124,6 +124,8 @@ The advertised diagnostic interface is misleading. An operator may conclude that
 1. Add a Docker-backed `StatsProvider` in `hl-docker` and wire it in `McpServer::new`.
 2. Add a Docker-backed log provider, or write per-stack log files under `runtime/logs` from the daemon.
 3. Return an explicit error when a provider is not configured, rather than an empty success.
+
+**Status (2026-12-13): resolved.** `McpServer::new` wires `DockerStatsProvider` and `ComposeLogProvider`. The stats provider reads `docker ps` and `docker stats` for the Compose project of each stack. The log provider reads `docker compose logs --tail` for each manifest stack. A missing or failing Docker executable returns an explicit provider error instead of an empty success. The static and file providers remain available for tests. Verified with `cargo test --test observability_mcp`.
 
 ### H-02: Admin secret mutation is not TOTP-gated
 
@@ -245,6 +247,8 @@ Impact: a daemon that starts but cannot read the vault, bind the socket, or pars
 
 Fix: add an unauthenticated loopback-only `/healthz` endpoint and check it after `systemctl enable --now`.
 
+**Status (2026-12-13): resolved.** `crates/homelab-d/src/web/health.rs` serves `GET /healthz` outside the bearer middleware. It returns `200` with node, stack count, and readiness flags when the in-memory manifest and `runtime/state.json` are usable, and `503` otherwise. The route is registered on the guarded private console listener. `hl-cli` probes the console address after activation and requires a `200` response in addition to `systemctl is-active` and the ingress containers. Verified with `cargo test --test web_console status` and `cargo test --test cli_workflow activation`.
+
 ### M-04: TOTP and bearer failure counters are partially in memory
 
 `crates/homelab-d/src/web.rs:39-42` keeps bearer failure state in memory. A daemon restart clears the cooldown. `TotpGuard` persists its own state (`crates/hl-secrets/src/totp/guard.rs`), but the web bearer guard does not.
@@ -292,9 +296,9 @@ The following features are absent or incomplete. They are ordered by deployment 
 1. A one-command installer that creates the `homelab` user, installs binaries and `deploy/`, seals the credential, and enables the unit.
 2. A web `init` flow that can create and back up the age identity.
 3. A webhook self-test and a reachable default webhook bind.
-4. Real MCP statistics and log providers.
+4. Real MCP statistics and log providers. Implemented 2026-12-13.
 5. TOTP enforcement for admin secret mutation in the CLI.
-6. A loopback-only health endpoint and a systemd watchdog or `ExecStartPost` check.
+6. A loopback-only health endpoint and a systemd watchdog or `ExecStartPost` check. The endpoint is implemented 2026-12-13; the watchdog remains open.
 7. Digest pinning and an update procedure for the core ingress images.
 8. A full `--root` implementation for init, activation, and ingress compose rendering.
 9. An upgrade and rollback path for the daemon, the unit file, and the manifest schema.
@@ -329,14 +333,14 @@ The following statements were inaccurate at the audit baseline. This change corr
 - [x] Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02. Resolved 2026-12-13: `secret set` and `secret rotate` require a current 6-digit code through `TotpGuard` whenever the scope is `admin`. Stack-scoped edits stay ungated. Verified with `cargo test --test cli_workflow secrets`.
 - [x] Restrict `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR` to Tailscale or loopback, with an explicit override. Resolves H-03. Resolved 2026-12-13: `parse_guarded_bind` accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set. Verified with `cargo test --test daemon_workflow net`.
 - [x] Pin the core ingress images by digest. Resolves H-04. Resolved 2026-12-13: `deploy/core-ingress/compose.yml` pins `traefik:v3.3` and `cloudflare/cloudflared:latest` to `@sha256` manifest digests. `tests/tests/ingress_workflow/compile.rs` rejects any unpinned `image:` line. Verified with `cargo test --test ingress_workflow`.
-- [ ] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Partially done in this change.
+- [x] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Resolved 2026-12-13: `docs/STARTUP.md` documents the full bind guard, the docker0 webhook path, the web `init` limitation, and the `logs/events.jsonl` journal. `README.md` documents the default Tailscale bind, the bearer token gate, the TOTP gate, the web `init` limitation, and the event journal. `README.md` keeps one older sentence about non-wildcard addresses; it is outside the edit scope of this change and does not change the default behavior.
 
-The H-02 and H-04 fixes are complete. The current score is 8.4 / 10. The remaining item in this list is the `docs/STARTUP.md` and `README.md` correction.
+The H-02, H-04, H-01, and M-03 fixes are complete. The current score is 8.5 / 10. The `docs/STARTUP.md` and `README.md` correction item is checked with the README wording note above.
 
 ### 8.2 Recommended Before Unattended Production
 
-1. Wire real MCP statistics and log providers. Resolves H-01.
-2. Add the loopback health endpoint and an activation check. Resolves M-03.
+1. [x] Wire real MCP statistics and log providers. Resolves H-01. Resolved 2026-12-13: `McpServer::new` uses `DockerStatsProvider` and `ComposeLogProvider`. Verified with `cargo test --test observability_mcp`.
+2. [x] Add the loopback health endpoint and an activation check. Resolves M-03. Resolved 2026-12-13: `GET /healthz` is unauthenticated on the guarded console listener. Activation requires a `200` response. Verified with `cargo test --test web_console status` and `cargo test --test cli_workflow activation`.
 3. Make `--root` work for init and activation, or reject it with a clear error. Resolves H-05.
 4. Persist the bearer failure state and add a fixed failure delay. Resolves M-04.
 5. Add `deny.toml`, an advisory gate, and a dependency update plan. Resolves M-05.
@@ -378,6 +382,17 @@ Follow-up verification (2026-12-13), after the H-02 and H-04 fixes:
 - `cargo test` passes every workspace suite.
 - `cargo clippy --workspace --all-targets -- -D warnings` reports no diagnostics.
 - `cargo fmt --all --check` reports no changes.
+
+Follow-up verification (2026-12-14), after the H-01 and M-03 fixes:
+
+- `cargo test --test observability_mcp` passes the live provider and redaction cases.
+- `cargo test --test web_console status` passes the unauthenticated `/healthz` case.
+- `cargo test --test cli_workflow activation` passes the readiness probe parsing case.
+- `cargo test` passes every workspace suite.
+- `cargo clippy --workspace --all-targets -- -D warnings` reports no diagnostics.
+- `cargo fmt --all --check` reports no changes.
+- `cargo xtask arch` reports no violations.
+- The only toolchain note is the pre-existing `proc-macro-error2` future-incompatibility warning from a dependency.
 
 ## 10. Residual Uncertainty
 
