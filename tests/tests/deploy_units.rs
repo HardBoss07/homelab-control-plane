@@ -63,6 +63,90 @@ fn daemon_notifies_systemd_and_probes_readiness() -> Result<()> {
 }
 
 #[test]
+fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/install.sh");
+    let script =
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+
+    assert!(
+        script.contains("set -euo pipefail"),
+        "installer must fail fast:\n{script}"
+    );
+    for needle in [
+        "/usr/local/bin",
+        "/etc/systemd/system",
+        "homelab-d.service",
+        "/etc/credstore.encrypted/homelab-age.cred",
+        "systemd-creds encrypt --name=age-identity",
+        "sudo hl-cli init",
+        "systemctl enable --now homelab-d",
+        "secrets",
+        "0700",
+    ] {
+        assert!(
+            script.contains(needle),
+            "installer must mention {needle}:\n{script}"
+        );
+    }
+    assert!(script.contains("homelab-d") && script.contains("hl-cli"));
+
+    if let Ok(mut child) = std::process::Command::new("bash")
+        .arg("-n")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+    {
+        use std::io::Write;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(script.as_bytes())?;
+        }
+        assert!(
+            child.wait()?.success(),
+            "bash -n rejected {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn restore_drill_script_is_valid() -> Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/restore-drill.sh");
+    let script =
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+
+    assert!(script.contains("set -euo pipefail"));
+    for needle in [
+        "restore-bundle",
+        "--target",
+        "--webhook-test",
+        "check_mode",
+        "secrets/identity.key",
+    ] {
+        assert!(
+            script.contains(needle),
+            "restore drill must mention {needle}:\n{script}"
+        );
+    }
+
+    if let Ok(mut child) = std::process::Command::new("bash")
+        .arg("-n")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+    {
+        use std::io::Write;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(script.as_bytes())?;
+        }
+        assert!(
+            child.wait()?.success(),
+            "bash -n rejected {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn watchdog_period_is_half_the_configured_interval() {
     assert_eq!(
         homelab_d::notify::watchdog_period_usec(Some("30000000")),
