@@ -7,7 +7,9 @@ use serde::Serialize;
 
 use crate::error::{McpError, McpResult};
 
+mod docker;
 mod ipc;
+pub use docker::{ComposeLogProvider, DockerStatsProvider, parse_cpu_percent, parse_memory_bytes};
 pub use ipc::IpcActionExecutor;
 
 /// Normalized container health and resource usage.

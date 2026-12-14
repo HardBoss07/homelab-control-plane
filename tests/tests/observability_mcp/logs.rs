@@ -1,5 +1,9 @@
 use anyhow::Result;
 use hl_log::{LogFilter, Severity, color_code, format_entry, parse_log_line, validate_since};
+use hl_mcp::{
+    ComposeLogProvider, DockerStatsProvider, LogProvider, StatsProvider, parse_cpu_percent,
+    parse_memory_bytes,
+};
 use homelab_tests::TestEnv;
 
 #[test]
@@ -97,5 +101,33 @@ fn validates_since_windows() -> Result<()> {
             "{invalid} must be rejected"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn live_provider_stats_parsing_handles_docker_units() {
+    assert_eq!(parse_cpu_percent("12.34%"), Some(12.34));
+    assert_eq!(parse_cpu_percent("--"), None);
+    assert_eq!(parse_memory_bytes("12.5MiB / 2GiB"), 13_107_200);
+    assert_eq!(parse_memory_bytes("1GiB / 2GiB"), 1_073_741_824);
+    assert_eq!(parse_memory_bytes("512kB / 1MB"), 512_000);
+    assert_eq!(parse_memory_bytes("0B / 1GiB"), 0);
+}
+
+#[test]
+fn live_providers_report_missing_docker_instead_of_empty_success() -> Result<()> {
+    let env = TestEnv::new()?;
+    let stats = DockerStatsProvider::with_program("homelab-missing-docker-binary");
+    assert!(
+        stats.stats(&[]).is_err(),
+        "a missing Docker executable must be an explicit error"
+    );
+
+    let logs = ComposeLogProvider::for_stacks(env.layout(), ["web_app".to_owned()])
+        .with_program("homelab-missing-docker-binary");
+    assert!(
+        logs.recent(Some("web_app"), 10).is_err(),
+        "a missing Docker executable must be an explicit error"
+    );
     Ok(())
 }

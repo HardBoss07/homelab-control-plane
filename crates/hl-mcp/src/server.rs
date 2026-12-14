@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::error::{McpError, McpResult};
 use crate::providers::{
-    ActionExecutor, FileLogProvider, IpcActionExecutor, LogProvider, StaticStatsProvider,
+    ActionExecutor, ComposeLogProvider, DockerStatsProvider, IpcActionExecutor, LogProvider,
     StatsProvider,
 };
 use crate::redact::Redactor;
@@ -39,8 +39,11 @@ pub struct McpServer {
 impl McpServer {
     /// Builds a server with default file-backed providers and IPC actions.
     pub fn new(layout: PathLayout, manifest: Manifest) -> McpResult<Self> {
-        let stats = Arc::new(StaticStatsProvider::default());
-        let logs = Arc::new(FileLogProvider::for_layout(&layout));
+        let stats = Arc::new(DockerStatsProvider::new());
+        let logs = Arc::new(ComposeLogProvider::for_stacks(
+            &layout,
+            manifest.stacks.keys().cloned(),
+        ));
         let actions = Arc::new(IpcActionExecutor::from_env());
         Ok(Self {
             redactor: Redactor::load(&layout),

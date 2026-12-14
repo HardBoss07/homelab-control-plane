@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use hl_mcp::{ContainerStat, McpServer, REDACTED, StaticStatsProvider};
+use hl_mcp::{ContainerStat, FileLogProvider, McpServer, REDACTED, StaticStatsProvider};
 use homelab_tests::TestEnv;
 use serde_json::json;
 
@@ -19,7 +19,9 @@ fn server(env: &TestEnv) -> Result<McpServer> {
         cpu_percent: 12.5,
         memory_bytes: 67_108_864,
     }]);
-    Ok(McpServer::new(env.layout().clone(), manifest())?.with_stats(Arc::new(stats)))
+    Ok(McpServer::new(env.layout().clone(), manifest())?
+        .with_stats(Arc::new(stats))
+        .with_logs(Arc::new(FileLogProvider::for_layout(env.layout()))))
 }
 
 #[test]
