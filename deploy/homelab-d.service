@@ -6,11 +6,15 @@ Wants=network-online.target
 Requires=docker.service
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
 User=homelab
 Group=homelab
 SupplementaryGroups=docker
 ExecStart=/usr/local/bin/homelab-d
+# Fail the unit if READY=1 is not sent, and restart if watchdog pings stop.
+WatchdogSec=30
+ExecStartPost=/usr/bin/curl -fsS --max-time 5 http://127.0.0.1:8443/healthz
 Restart=on-failure
 RestartSec=5s
 

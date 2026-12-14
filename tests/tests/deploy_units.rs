@@ -39,3 +39,36 @@ fn daemon_runs_unprivileged_with_scoped_runtime_directory() -> Result<()> {
     assert!(homelab_d::ipc::DEFAULT_SOCKET_PATH.starts_with("/run/homelab-d/"));
     Ok(())
 }
+
+#[test]
+fn daemon_notifies_systemd_and_probes_readiness() -> Result<()> {
+    let unit = systemd_unit()?;
+
+    assert!(
+        unit.contains("Type=notify"),
+        "unit must use sd_notify readiness"
+    );
+    assert!(unit.contains("NotifyAccess=main"));
+    assert!(
+        unit.contains("WatchdogSec=30"),
+        "unit must enable the watchdog"
+    );
+    assert!(
+        unit.contains(
+            "ExecStartPost=/usr/bin/curl -fsS --max-time 5 http://127.0.0.1:8443/healthz"
+        ),
+        "unit must probe the loopback readiness endpoint:\n{unit}"
+    );
+    Ok(())
+}
+
+#[test]
+fn watchdog_period_is_half_the_configured_interval() {
+    assert_eq!(
+        homelab_d::notify::watchdog_period_usec(Some("30000000")),
+        Some(std::time::Duration::from_secs(15))
+    );
+    assert_eq!(homelab_d::notify::watchdog_period_usec(Some("0")), None);
+    assert_eq!(homelab_d::notify::watchdog_period_usec(Some("nope")), None);
+    assert_eq!(homelab_d::notify::watchdog_period_usec(None), None);
+}
