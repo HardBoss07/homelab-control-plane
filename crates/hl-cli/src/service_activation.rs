@@ -10,7 +10,10 @@ use crate::host_checks::is_root;
 use crate::prompts::Prompt;
 
 mod health;
+mod support;
 pub use health::response_ok as healthz_ok;
+pub use support::daemon_installed;
+use support::{DAEMON_BINARY, compose_command, install_command, run, run_compose};
 
 const UNIT_NAME: &str = "homelab-d.service";
 const INGRESS_COMPOSE: &str = "core-ingress/compose.yml";
@@ -82,6 +85,12 @@ pub fn containers_running(output: &str, names: &[&str]) -> bool {
 
 /// Seals the identity, installs the unit, and starts the daemon and ingress as root.
 pub fn activate_root(identity: &Path, paths: &DeployPaths, tailscale_ip: &str) -> Result<()> {
+    if !daemon_installed(Path::new(DAEMON_BINARY)) {
+        bail!(
+            "{DAEMON_BINARY} is missing; install it first: {}",
+            install_command()
+        );
+    }
     let credstore = Path::new(CREDSTORE_DIR);
     fs::create_dir_all(credstore)
         .with_context(|| format!("failed to create {}", credstore.display()))?;
@@ -140,9 +149,16 @@ pub fn activate(
         return print_summary(manifest, prompt);
     };
 
+    if !daemon_installed(Path::new(DAEMON_BINARY)) {
+        prompt.message(&format!(
+            "Deploy note: {DAEMON_BINARY} is not installed. Install it first: {}",
+            install_command()
+        ))?;
+    }
+
     if is_root() {
         activate_root(identity, &paths, &manifest.node.tailscale_ip)?;
-        verify_services(&manifest.node.tailscale_ip)?;
+        verify_services()?;
         prompt.message("homelab-d and core ingress services are active.")?;
     } else {
         prompt.message("Run these commands in a second terminal window:")?;
@@ -153,12 +169,12 @@ pub fn activate(
             "TAILSCALE_IP={} is applied by the printed compose commands.",
             manifest.node.tailscale_ip
         ))?;
-        verify_interactive(prompt, &manifest.node.tailscale_ip)?;
+        verify_interactive(prompt)?;
     }
     print_summary(manifest, prompt)
 }
 
-fn verify_interactive(prompt: &mut dyn Prompt, tailscale_ip: &str) -> Result<()> {
+fn verify_interactive(prompt: &mut dyn Prompt) -> Result<()> {
     let options = vec![
         "Verify services are running now".to_owned(),
         "Finish without starting services".to_owned(),
@@ -167,7 +183,7 @@ fn verify_interactive(prompt: &mut dyn Prompt, tailscale_ip: &str) -> Result<()>
         if prompt.select("Service activation", &options)? == 1 {
             return Ok(());
         }
-        if services_ready(tailscale_ip) {
+        if services_ready() {
             prompt.message("homelab-d and core ingress services are active.")?;
             return Ok(());
         }
@@ -175,16 +191,16 @@ fn verify_interactive(prompt: &mut dyn Prompt, tailscale_ip: &str) -> Result<()>
     }
 }
 
-fn verify_services(tailscale_ip: &str) -> Result<()> {
+fn verify_services() -> Result<()> {
     for _ in 0..15 {
-        if services_ready(tailscale_ip) {
+        if services_ready() {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
     bail!("homelab-d or core ingress containers did not become active")
 }
-fn services_ready(tailscale_ip: &str) -> bool {
+fn services_ready() -> bool {
     let active = Command::new("systemctl")
         .args(["is-active", "homelab-d"])
         .output()
@@ -200,7 +216,7 @@ fn services_ready(tailscale_ip: &str) -> bool {
                 &["traefik", "cloudflared"],
             )
         });
-    active && running && health::ready(tailscale_ip)
+    active && running && health::ready()
 }
 
 fn print_summary(manifest: &Manifest, prompt: &mut dyn Prompt) -> Result<()> {
@@ -213,38 +229,5 @@ fn print_summary(manifest: &Manifest, prompt: &mut dyn Prompt) -> Result<()> {
         manifest.ingress.admin_subdomain, manifest.node.domain
     ))?;
     prompt.message("Next step: run `hl-cli add` to onboard a stack.")?;
-    Ok(())
-}
-
-fn compose_command(paths: &DeployPaths, action: &str, tailscale_ip: &str) -> String {
-    format!(
-        "sudo env TAILSCALE_IP={tailscale_ip} docker compose -f {} {action}",
-        paths.compose.display()
-    )
-}
-
-fn run_compose(paths: &DeployPaths, action: &str, tailscale_ip: &str) -> Result<()> {
-    let status = Command::new("docker")
-        .arg("compose")
-        .arg("-f")
-        .arg(&paths.compose)
-        .args(action.split_whitespace())
-        .env("TAILSCALE_IP", tailscale_ip)
-        .status()
-        .context("failed to run docker compose")?;
-    if !status.success() {
-        bail!("docker compose {action} failed with {status}");
-    }
-    Ok(())
-}
-
-fn run(program: &str, args: &[&OsStr]) -> Result<()> {
-    let status = Command::new(program)
-        .args(args)
-        .status()
-        .with_context(|| format!("failed to run {program}"))?;
-    if !status.success() {
-        bail!("command '{program}' failed with {status}");
-    }
     Ok(())
 }

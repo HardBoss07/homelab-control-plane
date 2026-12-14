@@ -6,6 +6,11 @@ use hl_core::PathLayout;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    if cli.root.is_some() && cli.command.requires_system_root() {
+        anyhow::bail!(
+            "--root is a test-only override; run this command against the system root /srv/homelab"
+        );
+    }
     let layout = cli
         .root
         .clone()

@@ -18,6 +18,16 @@ pub fn new_session_id(prefix: &str) -> String {
     format!("{prefix}-{}-{}", now_unix(), std::process::id())
 }
 
+/// Returns true for `[A-Za-z_][A-Za-z0-9_]*` secret key names.
+#[must_use]
+pub fn valid_secret_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|character| character == '_' || character.is_ascii_alphanumeric())
+}
+
 /// Reads and validates `config/homelab.toml`.
 pub fn read_manifest(layout: &PathLayout) -> Result<Manifest> {
     let path = layout.manifest_path();

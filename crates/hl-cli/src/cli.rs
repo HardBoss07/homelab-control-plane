@@ -74,6 +74,15 @@ pub enum CliCommand {
     },
 }
 
+impl CliCommand {
+    /// Returns true when the command activates system services from the fixed
+    /// `/srv/homelab` root, so a `--root` override would produce mixed state.
+    #[must_use]
+    pub fn requires_system_root(&self) -> bool {
+        matches!(self, Self::Init | Self::Bootstrap { .. })
+    }
+}
+
 /// Secret management subcommands.
 #[derive(Debug, Subcommand)]
 pub enum SecretCommand {

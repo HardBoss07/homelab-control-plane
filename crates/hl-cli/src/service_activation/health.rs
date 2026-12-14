@@ -15,14 +15,9 @@ pub fn response_ok(response: &str) -> bool {
         .is_some_and(|line| line.starts_with("HTTP/1.1 200") || line.starts_with("HTTP/1.0 200"))
 }
 
-/// Sends one `/healthz` request to the daemon console address.
-pub(super) fn ready(tailscale_ip: &str) -> bool {
-    let host = if tailscale_ip.trim().is_empty() {
-        "127.0.0.1"
-    } else {
-        tailscale_ip.trim()
-    };
-    let address = format!("{host}:{WEB_CONSOLE_PORT}");
+/// Sends one `/healthz` request to the daemon's loopback readiness probe.
+pub(super) fn ready() -> bool {
+    let address = format!("127.0.0.1:{WEB_CONSOLE_PORT}");
     let Ok(mut stream) = TcpStream::connect(&address) else {
         return false;
     };

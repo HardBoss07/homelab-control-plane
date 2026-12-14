@@ -93,6 +93,37 @@ fn admin_secret_rotate_requires_totp_and_replaces_value() -> Result<()> {
 }
 
 #[test]
+fn secret_key_names_are_restricted() {
+    for key in ["API_TOKEN", "_x1", "A", "a_b9"] {
+        assert!(
+            hl_cli::util::valid_secret_key(key),
+            "{key} must be accepted"
+        );
+    }
+    for key in ["", "1BAD", "BAD-KEY", "A B", "A=B", "NEW\nLINE"] {
+        assert!(
+            !hl_cli::util::valid_secret_key(key),
+            "{key} must be rejected"
+        );
+    }
+}
+
+#[test]
+fn admin_secret_set_rejects_invalid_key_names() -> Result<()> {
+    let (env, identity) = initialized()?;
+    let layout = env.layout();
+    let code = current_totp(&env, &identity)?;
+
+    let mut prompt = ScriptedPrompt::new(vec![
+        Reply::Select(0),
+        Reply::Text(code),
+        Reply::Text("BAD-KEY".into()),
+    ]);
+    assert!(secret::run(layout, &mut prompt, &SecretCommand::Set).is_err());
+    Ok(())
+}
+
+#[test]
 fn discard_removes_pending_wizard_session() -> Result<()> {
     let (env, _) = initialized()?;
     let layout = env.layout();

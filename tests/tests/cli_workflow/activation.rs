@@ -1,6 +1,8 @@
 use anyhow::Result;
+use hl_cli::cli::CliCommand;
 use hl_cli::service_activation::{
-    activation_commands, containers_running, healthz_ok, locate_deploy, systemd_active,
+    activation_commands, containers_running, daemon_installed, healthz_ok, locate_deploy,
+    systemd_active,
 };
 use std::path::Path;
 
@@ -61,6 +63,35 @@ fn service_status_helpers_parse_systemctl_and_docker_output() {
     let ps = "core-ingress-traefik-1\ncore-ingress-cloudflared-1\n";
     assert!(containers_running(ps, &["traefik", "cloudflared"]));
     assert!(!containers_running(ps, &["traefik", "postgres"]));
+}
+
+#[test]
+fn daemon_installed_checks_the_activation_binary_path() -> Result<()> {
+    let dir = tempfile::TempDir::new()?;
+    let binary = dir.path().join("homelab-d");
+    assert!(!daemon_installed(&binary));
+    std::fs::write(&binary, b"#!/bin/sh\n")?;
+    assert!(daemon_installed(&binary));
+    Ok(())
+}
+
+#[test]
+fn root_override_is_rejected_for_activating_commands() {
+    assert!(CliCommand::Init.requires_system_root());
+    assert!(
+        CliCommand::Bootstrap {
+            bundle: std::path::PathBuf::from("bundle.age"),
+            snapshot: None,
+        }
+        .requires_system_root()
+    );
+    assert!(!CliCommand::Status.requires_system_root());
+    assert!(
+        !CliCommand::Secret {
+            command: hl_cli::cli::SecretCommand::List
+        }
+        .requires_system_root()
+    );
 }
 
 #[test]

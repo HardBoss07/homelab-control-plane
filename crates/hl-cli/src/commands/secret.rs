@@ -29,8 +29,11 @@ fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     require_admin_totp(layout, &identity, &scope, prompt)?;
     let key = prompt.text("Secret key", None)?;
     let key = key.trim();
-    if key.is_empty() {
-        bail!("secret key cannot be empty");
+    if !crate::util::valid_secret_key(key) {
+        bail!("secret key '{key}' must match [A-Za-z_][A-Za-z0-9_]*");
+    }
+    if key_exists(&vault, &scope, key) {
+        bail!("secret key '{key}' already exists; use `hl-cli secret rotate` to change it");
     }
     let value = prompt.password(&format!("Value for {key}"))?;
     apply(&mut vault, &scope, key, value.as_str());
@@ -135,6 +138,15 @@ fn apply(vault: &mut VaultData, scope: &Scope, key: &str, value: &str) {
     match scope {
         Scope::Admin => vault.set_admin(key, value),
         Scope::Stack(stack) => vault.set_stack_secret(stack, key, value),
+    }
+}
+
+fn key_exists(vault: &VaultData, scope: &Scope, key: &str) -> bool {
+    match scope {
+        Scope::Admin => vault.admin_value(key).is_some(),
+        Scope::Stack(stack) => vault
+            .stack_values(stack)
+            .is_some_and(|values| values.contains_key(key)),
     }
 }
 
