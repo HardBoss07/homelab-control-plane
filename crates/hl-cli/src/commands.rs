@@ -4,5 +4,6 @@ pub mod backup;
 pub mod doctor;
 pub mod init;
 pub mod plan;
+pub mod restore;
 pub mod secret;
 pub mod session;

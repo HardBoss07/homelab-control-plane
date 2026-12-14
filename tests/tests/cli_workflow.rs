@@ -8,5 +8,7 @@ mod common;
 mod doctor;
 #[path = "cli_workflow/flows.rs"]
 mod flows;
+#[path = "cli_workflow/restore.rs"]
+mod restore;
 #[path = "cli_workflow/secrets.rs"]
 mod secrets;

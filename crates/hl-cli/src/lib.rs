@@ -51,6 +51,21 @@ pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> 
                 webhook_test,
             },
         ),
+        CliCommand::RestoreBundle {
+            bundle,
+            passphrase_file,
+            totp_file,
+            identity_file,
+        } => commands::restore::run(
+            &layout,
+            prompt,
+            &commands::restore::RestoreInputs {
+                bundle,
+                passphrase_file,
+                totp_file,
+                identity_file,
+            },
+        ),
         CliCommand::Secret { command } => commands::secret::run(&layout, prompt, &command),
         CliCommand::Backup => commands::backup::run_backup_command(&layout, prompt),
         CliCommand::ExportBundle { output } => {

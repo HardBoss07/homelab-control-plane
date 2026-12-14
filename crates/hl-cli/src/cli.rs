@@ -62,6 +62,21 @@ pub enum CliCommand {
         #[arg(long, default_value = "127.0.0.1:8443")]
         health_addr: String,
     },
+    /// Import a recovery bundle into a target root without starting services.
+    RestoreBundle {
+        /// Encrypted `HLRECOV2` recovery bundle path.
+        #[arg(long)]
+        bundle: PathBuf,
+        /// File that holds the bundle passphrase. Prompts when omitted.
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+        /// File that holds the current TOTP code. Prompts when omitted.
+        #[arg(long)]
+        totp_file: Option<PathBuf>,
+        /// File that holds the `AGE-SECRET-KEY-1...` identity. Prompts when omitted.
+        #[arg(long)]
+        identity_file: Option<PathBuf>,
+    },
     /// Manage admin and stack secrets.
     Secret {
         #[command(subcommand)]
