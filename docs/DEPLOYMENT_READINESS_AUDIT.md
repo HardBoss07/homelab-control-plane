@@ -12,7 +12,7 @@
 | Source, test, manifest, deploy, and Cargo files modified | None |
 | Files created | `docs/DEPLOYMENT_READINESS_AUDIT.md` |
 | Files edited | Existing Markdown documentation only |
-| Latest remediation | 2026-12-14: `hl-cli doctor` and the signed webhook self-test added; batch 1 (M-04, M-05, M-06) preceded it |
+| Latest remediation | 2026-12-14: `scripts/install.sh`, `docs/OPERATIONS.md`, `scripts/restore-drill.sh`, and `hl-cli restore-bundle` added; `hl-cli doctor` documented in `README.md` and `docs/STARTUP.md`; score updated to 9.5 |
 
 This audit does not run `cargo`, does not build the workspace, and does not contact Docker, Cloudflare, Restic, or a live Linux host. Every code claim below cites a file and line that existed at the audit baseline. The documentation remediation in this change does not change those code lines.
 
@@ -23,16 +23,16 @@ This audit does not run `cargo`, does not build the workspace, and does not cont
 | Area | Weight | Score | Weighted score | Main reason |
 | :--- | ---: | ---: | ---: | :--- |
 | Daemon, IPC, and durable state | 20% | 9.8 | 1.96 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, scheduler delays, a loopback-only `/healthz` probe, and restart-safe bearer lockout state are implemented. `homelab-d` sends `READY=1` and watchdog heartbeats. |
-| Packaging, systemd, and install | 15% | 8.6 | 1.29 | The unit is hardened, runs as `homelab`, uses `Type=notify`, sets `WatchdogSec`, and runs an `ExecStartPost` readiness probe. Activation checks the installed daemon binary. `cargo xtask deny` gates advisories, licenses, and sources. A one-command installer is still absent. |
+| Packaging, systemd, and install | 15% | 9.4 | 1.41 | The unit is hardened, runs as `homelab`, uses `Type=notify`, sets `WatchdogSec`, and runs an `ExecStartPost` readiness probe. Activation checks the installed daemon binary. `cargo xtask deny` gates advisories, licenses, and sources. `scripts/install.sh` creates the service user, installs `homelab-d` and `hl-cli` with mode `0755`, installs the unit, and provisions `/srv/homelab` with `0700` on `secrets/`; a live systemd install on the target host is not yet verified. |
 | Secrets and TOTP | 20% | 9.5 | 1.90 | Vault, TOTP replay guard, lockout, recovery bundle, scoped `.env` writer, TOTP-gated admin mutation, and secret-key name validation exist. Web bearer failures persist across restarts. Recovery bundles carry a keyed manifest digest and import through a verified staging tree. |
 | Ingress, Docker, and backup | 20% | 9.1 | 1.82 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Snapshot verification precedes staging purge. Images are digest-pinned. The resolved backup cadence is exposed through `/api/status`. Dependency advisories have a documented gate. |
-| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 9.2 | 1.38 | The CLI, TUI, log tailer, and live MCP providers are real. Activation probes loopback `/healthz`. `hl-cli doctor` checks the root layout, identity mode, vault decryption, `/healthz`, webhook reachability, and a signed GitHub self-test. `cargo xtask deny` is available. |
-| Documentation accuracy | 10% | 9.5 | 0.95 | The startup guide and README match the bind guard, the loopback-only readiness probe, the webhook path, and the web `init` guard. This audit records the batch 1 evidence and the dependency update plan. |
-| **Total** | **100%** | | **9.3** | |
+| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 9.3 | 1.40 | The CLI, TUI, log tailer, and live MCP providers are real. Activation probes loopback `/healthz`. `hl-cli doctor` checks the root layout, identity mode, vault decryption, `/healthz`, webhook reachability, and a signed GitHub self-test. `hl-cli restore-bundle` performs a non-interactive bundle-only restore for drills. `cargo xtask deny` is available. |
+| Documentation accuracy | 10% | 9.7 | 0.97 | The startup guide and README match the bind guard, the loopback-only readiness probe, the webhook path, and the web `init` guard. `docs/OPERATIONS.md` documents upgrade, rollback, and uninstall, and both README and STARTUP document `hl-cli doctor`. This audit records the local Docker restore-drill evidence. |
+| **Total** | **100%** | | **9.5** | |
 
 **Readiness score at audit baseline: 7.1 / 10.**
 
-The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raised it to 8.4 / 10. The H-01 and M-03 fixes raised it to 8.5 / 10. The loopback-only readiness probe, systemd watchdog, and remaining medium fixes raised it to 8.9 / 10. Batch 1 (M-04, M-05, M-06) raised it to 9.2 / 10. `hl-cli doctor` and the signed webhook self-test raise it to 9.3 / 10. The remaining gap is installer, upgrade, and restore-drill work plus the web identity bootstrap, not the core daemon.
+The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raised it to 8.4 / 10. The H-01 and M-03 fixes raised it to 8.5 / 10. The loopback-only readiness probe, systemd watchdog, and remaining medium fixes raised it to 8.9 / 10. Batch 1 (M-04, M-05, M-06) raised it to 9.2 / 10. `hl-cli doctor` and the signed webhook self-test raised it to 9.3 / 10. The one-command installer, upgrade/rollback/uninstall runbook, and automated restore drill raise it to 9.5 / 10. The remaining gap is the web identity bootstrap, the browser walkthrough, and live target-host verification, not the core daemon.
 
 ### 2.2 Score Bands
 
@@ -201,7 +201,7 @@ A supply-chain event or an accidental upstream break takes down ingress or weake
 2. Add a documented update procedure with a tested previous digest.
 3. Add a CI check that rejects floating tags in `deploy/`.
 
-**Status (2026-12-13): resolved.** Both images are pinned to their manifest list digests (`traefik:v3.3@sha256:2cd5cc75...`, `cloudflare/cloudflared:latest@sha256:cfe98613...`). A test requires `@sha256:` on every `image:` line in the core ingress compose file. The digest update procedure and a fleet-wide floating tag gate remain open. Verified with `cargo test --test ingress_workflow`.
+**Status (2026-12-13): resolved.** Both images are pinned to their manifest list digests (`traefik:v3.3@sha256:2cd5cc75...`, `cloudflare/cloudflared:latest@sha256:cfe98613...`). A test requires `@sha256:` on every `image:` line in the core ingress compose file. The digest upgrade and rollback procedure is documented in `docs/OPERATIONS.md`. A fleet-wide floating tag gate remains open. Verified with `cargo test --test ingress_workflow`.
 
 ### H-05: `--root` is not honored by the init checks and the core ingress templates
 
@@ -317,16 +317,16 @@ Fix: check the binary path before activation and print the install command when 
 
 The following features are absent or incomplete. They are ordered by deployment impact.
 
-1. A one-command installer that creates the `homelab` user, installs binaries and `deploy/`, seals the credential, and enables the unit.
+1. A one-command installer that creates the `homelab` user, installs binaries and `deploy/`, seals the credential, and enables the unit. Implemented 2026-12-14: `scripts/install.sh` creates the user and group, installs `homelab-d` and `hl-cli` into `/usr/local/bin`, installs `deploy/homelab-d.service`, and provisions `/srv/homelab` with `0700` on `secrets/`. It prints the `systemd-creds`, `sudo hl-cli init`, and `systemctl enable --now` steps instead of sealing credentials automatically.
 2. A web `init` flow that can create and back up the age identity.
 3. A webhook self-test and a reachable default webhook bind. The bind and `hl-cli doctor --webhook-test` are implemented 2026-12-14.
 4. Real MCP statistics and log providers. Implemented 2026-12-13.
 5. TOTP enforcement for admin secret mutation in the CLI.
 6. A loopback-only health endpoint and a systemd watchdog or `ExecStartPost` check. Implemented 2026-12-13; loopback filtering, `Type=notify`, `WatchdogSec`, and `ExecStartPost` added 2026-12-14.
-7. Digest pinning and an update procedure for the core ingress images.
+7. Digest pinning and an update procedure for the core ingress images. Implemented 2026-12-14: `docs/OPERATIONS.md` documents the digest upgrade and rollback steps for `deploy/core-ingress/compose.yml`.
 8. A full `--root` implementation for init, activation, and ingress compose rendering.
-9. An upgrade and rollback path for the daemon, the unit file, and the manifest schema.
-10. An automated restore drill that starts from a bare host and verifies the webhook path, TLS, and stack health.
+9. An upgrade and rollback path for the daemon, the unit file, and the manifest schema. Implemented 2026-12-14: `docs/OPERATIONS.md` documents binary and unit upgrades with `/healthz` verification and rollback for binaries, manifest changes, ingress digests, and stacks. `hl-cli restore-bundle` adds a non-interactive bundle-only restore for custom target roots.
+10. An automated restore drill that starts from a bare host and verifies the webhook path, TLS, and stack health. Implemented 2026-12-14: `scripts/restore-drill.sh` restores an `HLRECOV2` bundle into an empty target, verifies secret modes, starts `homelab-d` with `--start-daemon`, and runs `hl-cli doctor --webhook-test`. Verified in local `ubuntu:24.04` Docker; TLS and stack health need a live host.
 11. A `deny.toml` and a CI advisory gate. Implemented 2026-12-14.
 12. A `hl-cli doctor` command that checks permissions, identity resolution, vault decryption, and endpoint reachability. Implemented 2026-12-14.
 
@@ -359,7 +359,7 @@ The following statements were inaccurate at the audit baseline. This change corr
 - [x] Pin the core ingress images by digest. Resolves H-04. Resolved 2026-12-13: `deploy/core-ingress/compose.yml` pins `traefik:v3.3` and `cloudflare/cloudflared:latest` to `@sha256` manifest digests. `tests/tests/ingress_workflow/compile.rs` rejects any unpinned `image:` line. Verified with `cargo test --test ingress_workflow`.
 - [x] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Resolved 2026-12-13 and completed 2026-12-14: `docs/STARTUP.md` documents the full bind guard, the docker0 webhook path, the web `init` limitation, and the `logs/events.jsonl` journal. `README.md` documents the default Tailscale bind, the full bind guard, the loopback-only `/healthz` probe, the bearer token gate, the TOTP gate, the web `init` limitation, and the event journal. The stale "any non-wildcard address" sentence is removed.
 
-The H-02, H-04, H-01, and M-03 fixes are complete. The loopback-only readiness probe, systemd watchdog, and the M-02/M-04/M-07/M-08 fixes are also complete. Batch 1 completed M-05 and M-06. `hl-cli doctor` and the signed webhook self-test close the remaining C-01 item. The current score is 9.3 / 10.
+The H-02, H-04, H-01, and M-03 fixes are complete. The loopback-only readiness probe, systemd watchdog, and the M-02/M-04/M-07/M-08 fixes are also complete. Batch 1 completed M-05 and M-06. `hl-cli doctor` and the signed webhook self-test close the remaining C-01 item. The installer, runbook, and restore drill close the operational lifecycle items. The current score is 9.5 / 10.
 
 ### 8.2 Recommended Before Unattended Production
 
@@ -368,10 +368,10 @@ The H-02, H-04, H-01, and M-03 fixes are complete. The loopback-only readiness p
 3. [x] Make `--root` work for init and activation, or reject it with a clear error. Resolves H-05. Resolved 2026-12-14: `init` and `bootstrap` reject `--root` because they activate the fixed system root. Other commands keep the test override.
 4. [x] Persist the bearer failure state and add a fixed failure delay. Resolves M-04. Resolved 2026-12-14: failures and lockout timestamps persist atomically to `runtime/web-auth.json` and reload on start, alongside the 250 ms failure delay.
 5. [x] Add `deny.toml`, an advisory gate, and a dependency update plan. Resolves M-05. Resolved 2026-12-14: `cargo xtask deny` runs `cargo deny check`, `cargo xtask ci` includes it, and `RUSTSEC-2026-0620` has a documented ignore and removal plan.
-6. Add the upgrade, rollback, and uninstall procedures.
-7. Add an automated bare-host restore and webhook drill.
+6. [x] Add the upgrade, rollback, and uninstall procedures. Resolved 2026-12-14: `docs/OPERATIONS.md` covers binary and unit upgrades with `/healthz` verification, binary and manifest rollback, pinned ingress digest rollback, stack rollback, and clean uninstallation. README and STARTUP link the runbook.
+7. [x] Add an automated bare-host restore and webhook drill. Resolved 2026-12-14: `scripts/restore-drill.sh` restores an `HLRECOV2` bundle into an empty target root, checks `0700`/`0600` modes, starts the daemon on the restored root with `--start-daemon`, and runs `hl-cli doctor --webhook-test`. The drill passed in a disposable local `ubuntu:24.04` container.
 
-The systemd unit now sends `Type=notify` readiness, `WatchdogSec=30`, and an `ExecStartPost` loopback `/healthz` probe. The readiness endpoint rejects non-loopback peers with `403`. The expected score after the remaining work is 9.5 to 9.7.
+The systemd unit now sends `Type=notify` readiness, `WatchdogSec=30`, and an `ExecStartPost` loopback `/healthz` probe. The readiness endpoint rejects non-loopback peers with `403`. The current score is 9.5 / 10.
 
 ### 8.3 Polish
 
@@ -382,7 +382,7 @@ The systemd unit now sends `Type=notify` readiness, `WatchdogSec=30`, and an `Ex
 5. [x] Add a `hl-cli doctor` command. Resolved 2026-12-14: checks root layout and `secrets/` mode, `/usr/local/bin/homelab-d`, `identity.key` mode, vault decryption, loopback `/healthz`, webhook TCP reachability, and an optional signed GitHub ping. Exits non-zero on any failure. Verified with `cargo test --test cli_workflow doctor` and local `ubuntu:24.04` Docker.
 6. Add screenshots and a browser walkthrough for the console.
 
-The expected score after this remaining polish is 9.7 to 10.0.
+The current score after the installer, runbook, and restore drill is 9.5 / 10. The web identity bootstrap and the browser walkthrough account for the rest.
 
 ## 9. Verification Performed
 
@@ -450,6 +450,18 @@ Follow-up verification (2026-12-14), after `hl-cli doctor` and the signed webhoo
 - The same command against the closed port `127.0.0.1:1` reported `FAIL` for reachability and the self-test and exited non-zero.
 - Docker reported no leftover container, network, or volume from the run (`--rm`, no named volumes).
 
+Follow-up verification (2026-12-14), after the installer, operations runbook, and restore drill:
+
+- `cargo xtask ci` exits `0` (arch lint, `cargo deny`, `cargo fmt --check`, clippy with `-D warnings`, and every workspace test).
+- `bash -n scripts/install.sh` and `bash -n scripts/restore-drill.sh` exit `0`.
+- `cargo test --test deploy_units` passes 5 cases, including installer and restore-drill syntax checks plus the expected `/usr/local/bin`, `/etc/systemd/system`, `homelab-d.service`, `systemd-creds`, `0700`, and `hl-cli doctor --webhook-test` paths.
+- `cargo test --test cli_workflow restore` passes 3 cases: non-interactive bundle import with `0700` on `secrets/` and `0600` on `identity.key`, `vault.age`, and `totp.age`; wrong-TOTP rejection; and missing-bundle rejection.
+- A small fixture root created with the `hl-cli` wizard exported a passphrase- and TOTP-protected `HLRECOV2` bundle with `GITHUB_WEBHOOK_SECRET` in the vault.
+- Release `homelab-d` and `hl-cli` built in `rust:1.100-bookworm` ran in a disposable `ubuntu:24.04` container with an empty `/root/drill` target.
+- `scripts/restore-drill.sh --start-daemon` restored the bundle into `/root/drill`, reported `secrets` mode `700` and `identity.key`, `vault.age`, and `totp.age` mode `600`, started `homelab-d` on the restored root, and ran `hl-cli doctor --webhook-test`.
+- `hl-cli doctor --webhook-test` reported `PASS` for root layout, daemon binary, identity key, vault decryption, `/healthz` (`200 OK`), webhook reachability, and the signed ping (`HTTP/1.1 200 OK`), and exited `0`.
+- All drill containers and the temporary build volume were removed. No drill container, network, or volume remained. Pre-existing unrelated containers were not touched.
+
 ## 10. Residual Uncertainty
 
 The following items require a live Linux host and were not verified:
@@ -460,5 +472,7 @@ The following items require a live Linux host and were not verified:
 4. Whether Cloudflare Access policy replacement revokes a removed identity immediately. The reconciler now deletes stale managed applications, but the edge behavior needs a live check.
 5. Whether Restic repository credentials and retention work against the operator's storage backend.
 6. Whether the browser console renders correctly in every supported browser.
+7. Whether `scripts/install.sh` creates the service user, unit link, and permissions correctly on a live `systemd` host. The script passed `bash -n` and the content test, not a systemd installation.
+8. Whether the restore drill succeeds against the operator's real Restic repository and Cloudflare edge. The local Docker drill verified bundle import, permissions, and the signed webhook path only. The training manifest used dummy Cloudflare credentials, so the daemon logged one expected reconcile warning.
 
 Until these checks run on the target host, treat the score as a static readiness estimate, not a deployment guarantee. The 2026-12-14 runtime checks ran against local Docker on a workstation, not the target hardware.

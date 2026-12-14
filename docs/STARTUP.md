@@ -41,6 +41,16 @@ docker compose version
 
 ## 2. Install `homelab-control-plane` Binaries and `deploy/` Templates
 
+### One-Command Installer
+
+On a release host, unzip the archive and run the installer from the repository or release directory:
+
+```bash
+sudo scripts/install.sh --source-dir /path/to/release
+```
+
+The installer is idempotent. It creates the `homelab` system user and group, installs `homelab-d` and `hl-cli` into `/usr/local/bin` with mode `0755`, installs `deploy/homelab-d.service` into `/etc/systemd/system`, creates `/srv/homelab` with mode `0700` on `secrets/`, and prints the `systemd-creds` sealing, `sudo hl-cli init`, and `systemctl enable --now` steps. Use `--root`, `--bin-dir`, and `--dry-run` to preview a custom layout.
+
 ### Option A: Prebuilt Release Binaries (Recommended)
 
 Download the release archive for your Linux CPU architecture (`x86_64` or `aarch64`) from GitHub Releases and install the five binaries into `/usr/local/bin/`:
@@ -261,6 +271,15 @@ sudo -u homelab hl-cli status
 
 Expected results: `homelab-d` reports `enabled` and `active`. The `traefik` and `cloudflared` containers report `Up`. The `secrets/` directory reports mode `0700`. Secret files and the socket report mode `0600`. `hl-cli status` reads the manifest without an error.
 
+Run the full readiness check:
+
+```bash
+sudo -u homelab hl-cli doctor --webhook-test
+```
+
+`hl-cli doctor` reports `PASS`, `FAIL`, or `SKIP` for the root layout, `secrets/` mode, daemon binary, identity key mode, vault decryption, loopback `/healthz`, and webhook reachability. `--webhook-test` signs a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from the vault and requires a `2xx` response from the running daemon. The command exits non-zero when any check fails. Use `--health-addr` and `--webhook-addr` when the listeners use non-default addresses.
+
+
 To test the local IPC socket, run:
 
 ```bash
@@ -389,6 +408,10 @@ sudo -u homelab hl-tui
 sudo -u homelab hl-log --level warn --since 1h
 ```
 
+### Upgrades, Rollbacks, and Uninstall
+
+Follow [docs/OPERATIONS.md](OPERATIONS.md) for binary and unit upgrades, `/healthz` verification, binary and manifest rollbacks, ingress digest rollbacks, and full uninstallation. Run `sudo -u homelab hl-cli doctor --webhook-test` after every upgrade or rollback.
+
 ### Backups and Bare-Metal Restore
 
 1. Run an immediate backup pass:
@@ -412,3 +435,17 @@ sudo hl-cli bootstrap --bundle /path/to/homelab-recovery.age
 ```
 
 Enter the bundle passphrase, a current 6-digit TOTP code, and your `AGE-SECRET-KEY-1...` key when prompted. `bootstrap` restores `config/` and `secrets/` (preserving `0600` permissions on `cloudflared/credentials.json`), re-renders `traefik.yml`, `dynamic.yml`, `cloudflared/config.yml`, and `cf_dns_api_token`, ensures `proxy-net` exists, and seals `systemd-creds` and starts `homelab-d` and `core-ingress`.
+
+4. Run a restore drill against a spare directory or a disposable host. The command imports only `config/` and `secrets/`, saves the identity, and leaves services stopped:
+
+```bash
+sudo scripts/restore-drill.sh \
+  --bundle /path/to/homelab-recovery.age \
+  --target /var/lib/homelab/drill \
+  --passphrase-file /root/drill-passphrase \
+  --totp-file /root/drill-totp \
+  --identity-file /root/drill-identity.key \
+  --webhook-addr 127.0.0.1:8787
+```
+
+The drill refuses a non-empty target unless you pass `--force`, checks mode `0700` on `secrets/` and mode `0600` on the identity, vault, and TOTP files, and runs `hl-cli doctor --webhook-test` against the running daemon. In a disposable container, add `--start-daemon` to start `homelab-d` on the restored target and stop it when the drill exits.

@@ -75,6 +75,8 @@ Scoped runtime `.env` files are written exclusively to `/run/homelab-d/env/<stac
 
 For a complete, step-by-step server provisioning guide covering system accounts, Cloudflare setup, `systemd-creds` key sealing, and initial stack onboarding, see [docs/STARTUP.md](docs/STARTUP.md).
 
+On a release host, `sudo scripts/install.sh --source-dir /path/to/release` creates the `homelab` service user, installs `homelab-d` and `hl-cli` with mode `0755`, installs the systemd unit, provisions `/srv/homelab` (`0700` on `secrets/`), and prints the remaining `systemd-creds` and `hl-cli init` steps. Add `--dry-run` to preview.
+
 ### Option A: Prebuilt Binaries (GitHub Releases)
 
 Download the release archive for your Linux architecture (`x86_64` or `aarch64`) from the GitHub Releases page and install the binaries into `/usr/local/bin/`:
@@ -116,7 +118,13 @@ hl-cli secret list                           # List configured secret key names 
 hl-cli backup                                # Run pre-hooks, Restic snapshot, staging purge, and prune
 hl-cli export-bundle [--output <FILE>]       # Export a passphrase- and TOTP-protected recovery archive
 hl-cli bootstrap [--bundle <FILE>] [--snapshot <ID>]  # Restore node and stacks on a fresh host
+hl-cli restore-bundle --root <DIR> --bundle <FILE>     # Import only config/ and secrets/ (restore drill)
+hl-cli doctor [--webhook-test]               # Check layout, secrets, readiness, and the signed webhook path
 ```
+
+`hl-cli doctor` checks the root layout and `secrets/` mode, the installed daemon binary, the identity key mode, vault decryption, the loopback `/healthz` probe, and webhook TCP reachability. Add `--webhook-test` to sign a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from `vault.age` and require a `2xx` response. The command prints `PASS`, `FAIL`, or `SKIP` for each check and exits non-zero when any check fails. Override the probe targets with `--health-addr` and `--webhook-addr`.
+
+For upgrade, rollback, and uninstallation procedures, see [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ### `hl-tui` Controls
 
@@ -159,6 +167,7 @@ cargo xtask ci     # Run arch lint, rustfmt check, clippy (-D warnings), and all
 ## Documentation
 
 - [docs/STARTUP.md](docs/STARTUP.md): server provisioning and onboarding guide.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): upgrade, rollback, and uninstallation runbook.
 - [docs/SETUP_GAPS.md](docs/SETUP_GAPS.md): implemented turnkey initialization specification.
 - [docs/AUDIT.md](docs/AUDIT.md): read-only structural audit snapshot.
 - [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md): security audit, trust model, and remediation ledger.
