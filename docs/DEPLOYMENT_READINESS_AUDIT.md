@@ -12,7 +12,7 @@
 | Source, test, manifest, deploy, and Cargo files modified | None |
 | Files created | `docs/DEPLOYMENT_READINESS_AUDIT.md` |
 | Files edited | Existing Markdown documentation only |
-| Latest remediation | 2026-12-14: batch 1 (M-04, M-05, M-06), daemon, CLI, tests, systemd unit, README, and this audit |
+| Latest remediation | 2026-12-14: `hl-cli doctor` and the signed webhook self-test added; batch 1 (M-04, M-05, M-06) preceded it |
 
 This audit does not run `cargo`, does not build the workspace, and does not contact Docker, Cloudflare, Restic, or a live Linux host. Every code claim below cites a file and line that existed at the audit baseline. The documentation remediation in this change does not change those code lines.
 
@@ -26,13 +26,13 @@ This audit does not run `cargo`, does not build the workspace, and does not cont
 | Packaging, systemd, and install | 15% | 8.6 | 1.29 | The unit is hardened, runs as `homelab`, uses `Type=notify`, sets `WatchdogSec`, and runs an `ExecStartPost` readiness probe. Activation checks the installed daemon binary. `cargo xtask deny` gates advisories, licenses, and sources. A one-command installer is still absent. |
 | Secrets and TOTP | 20% | 9.5 | 1.90 | Vault, TOTP replay guard, lockout, recovery bundle, scoped `.env` writer, TOTP-gated admin mutation, and secret-key name validation exist. Web bearer failures persist across restarts. Recovery bundles carry a keyed manifest digest and import through a verified staging tree. |
 | Ingress, Docker, and backup | 20% | 9.1 | 1.82 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Snapshot verification precedes staging purge. Images are digest-pinned. The resolved backup cadence is exposed through `/api/status`. Dependency advisories have a documented gate. |
-| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 8.2 | 1.23 | The CLI, TUI, log tailer, and live MCP providers are real. Activation probes loopback `/healthz`. `cargo xtask deny` is available. A `doctor` command is still absent. |
+| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 9.2 | 1.38 | The CLI, TUI, log tailer, and live MCP providers are real. Activation probes loopback `/healthz`. `hl-cli doctor` checks the root layout, identity mode, vault decryption, `/healthz`, webhook reachability, and a signed GitHub self-test. `cargo xtask deny` is available. |
 | Documentation accuracy | 10% | 9.5 | 0.95 | The startup guide and README match the bind guard, the loopback-only readiness probe, the webhook path, and the web `init` guard. This audit records the batch 1 evidence and the dependency update plan. |
-| **Total** | **100%** | | **9.2** | |
+| **Total** | **100%** | | **9.3** | |
 
 **Readiness score at audit baseline: 7.1 / 10.**
 
-The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raised it to 8.4 / 10. The H-01 and M-03 fixes raised it to 8.5 / 10. The loopback-only readiness probe, systemd watchdog, and remaining medium fixes raised it to 8.9 / 10. Batch 1 (M-04, M-05, M-06) raises it to 9.2 / 10. The remaining gap is installer, upgrade, and restore-drill work plus the web identity bootstrap and a `doctor` command, not the core daemon.
+The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raised it to 8.4 / 10. The H-01 and M-03 fixes raised it to 8.5 / 10. The loopback-only readiness probe, systemd watchdog, and remaining medium fixes raised it to 8.9 / 10. Batch 1 (M-04, M-05, M-06) raised it to 9.2 / 10. `hl-cli doctor` and the signed webhook self-test raise it to 9.3 / 10. The remaining gap is installer, upgrade, and restore-drill work plus the web identity bootstrap, not the core daemon.
 
 ### 2.2 Score Bands
 
@@ -71,7 +71,9 @@ Automatic deployment on push, registry notifications, and generic webhooks do no
 3. Add a post-install check that resolves `host.docker.internal`, opens a TCP connection, and posts a signed test payload.
 4. Update `docs/STARTUP.md` with the chosen address and the firewall rule.
 
-**Status (2026-12-13): partially resolved.** The unit binds `172.17.0.1:8787`, the compose file pins `host.docker.internal` to `172.17.0.1`, and the port is not published. `docs/STARTUP.md` documents the firewall rule. The signed self-test is still open. Verified with `cargo test --test ingress_workflow`.
+**Status (2026-12-13): partially resolved.** The unit binds `172.17.0.1:8787`, the compose file pins `host.docker.internal` to `172.17.0.1`, and the port is not published. `docs/STARTUP.md` documents the firewall rule. Verified with `cargo test --test ingress_workflow`.
+
+**Status (2026-12-14): resolved.** `hl-cli doctor --webhook-test` reads `GITHUB_WEBHOOK_SECRET` from `vault.age`, signs a GitHub `ping` payload with HMAC-SHA256, sends it to the configured webhook listener, and requires a `2xx` response. `hl-cli doctor` also reports TCP reachability of the webhook listener separately from the signed request. A real `homelab-d` accepted the self-test with `HTTP/1.1 200 OK` under `ubuntu:24.04` in local Docker, and a closed port produced a non-zero exit. Verified with `cargo test --test cli_workflow doctor`.
 
 ### C-02: The web console `init` flow cannot commit on a fresh host
 
@@ -317,7 +319,7 @@ The following features are absent or incomplete. They are ordered by deployment 
 
 1. A one-command installer that creates the `homelab` user, installs binaries and `deploy/`, seals the credential, and enables the unit.
 2. A web `init` flow that can create and back up the age identity.
-3. A webhook self-test and a reachable default webhook bind.
+3. A webhook self-test and a reachable default webhook bind. The bind and `hl-cli doctor --webhook-test` are implemented 2026-12-14.
 4. Real MCP statistics and log providers. Implemented 2026-12-13.
 5. TOTP enforcement for admin secret mutation in the CLI.
 6. A loopback-only health endpoint and a systemd watchdog or `ExecStartPost` check. Implemented 2026-12-13; loopback filtering, `Type=notify`, `WatchdogSec`, and `ExecStartPost` added 2026-12-14.
@@ -326,7 +328,7 @@ The following features are absent or incomplete. They are ordered by deployment 
 9. An upgrade and rollback path for the daemon, the unit file, and the manifest schema.
 10. An automated restore drill that starts from a bare host and verifies the webhook path, TLS, and stack health.
 11. A `deny.toml` and a CI advisory gate. Implemented 2026-12-14.
-12. A `hl-cli doctor` command that checks permissions, identity resolution, vault decryption, and endpoint reachability.
+12. A `hl-cli doctor` command that checks permissions, identity resolution, vault decryption, and endpoint reachability. Implemented 2026-12-14.
 
 ## 7. Documentation Gaps
 
@@ -350,14 +352,14 @@ The following statements were inaccurate at the audit baseline. This change corr
 
 ### 8.1 Must Fix Before First Deployment
 
-- [x] Make the webhook path work. Bind `homelab-d` to a reachable address, add a firewall rule, and add a signed self-test. Resolves C-01. Resolved 2026-12-13: the unit binds `172.17.0.1:8787`, `deploy/core-ingress/compose.yml` pins `host.docker.internal` to `172.17.0.1`, and port `8787` is not published. Verified with `cargo test --test ingress_workflow`. A signed self-test remains open.
+- [x] Make the webhook path work. Bind `homelab-d` to a reachable address, add a firewall rule, and add a signed self-test. Resolves C-01. Resolved 2026-12-13: the unit binds `172.17.0.1:8787`, `deploy/core-ingress/compose.yml` pins `host.docker.internal` to `172.17.0.1`, and port `8787` is not published. Resolved 2026-12-14: `hl-cli doctor --webhook-test` sends a signed GitHub ping and requires `2xx`. Verified with `cargo test --test ingress_workflow` and `cargo test --test cli_workflow doctor`.
 - [x] Complete or disable web `init`. Do not advertise a flow that cannot commit. Resolves C-02. Resolved 2026-12-13: starting or committing a web `init` session without `identity.key` returns `400 Bad Request` with instructions to run `sudo hl-cli init`. The web flow still cannot create the identity. Verified with `cargo test --test web_console wizard`.
 - [x] Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02. Resolved 2026-12-13: `secret set` and `secret rotate` require a current 6-digit code through `TotpGuard` whenever the scope is `admin`. Stack-scoped edits stay ungated. Verified with `cargo test --test cli_workflow secrets`.
 - [x] Restrict `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR` to Tailscale or loopback, with an explicit override. Resolves H-03. Resolved 2026-12-13: `parse_guarded_bind` accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set. Verified with `cargo test --test daemon_workflow net`.
 - [x] Pin the core ingress images by digest. Resolves H-04. Resolved 2026-12-13: `deploy/core-ingress/compose.yml` pins `traefik:v3.3` and `cloudflare/cloudflared:latest` to `@sha256` manifest digests. `tests/tests/ingress_workflow/compile.rs` rejects any unpinned `image:` line. Verified with `cargo test --test ingress_workflow`.
 - [x] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Resolved 2026-12-13 and completed 2026-12-14: `docs/STARTUP.md` documents the full bind guard, the docker0 webhook path, the web `init` limitation, and the `logs/events.jsonl` journal. `README.md` documents the default Tailscale bind, the full bind guard, the loopback-only `/healthz` probe, the bearer token gate, the TOTP gate, the web `init` limitation, and the event journal. The stale "any non-wildcard address" sentence is removed.
 
-The H-02, H-04, H-01, and M-03 fixes are complete. The loopback-only readiness probe, systemd watchdog, and the M-02/M-04/M-07/M-08 fixes are also complete. Batch 1 completed M-05 and M-06. The current score is 9.2 / 10.
+The H-02, H-04, H-01, and M-03 fixes are complete. The loopback-only readiness probe, systemd watchdog, and the M-02/M-04/M-07/M-08 fixes are also complete. Batch 1 completed M-05 and M-06. `hl-cli doctor` and the signed webhook self-test close the remaining C-01 item. The current score is 9.3 / 10.
 
 ### 8.2 Recommended Before Unattended Production
 
@@ -377,7 +379,7 @@ The systemd unit now sends `Type=notify` readiness, `WatchdogSec=30`, and an `Ex
 2. [x] Log the resolved backup interval when the cron parser falls back. Resolves M-02. Resolved 2026-12-14: the cadence is logged and exposed as `backup_interval_secs`.
 3. [x] Verify the daemon binary before activation. Resolves M-08. Resolved 2026-12-14: activation checks `/usr/local/bin/homelab-d` and prints the install command.
 4. [x] Add a staged bundle import with a digest check. Resolves M-06. Resolved 2026-12-14: the archive carries a passphrase-keyed HMAC-SHA256 tag, import verifies it before extraction, stages under `runtime/`, and promotes `config/` and `secrets/` only after every entry is written.
-5. Add a `hl-cli doctor` command.
+5. [x] Add a `hl-cli doctor` command. Resolved 2026-12-14: checks root layout and `secrets/` mode, `/usr/local/bin/homelab-d`, `identity.key` mode, vault decryption, loopback `/healthz`, webhook TCP reachability, and an optional signed GitHub ping. Exits non-zero on any failure. Verified with `cargo test --test cli_workflow doctor` and local `ubuntu:24.04` Docker.
 6. Add screenshots and a browser walkthrough for the console.
 
 The expected score after this remaining polish is 9.7 to 10.0.
@@ -438,6 +440,15 @@ Follow-up verification (2026-12-14), after batch 1 (M-04, M-05, M-06):
 - `cargo xtask arch` reports no violations; every new source file stays below 250 lines.
 - `cargo xtask deny` reports `advisories ok, bans ok, licenses ok, sources ok` with `cargo-deny 0.22.2`.
 - The only toolchain note is the pre-existing `proc-macro-error2` future-incompatibility warning from a dependency.
+
+Follow-up verification (2026-12-14), after `hl-cli doctor` and the signed webhook self-test:
+
+- `cargo test --test cli_workflow doctor` passes 8 cases covering root layout, identity mode, vault corruption, daemon binary presence, `/healthz` status parsing, webhook TCP reachability, signed self-test success, wrong-secret rejection, and verifier compatibility.
+- A release `homelab-d` and `hl-cli` built in `rust:1.100-bookworm` ran under `ubuntu:24.04` in local Docker with `HOMELAB_ROOT=/root/hl-root`, `HOMELAB_D_WEBHOOK_ADDR=127.0.0.1:8787`, and `HOMELAB_WEB_ADDR=127.0.0.1:8443`.
+- `hl-cli doctor` reported `PASS` for root layout (`0700`), daemon binary, identity key (`0600`), vault decryption, `/healthz` (`200 OK`), and webhook reachability, with the self-test skipped by default.
+- `hl-cli doctor --webhook-test` reported `PASS` for the self-test with `HTTP/1.1 200 OK` from the real daemon.
+- The same command against the closed port `127.0.0.1:1` reported `FAIL` for reachability and the self-test and exited non-zero.
+- Docker reported no leftover container, network, or volume from the run (`--rm`, no named volumes).
 
 ## 10. Residual Uncertainty
 
