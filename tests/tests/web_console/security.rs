@@ -184,6 +184,37 @@ async fn repeated_bad_tokens_trigger_a_cooldown() -> Result<()> {
 }
 
 #[tokio::test]
+async fn bearer_failure_count_survives_a_restart() -> Result<()> {
+    let env = TestEnv::new()?;
+    let first = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    for _ in 0..AUTH_MAX_FAILURES - 1 {
+        let (status, _) = call(&first, request("GET", "/api/routes", Some("wrong"), None)?).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    let restarted = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let (status, _) = call(
+        &restarted,
+        request("GET", "/api/routes", Some("wrong"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _) = call(
+        &restarted,
+        request("GET", "/api/routes", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the failure count must survive the restart"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn each_console_response_uses_a_fresh_nonce() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);

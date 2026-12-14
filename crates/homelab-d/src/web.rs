@@ -1,5 +1,6 @@
 //! Tailscale-bound operator console: JSON wizard, routes, logs, and rollback.
 
+mod auth_state;
 mod health;
 mod inspect;
 mod journal;
@@ -33,6 +34,7 @@ use zeroize::Zeroizing;
 
 use crate::context::DaemonContext;
 use crate::error::DaemonError;
+use auth_state::AuthFailures;
 
 /// Failed bearer attempts allowed before a temporary cooldown.
 pub const AUTH_MAX_FAILURES: u32 = 5;
@@ -40,12 +42,6 @@ pub const AUTH_MAX_FAILURES: u32 = 5;
 pub const AUTH_COOLDOWN_SECS: u64 = 60;
 /// Fixed delay applied to every failed bearer attempt, in milliseconds.
 pub const AUTH_FAILURE_DELAY_MS: u64 = 250;
-
-#[derive(Debug, Default)]
-struct AuthFailures {
-    failures: u32,
-    locked_until: u64,
-}
 
 /// Shared authentication, daemon context, and in-memory wizard sessions.
 pub struct WebState {
@@ -90,13 +86,14 @@ impl WebState {
     #[must_use]
     pub fn with_token(context: Arc<DaemonContext>, token: impl Into<String>) -> Self {
         let totp_guard = TotpGuard::load(context.layout());
+        let auth_failures = AuthFailures::load(context.layout());
         Self {
             context,
             token: Zeroizing::new(token.into()),
             wizards: Mutex::new(sessions::WizardSessions::default()),
             totp_seeds: Mutex::new(sessions::TotpSeeds::default()),
             totp_guard,
-            auth_failures: Mutex::new(AuthFailures::default()),
+            auth_failures: Mutex::new(auth_failures),
         }
     }
 
@@ -134,8 +131,11 @@ async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: N
     };
     let mut failures = state.auth_failures.lock().await;
     if allowed {
-        failures.failures = 0;
-        failures.locked_until = 0;
+        if failures.failures != 0 || failures.locked_until != 0 {
+            failures.failures = 0;
+            failures.locked_until = 0;
+            failures.save(state.layout());
+        }
         drop(failures);
         next.run(request).await
     } else {
@@ -144,8 +144,9 @@ async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: N
             failures.failures = 0;
             failures.locked_until = now.saturating_add(AUTH_COOLDOWN_SECS);
         }
+        failures.save(state.layout());
         drop(failures);
-        // A restart clears the in-memory counter, so pace every failure too.
+        // Pace every failure so a missing state file still slows a brute-force attempt.
         tokio::time::sleep(std::time::Duration::from_millis(AUTH_FAILURE_DELAY_MS)).await;
         ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
     }

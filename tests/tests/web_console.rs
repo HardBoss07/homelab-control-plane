@@ -1,5 +1,7 @@
 //! Operator console JSON endpoints: wizard sessions, logs, and TOTP rollback.
 
+#[path = "web_console/auth_state.rs"]
+mod auth_state;
 #[path = "web_console/common.rs"]
 mod common;
 #[path = "web_console/journal.rs"]
