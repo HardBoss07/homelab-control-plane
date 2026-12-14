@@ -139,7 +139,7 @@ Supported flags: `--stack` (repeatable), `--container`, `--level` (`trace`, `deb
 
 ### Operator Web Console (`hl-web`)
 
-`homelab-d` serves a zero-build operator web console. By default, the console binds to the node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. The daemon rejects an unspecified address, but it accepts any other non-wildcard address. Use a Tailscale or loopback address. All `/api/*` endpoints require a `Bearer` token configured via `WEB_API_TOKEN` in `vault.age` or the `HOMELAB_WEB_TOKEN` environment variable. Mutating actions (`rollback` and `restore`) require a current 6-digit TOTP code.
+`homelab-d` serves a zero-build operator web console. By default, the console binds to the node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. The daemon rejects any address that is not loopback, inside Tailscale CGNAT (`100.64.0.0/10`), or on a Docker bridge (`172.16.0.0/12`) unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set; wildcard addresses are always rejected. When the console binds a Tailscale address, the daemon also listens on `127.0.0.1:8443` for the unauthenticated `GET /healthz` readiness probe, which returns `403 Forbidden` to every non-loopback peer. All `/api/*` endpoints require a `Bearer` token configured via `WEB_API_TOKEN` in `vault.age` or the `HOMELAB_WEB_TOKEN` environment variable. Mutating actions (`rollback` and `restore`) require a current 6-digit TOTP code.
 
 ### Model Context Protocol Server (`hl-mcp`)
 

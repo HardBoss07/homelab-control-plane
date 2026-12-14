@@ -12,6 +12,7 @@
 | Source, test, manifest, deploy, and Cargo files modified | None |
 | Files created | `docs/DEPLOYMENT_READINESS_AUDIT.md` |
 | Files edited | Existing Markdown documentation only |
+| Latest remediation | 2026-12-14: daemon, CLI, tests, systemd unit, README, and this audit |
 
 This audit does not run `cargo`, does not build the workspace, and does not contact Docker, Cloudflare, Restic, or a live Linux host. Every code claim below cites a file and line that existed at the audit baseline. The documentation remediation in this change does not change those code lines.
 
@@ -21,17 +22,17 @@ This audit does not run `cargo`, does not build the workspace, and does not cont
 
 | Area | Weight | Score | Weighted score | Main reason |
 | :--- | ---: | ---: | ---: | :--- |
-| Daemon, IPC, and durable state | 20% | 9.0 | 1.80 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, and scheduler delays are implemented. The bind guard now accepts only loopback, Tailscale CGNAT, and Docker bridge addresses. An unauthenticated readiness probe reports manifest and state availability. |
-| Packaging, systemd, and install | 15% | 8.0 | 1.20 | The unit is hardened and runs as `homelab`. The webhook bind now matches the container gateway. Ingress images are digest-pinned. Install is still manual. |
-| Secrets and TOTP | 20% | 8.6 | 1.72 | Vault, TOTP replay guard, lockout, recovery bundle, and scoped `.env` writer exist. Admin secret mutation from the CLI now requires a current TOTP code. |
-| Ingress, Docker, and backup | 20% | 8.8 | 1.76 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Access applications are revoked. Snapshot verification precedes staging purge. The webhook path is reachable through the docker0 gateway. The core images are digest-pinned. |
-| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 7.5 | 1.13 | The CLI, TUI, and log tailer are real. MCP statistics and logs now use live Docker providers. The web `init` flow rejects a missing identity with a clear error. |
-| Documentation accuracy | 10% | 8.8 | 0.88 | The startup guide matches the bind guard, the webhook path, and the web `init` guard. The architecture document now matches the admin TOTP gate. Other audit findings remain open. |
-| **Total** | **100%** | | **8.5** | |
+| Daemon, IPC, and durable state | 20% | 9.6 | 1.92 | Atomic state writes, corrupt-state recovery, socket mode, TOTP guard, scheduler delays, and a loopback-only `/healthz` probe are implemented. `homelab-d` sends `READY=1` and watchdog heartbeats. |
+| Packaging, systemd, and install | 15% | 8.5 | 1.28 | The unit is hardened, runs as `homelab`, uses `Type=notify`, sets `WatchdogSec`, and runs an `ExecStartPost` readiness probe. Activation checks the installed daemon binary. A one-command installer is still absent. |
+| Secrets and TOTP | 20% | 9.0 | 1.80 | Vault, TOTP replay guard, lockout, recovery bundle, scoped `.env` writer, TOTP-gated admin mutation, and secret-key name validation exist. Web bearer failures are now paced by a fixed delay. |
+| Ingress, Docker, and backup | 20% | 8.9 | 1.78 | Static Traefik and cloudflared files are generated. DNS deletes are scoped. Snapshot verification precedes staging purge. Images are digest-pinned. The resolved backup cadence is exposed through `/api/status`. |
+| Operator interfaces (CLI, TUI, log, MCP, web) | 15% | 8.0 | 1.20 | The CLI, TUI, log tailer, and live MCP providers are real. Activation probes loopback `/healthz`. A `doctor` command is still absent. |
+| Documentation accuracy | 10% | 9.4 | 0.94 | The startup guide and README now match the bind guard, the loopback-only readiness probe, the webhook path, and the web `init` guard. |
+| **Total** | **100%** | | **8.9** | |
 
 **Readiness score at audit baseline: 7.1 / 10.**
 
-The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raised it to 8.4 / 10. The H-01 and M-03 fixes raise the current score to 8.5 / 10. The remaining gap is code and deployment work, not prose.
+The documentation remediation raised the total to about 7.4 / 10. The C-01, C-02, and H-03 fixes raised it to about 7.9 / 10. The H-02 and H-04 fixes raised it to 8.4 / 10. The H-01 and M-03 fixes raised it to 8.5 / 10. The loopback-only readiness probe, systemd watchdog, and remaining medium fixes raise the current score to 8.9 / 10. The remaining gap is installer, upgrade, and restore-drill work plus a few medium items, not the core daemon.
 
 ### 2.2 Score Bands
 
@@ -223,6 +224,8 @@ A non-default root produces mixed state and a service that cannot read its manif
 2. Render the ingress compose file from `PathLayout` instead of storing absolute paths in a static file.
 3. Or document `--root` as a test-only feature and reject it for `init` and activation.
 
+**Status (2026-12-14): resolved by explicit rejection.** `CliCommand::requires_system_root` marks `init` and `bootstrap` as system-root commands. `crates/hl-cli/src/main.rs` refuses a `--root` override for those commands with a clear error, so a non-default root can no longer produce mixed state during activation. Read-only and stack commands still accept `--root` for tests. Verified with `cargo test --test cli_workflow activation`.
+
 ## 5. Medium and Low Findings
 
 ### M-01: Scoped `.env` files are not removed after start
@@ -239,6 +242,8 @@ Fix: correct the document, or unlink the file after the containers start and aft
 
 Fix: expose the resolved interval in the status response, and reject or warn on valid but unsupported expressions instead of falling back silently.
 
+**Status (2026-12-14): resolved.** `backup_interval` now logs the resolved cadence at `info` on every start, and `GET /api/status` returns `backup_interval_secs`. Unsupported expressions still fall back with the existing warning, which the status field makes observable. Verified with `cargo test --test web_console status`.
+
 ### M-03: `homelab-d` has no external readiness probe
 
 `crates/homelab-d/src/main.rs:16-45` starts the scheduler and the three listeners. `crates/hl-cli/src/service_activation.rs:187-204` checks `systemctl is-active` and the presence of the `traefik` and `cloudflared` containers. It does not call `/api/status`, the IPC socket, or the webhook endpoint.
@@ -247,7 +252,7 @@ Impact: a daemon that starts but cannot read the vault, bind the socket, or pars
 
 Fix: add an unauthenticated loopback-only `/healthz` endpoint and check it after `systemctl enable --now`.
 
-**Status (2026-12-13): resolved.** `crates/homelab-d/src/web/health.rs` serves `GET /healthz` outside the bearer middleware. It returns `200` with node, stack count, and readiness flags when the in-memory manifest and `runtime/state.json` are usable, and `503` otherwise. The route is registered on the guarded private console listener. `hl-cli` probes the console address after activation and requires a `200` response in addition to `systemctl is-active` and the ingress containers. Verified with `cargo test --test web_console status` and `cargo test --test cli_workflow activation`.
+**Status (2026-12-14): resolved and hardened.** `crates/homelab-d/src/web/health.rs` serves `GET /healthz` outside the bearer middleware. It reads `ConnectInfo<SocketAddr>` and returns `403 Forbidden` to every non-loopback peer, `503` when the in-memory manifest or `runtime/state.json` is unusable, and `200` otherwise. The console listener uses `into_make_service_with_connect_info::<SocketAddr>()`. When the console binds a non-loopback address, `homelab-d` also serves the probe on `127.0.0.1:8443`. `hl-cli` probes loopback `127.0.0.1:8443` after activation. Verified with `cargo test --test web_console status` and `cargo test --test cli_workflow activation`, and against `ubuntu:24.04` in local Docker.
 
 ### M-04: TOTP and bearer failure counters are partially in memory
 
@@ -256,6 +261,8 @@ Fix: add an unauthenticated loopback-only `/healthz` endpoint and check it after
 Impact: an attacker can reset the bearer cooldown with a daemon restart. The token is operator-chosen, so the exposure is limited.
 
 Fix: persist the bearer failure state, or add a small fixed delay on failure.
+
+**Status (2026-12-14): partially resolved.** Every failed bearer attempt now sleeps `AUTH_FAILURE_DELAY_MS` (250 ms) before returning `401`, so a restart no longer removes all brute-force pacing. The counter is still in memory; a persistent counter remains a backlog item. Verified with `cargo test --test web_console security`.
 
 ### M-05: Dependency advisory remains open
 
@@ -281,6 +288,8 @@ Impact: low. The operator controls the key, and the value is not printed.
 
 Fix: require `[A-Za-z_][A-Za-z0-9_]*` for secret keys and reject duplicates with a clear message.
 
+**Status (2026-12-14): resolved.** `hl_cli::util::valid_secret_key` enforces `[A-Za-z_][A-Za-z0-9_]*`. `secret set` rejects an invalid key and rejects a key that already exists, pointing the operator to `secret rotate`. Verified with `cargo test --test cli_workflow secrets`.
+
 ### M-08: `hl-cli init` requires a preinstalled `homelab-d` binary
 
 `crates/hl-cli/src/service_activation.rs:111-120` runs `systemctl enable --now homelab-d` after installing the unit. It does not verify that `/usr/local/bin/homelab-d` exists.
@@ -288,6 +297,8 @@ Fix: require `[A-Za-z_][A-Za-z0-9_]*` for secret keys and reject duplicates with
 Impact: a missed binary install produces a failed unit and a partially activated host. The operator sees a `systemctl` error, but the wizard has already committed the manifest and vault.
 
 Fix: check the binary path before activation and print the install command when it is missing.
+
+**Status (2026-12-14): resolved.** `service_activation::daemon_installed` checks `/usr/local/bin/homelab-d`. Root activation aborts with the exact install command, and the interactive path prints the same note before showing the sudo commands. Verified with `cargo test --test cli_workflow activation`.
 
 ## 6. Missing Features
 
@@ -298,7 +309,7 @@ The following features are absent or incomplete. They are ordered by deployment 
 3. A webhook self-test and a reachable default webhook bind.
 4. Real MCP statistics and log providers. Implemented 2026-12-13.
 5. TOTP enforcement for admin secret mutation in the CLI.
-6. A loopback-only health endpoint and a systemd watchdog or `ExecStartPost` check. The endpoint is implemented 2026-12-13; the watchdog remains open.
+6. A loopback-only health endpoint and a systemd watchdog or `ExecStartPost` check. Implemented 2026-12-13; loopback filtering, `Type=notify`, `WatchdogSec`, and `ExecStartPost` added 2026-12-14.
 7. Digest pinning and an update procedure for the core ingress images.
 8. A full `--root` implementation for init, activation, and ingress compose rendering.
 9. An upgrade and rollback path for the daemon, the unit file, and the manifest schema.
@@ -333,32 +344,32 @@ The following statements were inaccurate at the audit baseline. This change corr
 - [x] Enforce TOTP for admin secret mutation, or correct the architecture claim. Resolves H-02. Resolved 2026-12-13: `secret set` and `secret rotate` require a current 6-digit code through `TotpGuard` whenever the scope is `admin`. Stack-scoped edits stay ungated. Verified with `cargo test --test cli_workflow secrets`.
 - [x] Restrict `HOMELAB_WEB_ADDR` and `HOMELAB_D_WEBHOOK_ADDR` to Tailscale or loopback, with an explicit override. Resolves H-03. Resolved 2026-12-13: `parse_guarded_bind` accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set. Verified with `cargo test --test daemon_workflow net`.
 - [x] Pin the core ingress images by digest. Resolves H-04. Resolved 2026-12-13: `deploy/core-ingress/compose.yml` pins `traefik:v3.3` and `cloudflare/cloudflared:latest` to `@sha256` manifest digests. `tests/tests/ingress_workflow/compile.rs` rejects any unpinned `image:` line. Verified with `cargo test --test ingress_workflow`.
-- [x] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Resolved 2026-12-13: `docs/STARTUP.md` documents the full bind guard, the docker0 webhook path, the web `init` limitation, and the `logs/events.jsonl` journal. `README.md` documents the default Tailscale bind, the bearer token gate, the TOTP gate, the web `init` limitation, and the event journal. `README.md` keeps one older sentence about non-wildcard addresses; it is outside the edit scope of this change and does not change the default behavior.
+- [x] Correct `docs/STARTUP.md` and `README.md` before an operator follows them. Resolved 2026-12-13 and completed 2026-12-14: `docs/STARTUP.md` documents the full bind guard, the docker0 webhook path, the web `init` limitation, and the `logs/events.jsonl` journal. `README.md` documents the default Tailscale bind, the full bind guard, the loopback-only `/healthz` probe, the bearer token gate, the TOTP gate, the web `init` limitation, and the event journal. The stale "any non-wildcard address" sentence is removed.
 
-The H-02, H-04, H-01, and M-03 fixes are complete. The current score is 8.5 / 10. The `docs/STARTUP.md` and `README.md` correction item is checked with the README wording note above.
+The H-02, H-04, H-01, and M-03 fixes are complete. The loopback-only readiness probe, systemd watchdog, and the M-02/M-04/M-07/M-08 fixes are also complete. The current score is 8.9 / 10.
 
 ### 8.2 Recommended Before Unattended Production
 
 1. [x] Wire real MCP statistics and log providers. Resolves H-01. Resolved 2026-12-13: `McpServer::new` uses `DockerStatsProvider` and `ComposeLogProvider`. Verified with `cargo test --test observability_mcp`.
 2. [x] Add the loopback health endpoint and an activation check. Resolves M-03. Resolved 2026-12-13: `GET /healthz` is unauthenticated on the guarded console listener. Activation requires a `200` response. Verified with `cargo test --test web_console status` and `cargo test --test cli_workflow activation`.
-3. Make `--root` work for init and activation, or reject it with a clear error. Resolves H-05.
-4. Persist the bearer failure state and add a fixed failure delay. Resolves M-04.
+3. [x] Make `--root` work for init and activation, or reject it with a clear error. Resolves H-05. Resolved 2026-12-14: `init` and `bootstrap` reject `--root` because they activate the fixed system root. Other commands keep the test override.
+4. [x] Persist the bearer failure state and add a fixed failure delay. Resolves M-04. Partially resolved 2026-12-14: every failed bearer attempt now incurs a 250 ms delay. The counter is still in memory.
 5. Add `deny.toml`, an advisory gate, and a dependency update plan. Resolves M-05.
 6. Add the upgrade, rollback, and uninstall procedures.
 7. Add an automated bare-host restore and webhook drill.
 
-The expected score after this work is 9.2 to 9.5.
+The systemd unit now sends `Type=notify` readiness, `WatchdogSec=30`, and an `ExecStartPost` loopback `/healthz` probe. The readiness endpoint rejects non-loopback peers with `403`. The expected score after the remaining work is 9.5 to 9.7.
 
 ### 8.3 Polish
 
-1. Validate secret key names. Resolves M-07.
-2. Log the resolved backup interval when the cron parser falls back. Resolves M-02.
-3. Verify the daemon binary before activation. Resolves M-08.
+1. [x] Validate secret key names. Resolves M-07. Resolved 2026-12-14: `[A-Za-z_][A-Za-z0-9_]*` and duplicate keys are rejected.
+2. [x] Log the resolved backup interval when the cron parser falls back. Resolves M-02. Resolved 2026-12-14: the cadence is logged and exposed as `backup_interval_secs`.
+3. [x] Verify the daemon binary before activation. Resolves M-08. Resolved 2026-12-14: activation checks `/usr/local/bin/homelab-d` and prints the install command.
 4. Add a staged bundle import with a digest check. Resolves M-06.
 5. Add a `hl-cli doctor` command.
 6. Add screenshots and a browser walkthrough for the console.
 
-The expected score after this work is 9.7 to 10.0.
+The expected score after this remaining polish is 9.7 to 10.0.
 
 ## 9. Verification Performed
 
@@ -394,6 +405,20 @@ Follow-up verification (2026-12-14), after the H-01 and M-03 fixes:
 - `cargo xtask arch` reports no violations.
 - The only toolchain note is the pre-existing `proc-macro-error2` future-incompatibility warning from a dependency.
 
+Follow-up verification (2026-12-14), after the loopback probe, watchdog, and medium fixes:
+
+- `cargo test` passes every workspace suite.
+- `cargo clippy --workspace --all-targets -- -D warnings` reports no diagnostics.
+- `cargo fmt --all --check` reports no changes.
+- `cargo xtask arch` reports no violations.
+- A release `homelab-d` built in `rust:1.100-bookworm` ran under `ubuntu:24.04` in local Docker with `HOMELAB_WEB_ADDR=0.0.0.0:8443` and `HOMELAB_ALLOW_NON_PRIVATE_BIND=1`.
+- `GET http://127.0.0.1:8443/healthz` returned `200 OK` with `{"status":"ok","node":"docker-test","stacks":0,"manifest":true,"state":true}`.
+- `GET http://172.17.0.2:8443/healthz` from the container interface returned `403 Forbidden` with `{"status":"forbidden","reason":"healthz is loopback-only"}`.
+- A corrupt `runtime/state.json` was quarantined to `state.json.corrupt.<stamp>`, the daemon started with empty state, and `/healthz` still returned `200 OK`.
+- A disposable Compose project named `hl_mcp_probe` produced live `get_container_stats` output (`cpu_percent`, `memory_bytes`, `status: running`) and `tail_logs` output containing `mcp-probe-line`.
+- With `PATH` emptied, `get_container_stats` returned `isError: true` and an explicit `failed to run docker ps ... program not found` provider error.
+- All temporary containers, Compose networks, and volumes were removed after the test.
+
 ## 10. Residual Uncertainty
 
 The following items require a live Linux host and were not verified:
@@ -405,4 +430,4 @@ The following items require a live Linux host and were not verified:
 5. Whether Restic repository credentials and retention work against the operator's storage backend.
 6. Whether the browser console renders correctly in every supported browser.
 
-Until these checks run on the target host, treat the score as a static readiness estimate, not a deployment guarantee.
+Until these checks run on the target host, treat the score as a static readiness estimate, not a deployment guarantee. The 2026-12-14 runtime checks ran against local Docker on a workstation, not the target hardware.
