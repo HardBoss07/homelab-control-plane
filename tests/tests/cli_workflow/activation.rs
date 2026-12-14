@@ -1,6 +1,6 @@
 use anyhow::Result;
 use hl_cli::service_activation::{
-    activation_commands, containers_running, locate_deploy, systemd_active,
+    activation_commands, containers_running, healthz_ok, locate_deploy, systemd_active,
 };
 use std::path::Path;
 
@@ -61,4 +61,15 @@ fn service_status_helpers_parse_systemctl_and_docker_output() {
     let ps = "core-ingress-traefik-1\ncore-ingress-cloudflared-1\n";
     assert!(containers_running(ps, &["traefik", "cloudflared"]));
     assert!(!containers_running(ps, &["traefik", "postgres"]));
+}
+
+#[test]
+fn healthz_probe_accepts_only_success_responses() {
+    assert!(healthz_ok(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"status\":\"ok\"}"
+    ));
+    assert!(healthz_ok("HTTP/1.0 200 OK\r\n\r\n"));
+    assert!(!healthz_ok("HTTP/1.1 503 Service Unavailable\r\n\r\n"));
+    assert!(!healthz_ok("HTTP/1.1 401 Unauthorized\r\n\r\n"));
+    assert!(!healthz_ok(""));
 }

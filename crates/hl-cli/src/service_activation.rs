@@ -9,6 +9,9 @@ use hl_core::{Manifest, PathLayout};
 use crate::host_checks::is_root;
 use crate::prompts::Prompt;
 
+mod health;
+pub use health::response_ok as healthz_ok;
+
 const UNIT_NAME: &str = "homelab-d.service";
 const INGRESS_COMPOSE: &str = "core-ingress/compose.yml";
 const CREDSTORE_DIR: &str = "/etc/credstore.encrypted";
@@ -139,7 +142,7 @@ pub fn activate(
 
     if is_root() {
         activate_root(identity, &paths, &manifest.node.tailscale_ip)?;
-        verify_services()?;
+        verify_services(&manifest.node.tailscale_ip)?;
         prompt.message("homelab-d and core ingress services are active.")?;
     } else {
         prompt.message("Run these commands in a second terminal window:")?;
@@ -150,12 +153,12 @@ pub fn activate(
             "TAILSCALE_IP={} is applied by the printed compose commands.",
             manifest.node.tailscale_ip
         ))?;
-        verify_interactive(prompt)?;
+        verify_interactive(prompt, &manifest.node.tailscale_ip)?;
     }
     print_summary(manifest, prompt)
 }
 
-fn verify_interactive(prompt: &mut dyn Prompt) -> Result<()> {
+fn verify_interactive(prompt: &mut dyn Prompt, tailscale_ip: &str) -> Result<()> {
     let options = vec![
         "Verify services are running now".to_owned(),
         "Finish without starting services".to_owned(),
@@ -164,7 +167,7 @@ fn verify_interactive(prompt: &mut dyn Prompt) -> Result<()> {
         if prompt.select("Service activation", &options)? == 1 {
             return Ok(());
         }
-        if services_ready() {
+        if services_ready(tailscale_ip) {
             prompt.message("homelab-d and core ingress services are active.")?;
             return Ok(());
         }
@@ -172,19 +175,16 @@ fn verify_interactive(prompt: &mut dyn Prompt) -> Result<()> {
     }
 }
 
-fn verify_services() -> Result<()> {
-    for attempt in 0..15 {
-        if services_ready() {
+fn verify_services(tailscale_ip: &str) -> Result<()> {
+    for _ in 0..15 {
+        if services_ready(tailscale_ip) {
             return Ok(());
         }
-        if attempt < 14 {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
     }
     bail!("homelab-d or core ingress containers did not become active")
 }
-
-fn services_ready() -> bool {
+fn services_ready(tailscale_ip: &str) -> bool {
     let active = Command::new("systemctl")
         .args(["is-active", "homelab-d"])
         .output()
@@ -200,7 +200,7 @@ fn services_ready() -> bool {
                 &["traefik", "cloudflared"],
             )
         });
-    active && running
+    active && running && health::ready(tailscale_ip)
 }
 
 fn print_summary(manifest: &Manifest, prompt: &mut dyn Prompt) -> Result<()> {
