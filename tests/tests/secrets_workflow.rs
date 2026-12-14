@@ -1,5 +1,7 @@
 //! Vault, TOTP, scoped env, and recovery bundle behavior.
 
+#[path = "secrets_workflow/bundle_security.rs"]
+mod bundle_security;
 #[path = "secrets_workflow/common.rs"]
 mod common;
 #[path = "secrets_workflow/env.rs"]

@@ -1,11 +1,15 @@
 use std::fmt;
 
-use sha2::{Digest, Sha256};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 
 use crate::error::{SecretsError, SecretsResult};
 
-const MAGIC: &[u8; 8] = b"HLRECOV1";
+const MAGIC: &[u8; 8] = b"HLRECOV2";
 const MAX_ENTRIES: usize = 4096;
+const TAG_LEN: usize = 32;
+
+type HmacSha256 = Hmac<Sha256>;
 
 /// One relative file stored inside a recovery archive.
 pub(crate) struct ArchiveEntry {
@@ -34,7 +38,7 @@ impl Archive {
         Self { entries }
     }
 
-    pub(crate) fn to_bytes(&self) -> SecretsResult<Vec<u8>> {
+    pub(crate) fn to_bytes(&self, key: &[u8]) -> SecretsResult<Vec<u8>> {
         let count = u32::try_from(self.entries.len())
             .map_err(|_| SecretsError::InvalidBundle("too many archive entries".to_owned()))?;
         let mut body = Vec::new();
@@ -53,23 +57,24 @@ impl Archive {
             body.extend_from_slice(&entry.contents);
         }
 
-        let digest = Sha256::digest(&body);
-        body.extend_from_slice(&digest);
+        let mut mac = mac_for(key)?;
+        mac.update(&body);
+        body.extend_from_slice(&mac.finalize().into_bytes());
         Ok(body)
     }
 
-    pub(crate) fn from_bytes(raw: &[u8]) -> SecretsResult<Self> {
-        if raw.len() < MAGIC.len() + 4 + 32 {
+    pub(crate) fn from_bytes(raw: &[u8], key: &[u8]) -> SecretsResult<Self> {
+        if raw.len() < MAGIC.len() + 4 + TAG_LEN {
             return Err(SecretsError::InvalidBundle(
                 "archive is truncated".to_owned(),
             ));
         }
-        let (body, digest) = raw.split_at(raw.len() - 32);
-        if Sha256::digest(body).as_slice() != digest {
-            return Err(SecretsError::InvalidBundle(
-                "archive checksum does not match".to_owned(),
-            ));
-        }
+        let (body, tag) = raw.split_at(raw.len() - TAG_LEN);
+        let mut mac = mac_for(key)?;
+        mac.update(body);
+        mac.verify_slice(tag).map_err(|_| {
+            SecretsError::InvalidBundle("archive authentication tag does not match".to_owned())
+        })?;
         if body.get(..MAGIC.len()) != Some(MAGIC) {
             return Err(SecretsError::InvalidBundle(
                 "archive magic header is invalid".to_owned(),
@@ -112,6 +117,11 @@ impl Archive {
 
         Ok(Self { entries })
     }
+}
+
+fn mac_for(key: &[u8]) -> SecretsResult<HmacSha256> {
+    HmacSha256::new_from_slice(key)
+        .map_err(|_| SecretsError::InvalidBundle("archive key is empty".to_owned()))
 }
 
 struct Cursor<'a> {

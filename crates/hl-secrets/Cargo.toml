@@ -18,3 +18,4 @@ totp-rs.workspace = true
 zeroize.workspace = true
 rand.workspace = true
 sha2.workspace = true
+hmac.workspace = true
