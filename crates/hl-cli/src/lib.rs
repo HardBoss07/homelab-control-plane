@@ -39,6 +39,18 @@ pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> 
         CliCommand::Rollback { stack, no_start } => {
             commands::apply::run_rollback(&layout, prompt, &stack, no_start).await
         }
+        CliCommand::Doctor {
+            webhook_test,
+            webhook_addr,
+            health_addr,
+        } => commands::doctor::run(
+            &layout,
+            &commands::doctor::DoctorOptions {
+                health_addr,
+                webhook_addr,
+                webhook_test,
+            },
+        ),
         CliCommand::Secret { command } => commands::secret::run(&layout, prompt, &command),
         CliCommand::Backup => commands::backup::run_backup_command(&layout, prompt),
         CliCommand::ExportBundle { output } => {

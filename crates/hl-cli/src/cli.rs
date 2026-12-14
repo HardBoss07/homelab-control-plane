@@ -50,6 +50,18 @@ pub enum CliCommand {
         #[arg(long)]
         no_start: bool,
     },
+    /// Check host layout, secrets, and daemon endpoint readiness.
+    Doctor {
+        /// Send a signed GitHub ping to the webhook endpoint and require a 2xx.
+        #[arg(long)]
+        webhook_test: bool,
+        /// Webhook listener address to reach and test.
+        #[arg(long, default_value = "172.17.0.1:8787")]
+        webhook_addr: String,
+        /// Loopback readiness endpoint served by homelab-d.
+        #[arg(long, default_value = "127.0.0.1:8443")]
+        health_addr: String,
+    },
     /// Manage admin and stack secrets.
     Secret {
         #[command(subcommand)]

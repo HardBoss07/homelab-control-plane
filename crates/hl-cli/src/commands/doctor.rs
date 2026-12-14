@@ -1,0 +1,97 @@
+//! `hl-cli doctor`: read-only host, secret, and endpoint readiness checks.
+
+pub mod checks;
+pub mod webhook_test;
+
+use anyhow::{Result, bail};
+use hl_core::PathLayout;
+
+use self::checks::Check;
+
+/// Addresses and optional self-test selection for one doctor run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoctorOptions {
+    pub health_addr: String,
+    pub webhook_addr: String,
+    pub webhook_test: bool,
+}
+
+impl Default for DoctorOptions {
+    fn default() -> Self {
+        Self {
+            health_addr: checks::DEFAULT_HEALTH_ADDR.to_owned(),
+            webhook_addr: checks::DEFAULT_WEBHOOK_ADDR.to_owned(),
+            webhook_test: false,
+        }
+    }
+}
+
+/// Runs every check, prints the report, and fails when any check fails.
+pub fn run(layout: &PathLayout, options: &DoctorOptions) -> Result<()> {
+    let report = collect_checks(layout, options);
+    for check in &report {
+        println!(
+            "[{}] {}: {}",
+            check.status.label(),
+            check.name,
+            check.detail
+        );
+    }
+    if report
+        .iter()
+        .any(|check| check.status == checks::CheckStatus::Fail)
+    {
+        bail!("doctor found one or more failing checks");
+    }
+    println!("doctor: all checks passed");
+    Ok(())
+}
+
+/// Collects the full ordered check list.
+#[must_use]
+pub fn collect_checks(layout: &PathLayout, options: &DoctorOptions) -> Vec<Check> {
+    vec![
+        checks::check_root(layout),
+        checks::check_daemon_binary(std::path::Path::new(checks::DAEMON_BINARY)),
+        checks::check_identity(layout),
+        checks::check_vault(layout),
+        checks::check_health(&options.health_addr),
+        checks::check_webhook_reachable(&options.webhook_addr),
+        webhook_self_test(layout, options),
+    ]
+}
+
+fn webhook_self_test(layout: &PathLayout, options: &DoctorOptions) -> Check {
+    if !options.webhook_test {
+        return Check {
+            name: "webhook self-test",
+            status: checks::CheckStatus::Skip,
+            detail: "run with --webhook-test to send a signed ping".to_owned(),
+        };
+    }
+    let secret = hl_secrets::with_admin_secret(layout, webhook_test::SECRET_KEY, |value| {
+        Ok::<_, hl_secrets::SecretsError>(value.clone())
+    });
+    let secret = match secret {
+        Ok(secret) => secret,
+        Err(error) => {
+            return Check {
+                name: "webhook self-test",
+                status: checks::CheckStatus::Fail,
+                detail: format!("cannot read {}: {error}", webhook_test::SECRET_KEY),
+            };
+        }
+    };
+    match webhook_test::send(&options.webhook_addr, secret.as_bytes()) {
+        Ok(detail) => Check {
+            name: "webhook self-test",
+            status: checks::CheckStatus::Pass,
+            detail,
+        },
+        Err(detail) => Check {
+            name: "webhook self-test",
+            status: checks::CheckStatus::Fail,
+            detail,
+        },
+    }
+}

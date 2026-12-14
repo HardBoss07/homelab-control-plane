@@ -1100,6 +1100,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "hex",
  "hl-backup",
  "hl-core",
  "hl-docker",
@@ -1107,11 +1108,13 @@ dependencies = [
  "hl-inspect",
  "hl-secrets",
  "hl-wizard",
+ "hmac",
  "homelab-d",
  "inquire",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sha2 0.10.9",
  "tokio",
  "zeroize",
 ]
@@ -1202,6 +1205,7 @@ version = "0.1.0"
 dependencies = [
  "age",
  "hl-core",
+ "hmac",
  "rand 0.9.5",
  "serde",
  "sha2 0.10.9",

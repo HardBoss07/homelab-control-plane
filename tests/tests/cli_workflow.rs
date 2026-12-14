@@ -4,6 +4,8 @@
 mod activation;
 #[path = "cli_workflow/common.rs"]
 mod common;
+#[path = "cli_workflow/doctor.rs"]
+mod doctor;
 #[path = "cli_workflow/flows.rs"]
 mod flows;
 #[path = "cli_workflow/secrets.rs"]

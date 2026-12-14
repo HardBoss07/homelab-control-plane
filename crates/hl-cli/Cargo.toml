@@ -25,3 +25,6 @@ hl-docker.workspace = true
 hl-ingress.workspace = true
 hl-backup.workspace = true
 homelab-d.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+hex.workspace = true
