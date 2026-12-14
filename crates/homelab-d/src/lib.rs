@@ -10,6 +10,7 @@ pub mod health;
 pub mod identity;
 pub mod ipc;
 pub mod net;
+pub mod notify;
 pub mod scheduler;
 pub mod state;
 pub mod web;
@@ -26,5 +27,5 @@ pub use scheduler::{
     ReconcileSummary, backup_pass, reconcile_pass, spawn, update_pass, verify_pass,
 };
 pub use state::{DaemonState, DeploymentRecord, MAX_DEPLOYMENTS_PER_STACK, TriggerSource};
-pub use web::{WebState, router as web_router};
+pub use web::{WebState, health_router, router as web_router};
 pub use webhook::{matching_stacks, router, verify_signature};

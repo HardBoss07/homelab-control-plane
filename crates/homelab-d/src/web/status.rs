@@ -15,5 +15,6 @@ pub(super) async fn get(State(state): State<Arc<WebState>>) -> Json<Value> {
         "last_backup": snapshot.last_backup,
         "last_verify": snapshot.last_verify,
         "verified_snapshots": snapshot.verified_snapshots,
+        "backup_interval_secs": state.context.backup_interval().as_secs(),
     }))
 }

@@ -5,6 +5,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
+use axum::extract::connect_info::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use hl_core::{
     BuildMode, Exposure, IngressConfig, Manifest, NodeConfig, PathLayout, RouteConfig, SourceType,
@@ -113,7 +114,27 @@ pub fn request(
     token: Option<&str>,
     body: Option<Value>,
 ) -> Result<Request<Body>> {
-    let mut builder = Request::builder().method(method).uri(uri);
+    // The default peer is loopback so `/healthz` behaves like the local probe.
+    request_from(
+        method,
+        uri,
+        token,
+        body,
+        std::net::SocketAddr::from(([127, 0, 0, 1], 40000)),
+    )
+}
+
+pub fn request_from(
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+    peer: std::net::SocketAddr,
+) -> Result<Request<Body>> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .extension(ConnectInfo(peer));
     if let Some(token) = token {
         builder = builder.header("authorization", format!("Bearer {token}"));
     }

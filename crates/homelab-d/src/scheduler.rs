@@ -37,6 +37,16 @@ pub const FALLBACK_BACKUP_INTERVAL_SECS: u64 = 6 * SECONDS_PER_HOUR;
 /// expressions fall back to the previous six-hour cadence with a warning.
 #[must_use]
 pub fn backup_interval(schedule: &str) -> Duration {
+    let interval = resolve_backup_interval(schedule);
+    tracing::info!(
+        %schedule,
+        seconds = interval.as_secs(),
+        "backup cadence resolved"
+    );
+    interval
+}
+
+fn resolve_backup_interval(schedule: &str) -> Duration {
     let fields: Vec<&str> = schedule.split_whitespace().collect();
     if fields.len() != 5 {
         tracing::warn!(%schedule, "unrecognized backup schedule; using 6h cadence");

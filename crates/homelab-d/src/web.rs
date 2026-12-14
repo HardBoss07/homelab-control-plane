@@ -14,6 +14,7 @@ mod status;
 mod update;
 mod wizard;
 
+pub use health::loopback_router as health_router;
 pub use router::build as router;
 
 use std::sync::Arc;
@@ -37,6 +38,8 @@ use crate::error::DaemonError;
 pub const AUTH_MAX_FAILURES: u32 = 5;
 /// Cooldown duration after repeated failures, in seconds.
 pub const AUTH_COOLDOWN_SECS: u64 = 60;
+/// Fixed delay applied to every failed bearer attempt, in milliseconds.
+pub const AUTH_FAILURE_DELAY_MS: u64 = 250;
 
 #[derive(Debug, Default)]
 struct AuthFailures {
@@ -141,6 +144,9 @@ async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: N
             failures.failures = 0;
             failures.locked_until = now.saturating_add(AUTH_COOLDOWN_SECS);
         }
+        drop(failures);
+        // A restart clears the in-memory counter, so pace every failure too.
+        tokio::time::sleep(std::time::Duration::from_millis(AUTH_FAILURE_DELAY_MS)).await;
         ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
     }
 }

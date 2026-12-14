@@ -6,7 +6,7 @@ use anyhow::Result;
 use axum::http::StatusCode;
 use homelab_tests::TestEnv;
 
-use super::common::{ImageDeployer, app, call, context, request};
+use super::common::{ImageDeployer, app, call, context, request, request_from};
 
 #[tokio::test]
 async fn status_reports_the_last_integrity_check() -> Result<()> {
@@ -25,6 +25,10 @@ async fn status_reports_the_last_integrity_check() -> Result<()> {
     assert_eq!(body["last_backup"], 1_700_000_000);
     assert_eq!(body["last_verify"], 1_700_000_100);
     assert_eq!(body["verified_snapshots"], 12);
+    assert_eq!(
+        body["backup_interval_secs"],
+        homelab_d::scheduler::FALLBACK_BACKUP_INTERVAL_SECS
+    );
     Ok(())
 }
 
@@ -41,5 +45,24 @@ async fn healthz_is_unauthenticated_and_reports_readiness() -> Result<()> {
     assert_eq!(body["stacks"], 1);
     assert_eq!(body["manifest"], true);
     assert_eq!(body["state"], true);
+    Ok(())
+}
+
+#[tokio::test]
+async fn healthz_rejects_non_loopback_peers() -> Result<()> {
+    let env = TestEnv::new()?;
+    let context = context(&env, Arc::new(ImageDeployer::default()))?;
+    let app = app(context);
+
+    let request = request_from(
+        "GET",
+        "/healthz",
+        None,
+        None,
+        std::net::SocketAddr::from(([100, 64, 0, 2], 40000)),
+    )?;
+    let (status, body) = call(&app, request).await?;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["status"], "forbidden");
     Ok(())
 }

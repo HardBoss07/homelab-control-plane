@@ -31,7 +31,7 @@ pub fn build(state: Arc<WebState>) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), authorize));
 
     Router::new()
-        .route("/healthz", get(health::get))
+        .route("/healthz", get(health::handle))
         .merge(api)
         .with_state(state)
         .merge(hl_web::router())

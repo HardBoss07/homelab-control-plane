@@ -1,5 +1,6 @@
 //! `homelab-d` entrypoint: webhook server, local IPC, and background scheduler.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -35,6 +36,11 @@ async fn main() -> Result<()> {
     let ipc_task = tokio::spawn(serve_ipc(Arc::clone(&context)));
     let webhook_task = tokio::spawn(serve_webhook(Arc::clone(&context)));
     let web_task = tokio::spawn(serve_web(Arc::clone(&context)));
+
+    // Notify systemd once the listener tasks are spawned and start heartbeats.
+    // A bind failure still exits the select below and triggers Restart=on-failure.
+    let _ = homelab_d::notify::ready();
+    tokio::spawn(homelab_d::notify::watchdog());
 
     tokio::select! {
         result = scheduler_task => result.context("background scheduler stopped")?,
@@ -117,9 +123,32 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
             "HOMELAB_WEB_TOKEN and vault key WEB_API_TOKEN are unset; every web request will be rejected"
         );
     }
-    axum::serve(listener, homelab_d::web_router(state))
+
+    let console = axum::serve(
+        listener,
+        homelab_d::web_router(Arc::clone(&state))
+            .into_make_service_with_connect_info::<SocketAddr>(),
+    );
+    if bind_address.ip().is_loopback() || bind_address.ip().is_unspecified() {
+        return console.await.context("web console server failed");
+    }
+
+    // Keep an unauthenticated readiness probe on loopback even when the console
+    // binds the Tailscale address, so activation and systemd can probe locally.
+    let health_address = SocketAddr::from(([127, 0, 0, 1], WEB_CONSOLE_PORT));
+    let health_listener = tokio::net::TcpListener::bind(health_address)
         .await
-        .context("web console server failed")
+        .with_context(|| format!("failed to bind health listener on {health_address}"))?;
+    tracing::info!(%health_address, "loopback readiness probe listening");
+    let health = axum::serve(
+        health_listener,
+        homelab_d::health_router(Arc::clone(&state))
+            .into_make_service_with_connect_info::<SocketAddr>(),
+    );
+    tokio::select! {
+        result = console => result.context("web console server failed"),
+        result = health => result.context("health server failed"),
+    }
 }
 
 async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {
