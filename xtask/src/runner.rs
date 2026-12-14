@@ -31,6 +31,22 @@ pub fn run_cmd(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Runs `cargo deny check`, or reports a skip when the subcommand is absent.
+pub fn check_dependencies(root: &Path) -> Result<()> {
+    if !cargo_subcommand_available("deny") {
+        eprintln!("cargo-deny is not installed; skipping dependency policy check");
+        return Ok(());
+    }
+    run_cmd(root, "cargo", &["deny", "check"])
+}
+
+fn cargo_subcommand_available(subcommand: &str) -> bool {
+    Command::new("cargo")
+        .args([subcommand, "--version"])
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
 /// Formats Rust sources and normalizes CRLF line endings when `unix2dos` is installed.
 pub fn format_workspace(root: &Path) -> Result<()> {
     run_cmd(root, "cargo", &["fmt", "--all"])?;

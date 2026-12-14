@@ -15,6 +15,8 @@ struct Cli {
 enum Task {
     /// Enforce architectural modularity and centralized testing rules.
     Arch,
+    /// Run the dependency advisory, license, and source policy check.
+    Deny,
     /// Format code and normalize repository line endings.
     Fmt,
     /// Run the centralized integration test suite (`homelab-tests`).
@@ -32,6 +34,7 @@ fn main() -> Result<()> {
 
     match cli.command {
         Task::Arch => arch_lint::verify_architecture(&root)?,
+        Task::Deny => runner::check_dependencies(&root)?,
         Task::Fmt => runner::format_workspace(&root)?,
         Task::Test { filter } => {
             let mut args = vec!["test", "-p", "homelab-tests"];
@@ -42,6 +45,7 @@ fn main() -> Result<()> {
         }
         Task::Ci => {
             arch_lint::verify_architecture(&root)?;
+            runner::check_dependencies(&root)?;
             runner::run_cmd(&root, "cargo", &["fmt", "--all", "--", "--check"])?;
             runner::run_cmd(
                 &root,
