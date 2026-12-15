@@ -8,6 +8,12 @@ use crate::traefik::HTTPS_PORT;
 mod admin;
 pub mod client;
 pub mod reconcile;
+pub mod types;
+
+pub use types::{
+    AccessApplication, AccessPolicy, DnsRecord, OriginRequestConfig, TunnelConfig,
+    TunnelConfiguration, TunnelRule,
+};
 
 pub use client::{CloudflareClient, CreatedTunnel};
 pub use reconcile::reconcile;
@@ -31,72 +37,6 @@ pub const CF_PAGE_SIZE: &str = "100";
 pub const ACCESS_SESSION_DURATION: &str = "24h";
 /// HTTP status served by the catch-all tunnel rule.
 pub const FALLBACK_HTTP_STATUS: u16 = 404;
-
-/// Cloudflare Tunnel configuration envelope.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TunnelConfiguration {
-    pub config: TunnelConfig,
-}
-
-/// Tunnel ingress rule array.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TunnelConfig {
-    pub ingress: Vec<TunnelRule>,
-}
-
-/// Single tunnel ingress rule. A missing hostname acts as the catch-all.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TunnelRule {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hostname: Option<String>,
-    pub service: String,
-}
-
-/// Proxied CNAME record managed for a routed hostname.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DnsRecord {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    pub name: String,
-    pub content: String,
-    #[serde(rename = "type")]
-    pub record_type: String,
-    pub proxied: bool,
-}
-
-impl DnsRecord {
-    /// Builds a proxied CNAME pointing at the tunnel.
-    #[must_use]
-    pub fn tunnel_cname(hostname: impl Into<String>, tunnel_id: &str) -> Self {
-        Self {
-            id: None,
-            name: hostname.into(),
-            content: format!("{tunnel_id}.cfargotunnel.com"),
-            record_type: "CNAME".into(),
-            proxied: true,
-        }
-    }
-}
-
-/// Cloudflare Access application applied to a Zero Trust hostname.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AccessPolicy {
-    pub name: String,
-    pub domain: String,
-    pub decision: String,
-    /// Emails allowed by the policy. Empty means "same domain" restriction.
-    pub allowed_emails: Vec<String>,
-    /// Domain used for the identity restriction when `allowed_emails` is empty.
-    pub allowed_domain: String,
-}
-
-/// Live Cloudflare Access application reported by the provider.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AccessApplication {
-    pub id: String,
-    pub name: String,
-    pub domain: String,
-}
 
 /// Desired Cloudflare state compiled from the manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +111,9 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
             rules.push(TunnelRule {
                 hostname: Some(hostname.clone()),
                 service: format!("https://{TRAEFIK_TUNNEL_HOST}:{HTTPS_PORT}"),
+                origin_request: Some(OriginRequestConfig {
+                    no_tls_verify: Some(true),
+                }),
             });
             dns.push(DnsRecord::tunnel_cname(hostname.clone(), tunnel_id));
             if route.exposure == Exposure::ZeroTrust {
@@ -190,6 +133,7 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
     rules.push(TunnelRule {
         hostname: None,
         service: format!("http_status:{FALLBACK_HTTP_STATUS}"),
+        origin_request: None,
     });
     DesiredIngress {
         tunnel: TunnelConfiguration {

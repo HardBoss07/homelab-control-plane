@@ -33,6 +33,11 @@ pub fn render_cloudflared_yaml(manifest: &Manifest, tunnel_id: &str) -> String {
                 "  - hostname: {hostname}\n    service: {}\n",
                 rule.service
             ));
+            if let Some(origin) = &rule.origin_request
+                && origin.no_tls_verify == Some(true)
+            {
+                text.push_str("    originRequest:\n      noTLSVerify: true\n");
+            }
         } else {
             text.push_str(&format!("  - service: {}\n", rule.service));
         }
