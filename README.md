@@ -143,6 +143,26 @@ hl-log --stack web_app --level warn --since 2h --grep "timeout|error" --follow
 
 Supported flags: `--stack` (repeatable), `--container`, `--level` (`trace`, `debug`, `info`, `warn`, `error`), `--grep`, `--grep-mode` (`regex` or `substring`), `--since` (for example `15m`, `2h`, `7d`), `--lines`, `--follow`, and `--no-color`.
 
+## Live Verification
+
+After a deploy, run the live verification suite to prove that the control plane, vault, ingress containers, all stack containers, and every exposure boundary still work:
+
+```bash
+sudo hl-verify-live --continue --json
+```
+
+`scripts/install.sh` installs the suite as `hl-verify-live` and creates `/var/log/homelab-verify` with mode `0750`. The suite reads only `config/homelab.toml` and file metadata. It never reads `vault.age`, `identity.key`, `totp.age`, or the contents of `/run/homelab-d/env/*.env`.
+
+The three layers check:
+
+1. `hl-cli doctor`, zero drift from `hl-cli plan`, and mode `0600` on every declared scoped env file.
+2. Core ingress container state, restart counts, error logs, tunnel connectivity, and health of every declared stack service.
+3. Direct Traefik, Tailscale, and public edge probes for each route, plus the Cloudflare Access gate on the admin console.
+
+Every command is logged with its exact arguments, exit code, duration, and captured output. An EXIT trap always prints a debrief with per-layer counters, a full check table, and a Failures and Diagnostics section. Use `--verbose`, `--continue`, `--log-dir`, and `--json` to control output. Adding a stack or route to `homelab.toml` extends all three layers without editing the script.
+
+See [docs/VERIFY_LIVE.md](docs/VERIFY_LIVE.md) for the full security model, check matrix, log layout, JSON schema, and remediation steps.
+
 ## Optional Interfaces
 
 ### Operator Web Console (`hl-web`)
@@ -162,12 +182,14 @@ cargo xtask arch   # Enforce <= 250 lines per .rs file, no mod.rs, centralized t
 cargo xtask fmt    # Format Rust code and normalize line endings
 cargo xtask test   # Run the centralized integration test suite (homelab-tests)
 cargo xtask ci     # Run arch lint, rustfmt check, clippy (-D warnings), and all tests
+cargo xtask verify-live --json  # Run the post-deploy suite from a checkout
 ```
 
 ## Documentation
 
 - [docs/STARTUP.md](docs/STARTUP.md): server provisioning and onboarding guide.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): upgrade, rollback, and uninstallation runbook.
+- [docs/VERIFY_LIVE.md](docs/VERIFY_LIVE.md): live verification suite, logging, debrief, and remediation.
 - [docs/SETUP_GAPS.md](docs/SETUP_GAPS.md): implemented turnkey initialization specification.
 - [docs/AUDIT.md](docs/AUDIT.md): read-only structural audit snapshot.
 - [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md): security audit, trust model, and remediation ledger.

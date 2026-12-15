@@ -79,6 +79,8 @@ Expected results:
 - `/healthz` returns `200` with `"manifest":true` and `"state":true`.
 - `hl-cli doctor --webhook-test` reports `PASS` for every check and exits `0`.
 
+For a complete post-deploy check of all three layers, run `sudo hl-verify-live --json`. See [VERIFY_LIVE.md](VERIFY_LIVE.md).
+
 If the upgrade fails, go to Section 2.1.
 
 ### 1.4 Upgrade the core ingress images
