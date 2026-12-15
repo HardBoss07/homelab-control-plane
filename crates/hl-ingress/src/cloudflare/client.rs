@@ -137,12 +137,10 @@ impl IngressProvider for CloudflareClient {
 
     async fn list_dns_records(&self) -> IngressResult<Vec<DnsRecord>> {
         let url = self.endpoint(&format!("/zones/{}/dns_records", self.zone_id));
+        // Query every record type so existing A/AAAA records on a managed
+        // hostname are updated to the tunnel CNAME instead of colliding.
         let value = self
-            .execute(
-                self.http
-                    .get(url)
-                    .query(&[("type", "CNAME"), ("per_page", CF_PAGE_SIZE)]),
-            )
+            .execute(self.http.get(url).query(&[("per_page", CF_PAGE_SIZE)]))
             .await?;
         let result = value
             .get("result")

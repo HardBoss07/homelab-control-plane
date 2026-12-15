@@ -1,5 +1,6 @@
 //! Background ingress reconciliation and scheduled Restic backups.
 
+mod cloudflared;
 mod cron;
 mod run;
 mod updates;
@@ -116,7 +117,15 @@ pub async fn reconcile_pass(context: &DaemonContext) -> DaemonResult<ReconcileSu
     let local_repaired = hl_ingress::reconcile_local(context.layout(), &manifest)?;
     let runtime = context.cloudflare_snapshot(&manifest)?;
     let tunnel_id = runtime.as_ref().map(|runtime| runtime.tunnel_id.clone());
+    let cloudflared_path = context.layout().cloudflared_config_path();
+    let cloudflared_before = std::fs::read_to_string(&cloudflared_path).ok();
     hl_ingress::write_core_ingress(context.layout(), &manifest, tunnel_id.as_deref())?;
+    let cloudflared_changed = cloudflared_before != std::fs::read_to_string(&cloudflared_path).ok();
+    if cloudflared_changed {
+        // cloudflared does not reload a local --config file, so recreate the
+        // container after an atomic rename is observed.
+        cloudflared::reload(context, &manifest).await;
+    }
     if local_repaired {
         context.audit().append(&AuditEvent::new(
             AuditKind::DriftRepair,
