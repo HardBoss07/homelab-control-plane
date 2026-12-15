@@ -23,6 +23,10 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
             body.insert("volumes".to_owned(), Value::Array(volumes));
         }
 
+        if let Some(user) = service_user(stack, &service) {
+            body.insert("user".to_owned(), Value::String(user));
+        }
+
         if routed.contains(&service) {
             body.insert("networks".to_owned(), json!(["default", PROXY_NETWORK]));
         }
@@ -47,4 +51,16 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
             (PROXY_NETWORK): { "external": true },
         },
     })
+}
+
+fn service_user(stack: &StackConfig, service: &str) -> Option<String> {
+    stack
+        .volumes
+        .iter()
+        .filter(|volume| volume.container_service == service)
+        .find_map(|volume| match (volume.uid, volume.gid) {
+            (Some(uid), Some(gid)) => Some(format!("{uid}:{gid}")),
+            (Some(uid), None) => Some(uid.to_string()),
+            (None, _) => None,
+        })
 }

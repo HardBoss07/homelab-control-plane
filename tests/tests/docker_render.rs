@@ -188,3 +188,47 @@ fn compose_invocations_layer_upstream_and_generated_files() -> Result<()> {
     assert_eq!(args.last().map(String::as_str), Some("--remove-orphans"));
     Ok(())
 }
+
+#[test]
+fn override_renders_user_from_volume_uid_gid() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let mut stack = stack_config(SourceType::Git);
+    stack.repo = Some("https://example.com/web.git".to_owned());
+    stack.volumes = vec![
+        VolumeMapping {
+            container_service: "web".to_owned(),
+            container_path: "/app/data".to_owned(),
+            host_subpath: "data".to_owned(),
+            uid: Some(1000),
+            gid: Some(1000),
+        },
+        VolumeMapping {
+            container_service: "api".to_owned(),
+            container_path: "/api/data".to_owned(),
+            host_subpath: "api".to_owned(),
+            uid: Some(1001),
+            gid: None,
+        },
+        VolumeMapping {
+            container_service: "worker".to_owned(),
+            container_path: "/worker/data".to_owned(),
+            host_subpath: "worker".to_owned(),
+            uid: None,
+            gid: Some(1002),
+        },
+    ];
+
+    let source_dir = layout.stack_source_dir("user_app");
+    std::fs::create_dir_all(&source_dir)?;
+    std::fs::write(source_dir.join("docker-compose.yml"), "services: {}\n")?;
+
+    let artifact = write_stack_compose(layout, "user_app", &stack)?;
+    let document = parse(&artifact.yaml)?;
+    let services = &document["services"];
+
+    assert_eq!(services["web"]["user"].as_str(), Some("1000:1000"));
+    assert_eq!(services["api"]["user"].as_str(), Some("1001"));
+    assert!(services["worker"].get("user").is_none());
+    Ok(())
+}
