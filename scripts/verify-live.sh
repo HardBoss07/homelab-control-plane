@@ -75,6 +75,10 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+for required_tool in docker curl; do
+  command -v "$required_tool" >/dev/null 2>&1 || die "required tool not found in PATH: $required_tool"
+done
+
 if [ -n "$LOG_DIR_OVERRIDE" ]; then
   LOG_DIR="$LOG_DIR_OVERRIDE"
   mkdir -p "$LOG_DIR" || die "cannot create log directory $LOG_DIR"
@@ -253,11 +257,16 @@ log_line "Options: verbose=$VERBOSE continue=$CONTINUE json=$JSON"
 log_line ""
 
 start_check "L1-MANIFEST-PARSE" "1" "$MANIFEST" "Restore config/homelab.toml or run sudo hl-cli init."
+MANIFEST_TSV=""
 if run_cmd "$PYTHON_BIN" "$REPORT_HELPER" parse "$MANIFEST"; then
   MANIFEST_TSV="$(cat "$CURRENT_DIR/stdout")"
   finish_check PASS "manifest parsed"
 else
   finish_check FAIL "manifest parse failed"
+fi
+if [ -z "$MANIFEST_TSV" ]; then
+  log_line "Cannot continue: the manifest is unavailable. Rerun after the manifest parses."
+  exit 1
 fi
 
 ROOT_DOMAIN=""
@@ -273,7 +282,7 @@ declare -a SERVICE_STACK=()
 declare -a SERVICE_NAME=()
 declare -a ENV_STACKS=()
 
-while IFS=$'\t' read -r kind first second third fourth; do
+while IFS=$'\t' read -r kind first second third fourth _rest; do
   case "$kind" in
     META)
       case "$first" in
@@ -302,19 +311,24 @@ if [ -z "$ADMIN_HOST" ]; then
   ADMIN_HOST="$ADMIN_SUBDOMAIN.$ROOT_DOMAIN"
 fi
 
+declare -a HL_CLI_ROOT_ARGS=()
+if [ "$ROOT" != "/srv/homelab" ]; then
+  HL_CLI_ROOT_ARGS=(--root "$ROOT")
+fi
+
 log_line "Node domain: $ROOT_DOMAIN"
 log_line "Tailscale IP: $TAILSCALE_IP"
 log_line "Routes: ${#ROUTE_FQDN[@]}"
 log_line ""
 
 log_line "--- Layer 1: control plane and vault integrity ---"
-check_command "L1-DOCTOR" "1" "sudo -u homelab $HL_CLI --root $ROOT doctor" \
+check_command "L1-DOCTOR" "1" "sudo -u homelab $HL_CLI ${HL_CLI_ROOT_ARGS[*]} doctor" \
   "Run sudo hl-cli doctor and inspect systemctl status homelab-d." \
-  sudo -u homelab "$HL_CLI" --root "$ROOT" doctor
+  sudo -u homelab "$HL_CLI" "${HL_CLI_ROOT_ARGS[@]}" doctor
 
-start_check "L1-PLAN" "1" "sudo -u homelab $HL_CLI --root $ROOT plan" \
+start_check "L1-PLAN" "1" "sudo -u homelab $HL_CLI ${HL_CLI_ROOT_ARGS[*]} plan" \
   "Run sudo hl-cli plan, then sudo hl-cli apply to reconcile intended drift."
-if run_cmd sudo -u homelab "$HL_CLI" --root "$ROOT" plan; then
+if run_cmd sudo -u homelab "$HL_CLI" "${HL_CLI_ROOT_ARGS[@]}" plan; then
   PLAN_OUTPUT="$(cat "$CURRENT_DIR/stdout")"
   if [[ "$PLAN_OUTPUT" == *"Traefik ingress: 0 added, 0 changed, 0 removed"* &&
         "$PLAN_OUTPUT" == *"Cloudflare DNS: 0 change(s)"* ]]; then
@@ -367,7 +381,7 @@ done
 start_check "L2-TRAEFIK-LOGS" "2" "core-ingress-traefik-1 logs" \
   "Run sudo docker logs --tail 200 core-ingress-traefik-1 and fix the reported error."
 if run_cmd docker logs --since 24h --tail 1000 core-ingress-traefik-1; then
-  TRAEFIK_LOGS="$(cat "$CURRENT_DIR/stdout")"
+  TRAEFIK_LOGS="$(cat "$CURRENT_DIR/stdout" "$CURRENT_DIR/stderr")"
   if [[ "$TRAEFIK_LOGS" == *ERR* ]]; then
     finish_check FAIL "found ERR entries in recent logs"
   else
@@ -380,7 +394,7 @@ fi
 start_check "L2-CLOUDFLARED-LOGS" "2" "core-ingress-cloudflared-1 logs" \
   "Check the tunnel credentials, the generated config, and outbound UDP 7844 access."
 if run_cmd docker logs --since 24h --tail 1000 core-ingress-cloudflared-1; then
-  TUNNEL_LOGS="$(cat "$CURRENT_DIR/stdout")"
+  TUNNEL_LOGS="$(cat "$CURRENT_DIR/stdout" "$CURRENT_DIR/stderr")"
   if [[ "$TUNNEL_LOGS" == *"permission denied"* ]]; then
     finish_check FAIL "permission denied entries in tunnel logs"
   elif [[ "$TUNNEL_LOGS" == *"Registered tunnel connection"* ||
@@ -434,8 +448,9 @@ log_line "--- Layer 3: live ingress, TLS, and exposure isolation ---"
 TRAEFIK_IP=""
 start_check "L3-TRAEFIK-IP" "3" "core-ingress-traefik-1 container IP" \
   "Confirm the core-ingress containers are attached to the shared proxy network."
-if run_cmd docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' core-ingress-traefik-1; then
-  TRAEFIK_IP="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+if run_cmd docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' core-ingress-traefik-1; then
+  RAW_IPS="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+  read -r TRAEFIK_IP _ <<< "$RAW_IPS"
   if [ -n "$TRAEFIK_IP" ]; then
     finish_check PASS "container IP $TRAEFIK_IP"
   else
@@ -483,18 +498,24 @@ if [ -z "$TRAEFIK_IP" ]; then
   start_check "L3-PROBES" "3" "live route probes" "Fix the traefik container network, then rerun."
   finish_check SKIP "traefik container IP is unknown"
 else
+  SEEN_PROBES="|"
   for index in "${!ROUTE_FQDN[@]}"; do
     stack="${ROUTE_STACK[$index]}"
     exposure="${ROUTE_EXPOSURE[$index]}"
     fqdn="${ROUTE_FQDN[$index]}"
     service="${ROUTE_SERVICE[$index]}"
+    probe_key="$exposure:$fqdn"
+    case "$SEEN_PROBES" in
+      *"|$probe_key|"*) continue ;;
+    esac
+    SEEN_PROBES="${SEEN_PROBES}${probe_key}|"
     slug="${fqdn//./-}"
     label="${exposure^^}"
     case "$exposure" in
       public | zero-trust)
         http_reject "L3-$label-DIRECT-$slug" "3" "$fqdn via traefik websecure" \
           "Check the Traefik router and the $stack/$service backend health." \
-          "404 502 503 000" \
+          "404 502 503 504 000" \
           --resolve "$fqdn:443:$TRAEFIK_IP" -H "Host: $fqdn" "https://$fqdn/"
         http_expect "L3-$label-ISOLATION-$slug" "3" "$fqdn via tailscale entrypoint" \
           "Remove the public entrypoint attachment from the tailscale router for $fqdn." \
@@ -502,13 +523,13 @@ else
           -H "Host: $fqdn" "https://$TAILSCALE_IP:443/"
         http_reject "L3-$label-EDGE-$slug" "3" "https://$fqdn" \
           "Check the Cloudflare tunnel, DNS record, and origin response for $fqdn." \
-          "530 502 521 522 523 000" \
+          "520 521 522 523 524 525 526 530 502 503 504 000" \
           "https://$fqdn/"
         ;;
       tailscale)
         http_reject "L3-TAILSCALE-REACH-$slug" "3" "$fqdn via tailscale entrypoint" \
           "Check the Traefik tailscale router and the $stack/$service backend health." \
-          "404 502 503 000" \
+          "404 502 503 504 000" \
           -H "Host: $fqdn" "https://$TAILSCALE_IP:443/"
         http_expect "L3-TAILSCALE-ISOLATION-$slug" "3" "$fqdn via traefik websecure" \
           "Remove the websecure entrypoint attachment from the tailscale router for $fqdn." \
