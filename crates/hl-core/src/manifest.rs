@@ -165,9 +165,26 @@ fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
     if let Some(schedule) = &stack.update.schedule {
         validate_cron(schedule)?;
     }
+    let mut service_ids: std::collections::BTreeMap<&str, (Option<u32>, Option<u32>)> =
+        std::collections::BTreeMap::new();
     for volume in &stack.volumes {
         validate_volume_path(&volume.host_subpath)?;
         validate_volume_path(&volume.container_path)?;
+        if volume.gid.is_some() && volume.uid.is_none() {
+            return Err(CoreError::Validation(format!(
+                "stack '{name}' volume '{}' sets gid without uid",
+                volume.host_subpath
+            )));
+        }
+        let entry = service_ids
+            .entry(volume.container_service.as_str())
+            .or_insert((volume.uid, volume.gid));
+        if *entry != (volume.uid, volume.gid) {
+            return Err(CoreError::Validation(format!(
+                "stack '{name}' service '{}' has conflicting uid/gid values across volumes",
+                volume.container_service
+            )));
+        }
     }
 
     if stack.source_type == SourceType::Git && stack.repo.as_deref().unwrap_or("").is_empty() {

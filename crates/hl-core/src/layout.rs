@@ -245,8 +245,41 @@ impl PathLayout {
                 path: cloudflared,
                 source,
             })?;
+            let acme_json = self.acme_dir().join("acme.json");
+            if acme_json.exists() {
+                fs::set_permissions(&acme_json, fs::Permissions::from_mode(0o600)).map_err(
+                    |source| CoreError::Io {
+                        path: acme_json,
+                        source,
+                    },
+                )?;
+            }
         }
 
+        Ok(())
+    }
+
+    /// Creates host volume directories for a stack and applies Unix ownership when configured.
+    pub fn ensure_stack_volume_dirs(
+        &self,
+        stack_name: &str,
+        volumes: &[crate::VolumeMapping],
+    ) -> CoreResult<()> {
+        for volume in volumes {
+            let dir = self
+                .stack_data_dir(stack_name)
+                .join(volume.host_subpath.trim());
+            fs::create_dir_all(&dir).map_err(|source| CoreError::Io {
+                path: dir.clone(),
+                source,
+            })?;
+            #[cfg(unix)]
+            if volume.uid.is_some() || volume.gid.is_some() {
+                std::os::unix::fs::chown(&dir, volume.uid, volume.gid).map_err(|source| {
+                    CoreError::Io { path: dir, source }
+                })?;
+            }
+        }
         Ok(())
     }
 }
