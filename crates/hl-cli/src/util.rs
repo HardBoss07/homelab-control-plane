@@ -28,6 +28,26 @@ pub fn valid_secret_key(key: &str) -> bool {
         && chars.all(|character| character == '_' || character.is_ascii_alphanumeric())
 }
 
+/// Returns true for a local Restic path or a supported Restic backend URI.
+#[must_use]
+pub fn valid_restic_repository(repository: &str) -> bool {
+    let value = repository.trim();
+    if value.is_empty() {
+        return false;
+    }
+    const BACKENDS: [&str; 8] = ["local", "s3", "b2", "rest", "sftp", "rclone", "gs", "azure"];
+    if let Some((scheme, _)) = value.split_once(':')
+        && !scheme.contains('/')
+        && !scheme.contains('\\')
+    {
+        return BACKENDS.contains(&scheme.to_ascii_lowercase().as_str());
+    }
+    value.starts_with('/')
+        || value.starts_with("./")
+        || value.starts_with("../")
+        || value.starts_with("~/")
+}
+
 /// Reads and validates `config/homelab.toml`.
 pub fn read_manifest(layout: &PathLayout) -> Result<Manifest> {
     let path = layout.manifest_path();

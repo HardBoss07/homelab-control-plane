@@ -157,13 +157,26 @@ fn scoped_secrets(
 
     if inspected.env_keys.is_empty() && prompt.confirm("Does this stack need secrets?")? {
         loop {
-            let key = prompt.text("Secret key (blank to finish)", None)?;
-            let key = key.trim();
-            if key.is_empty() {
+            let raw = prompt.text("Secret key or KEY=VALUE (blank to finish)", None)?;
+            let raw = raw.trim();
+            if raw.is_empty() {
                 break;
             }
-            let value = prompt.password(&format!("Value for {key}"))?;
-            secrets.insert(key.to_owned(), value.to_string());
+            let (key, inline_value) = match raw.split_once('=') {
+                Some((key, value)) => (key.trim(), Some(value)),
+                None => (raw, None),
+            };
+            if !crate::util::valid_secret_key(key) {
+                prompt.message(
+                    "Invalid secret key. Enter KEY then press Enter, or KEY=VALUE on one line.",
+                )?;
+                continue;
+            }
+            let value = match inline_value {
+                Some(value) => value.to_owned(),
+                None => prompt.password(&format!("Value for {key}"))?.to_string(),
+            };
+            secrets.insert(key.to_owned(), value);
         }
     }
     Ok(WizardEvent::SecretsProvided { secrets })

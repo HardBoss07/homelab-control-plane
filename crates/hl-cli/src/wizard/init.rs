@@ -93,9 +93,27 @@ pub async fn next_event(
             }
             let mut secrets = BTreeMap::new();
             secrets.insert("WEB_API_TOKEN".to_owned(), token);
+            let webhook_secret = hl_wizard::generate_secret(32);
+            prompt.message(&format!(
+                "GITHUB_WEBHOOK_SECRET (shown once, store it now): {webhook_secret}"
+            ))?;
+            secrets.insert("GITHUB_WEBHOOK_SECRET".to_owned(), webhook_secret);
 
-            let repository = prompt.text("Restic repository (blank to disable backups)", None)?;
-            let repository = repository.trim();
+            let repository = loop {
+                let candidate =
+                    prompt.text("Restic repository (blank to disable backups)", None)?;
+                let candidate = candidate.trim();
+                if candidate.is_empty() {
+                    break String::new();
+                }
+                if crate::util::valid_restic_repository(candidate) {
+                    break candidate.to_owned();
+                }
+                prompt.message(
+                    "Invalid Restic repository. Use a local path or a local:, s3:, b2:, \
+                     rest:, sftp:, rclone:, gs:, or azure: URI.",
+                )?;
+            };
             if repository.is_empty() {
                 return Ok(WizardEvent::AdminCredentials {
                     secrets,
@@ -106,7 +124,7 @@ pub async fn next_event(
             secrets.insert("RESTIC_PASSWORD".to_owned(), password.to_string());
             return Ok(WizardEvent::AdminCredentials {
                 secrets,
-                restic_repository: Some(repository.to_owned()),
+                restic_repository: Some(repository),
             });
         }
         other => anyhow::bail!(

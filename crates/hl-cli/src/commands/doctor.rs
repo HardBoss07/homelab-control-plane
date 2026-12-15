@@ -78,7 +78,11 @@ fn webhook_self_test(layout: &PathLayout, options: &DoctorOptions) -> Check {
             return Check {
                 name: "webhook self-test",
                 status: checks::CheckStatus::Fail,
-                detail: format!("cannot read {}: {error}", webhook_test::SECRET_KEY),
+                detail: format!(
+                    "cannot read {key}: {error}. Generate it with `sudo hl-cli secret set` \
+                     (scope admin, key {key})",
+                    key = webhook_test::SECRET_KEY
+                ),
             };
         }
     };
