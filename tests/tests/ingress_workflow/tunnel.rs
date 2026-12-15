@@ -1,8 +1,18 @@
 use anyhow::Result;
 use axum::Router;
+use axum::response::Json;
 use axum::routing::any;
-use hl_ingress::CloudflareClient;
+use hl_ingress::{CloudflareClient, IngressProvider};
 use serde_json::{Value, json};
+
+async fn spawn_router(app: Router) -> Result<(String, tokio::task::JoinHandle<()>)> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    Ok((format!("http://{address}"), handle))
+}
 
 async fn spawn_api() -> Result<(String, tokio::task::JoinHandle<()>)> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -48,6 +58,70 @@ async fn create_tunnel_builds_credentials_and_lists_tunnels() -> Result<()> {
     assert_eq!(tunnels[1].name, "beta");
     assert_eq!(tunnels[0].id, "tunnel-a");
 
+    server.abort();
+    Ok(())
+}
+
+async fn tunnel_config_endpoint() -> Json<Value> {
+    Json(json!({
+        "success": true,
+        "result": {
+            "config": {
+                "ingress": [
+                    { "hostname": "app.example.com", "service": "https://traefik:443" },
+                    { "service": "http_status:404" }
+                ]
+            }
+        }
+    }))
+}
+
+async fn dns_endpoint(request: axum::extract::Request) -> Json<Value> {
+    let query = request.uri().query().unwrap_or_default();
+    assert!(
+        !query.contains("type="),
+        "DNS listing must include A and AAAA collisions: {query}"
+    );
+    Json(json!({
+        "success": true,
+        "result": [{
+            "id": "record-a",
+            "name": "app.example.com",
+            "content": "203.0.113.10",
+            "type": "A",
+            "proxied": true
+        }]
+    }))
+}
+
+#[tokio::test]
+async fn get_tunnel_config_unwraps_the_nested_result_config() -> Result<()> {
+    let app = Router::new().fallback(any(tunnel_config_endpoint));
+    let (base, server) = spawn_router(app).await?;
+    let client = CloudflareClient::new("token", "account", "zone").with_base_url(base);
+
+    let config = client
+        .get_tunnel_config("tunnel-123")
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("expected a tunnel configuration"))?;
+    assert_eq!(config.config.ingress.len(), 2);
+    assert_eq!(
+        config.config.ingress[0].hostname.as_deref(),
+        Some("app.example.com")
+    );
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn list_dns_records_does_not_filter_by_cname() -> Result<()> {
+    let app = Router::new().fallback(any(dns_endpoint));
+    let (base, server) = spawn_router(app).await?;
+    let client = CloudflareClient::new("token", "account", "zone").with_base_url(base);
+
+    let records = client.list_dns_records().await?;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].record_type, "A");
     server.abort();
     Ok(())
 }

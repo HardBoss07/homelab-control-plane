@@ -82,14 +82,24 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
         "systemctl enable --now homelab-d",
         "secrets",
         "0700",
+        "hl-tui",
+        "hl-log",
+        "hl-mcp",
+        "cp -R \"$SOURCE_DIR/deploy/.\" \"$ROOT/deploy/\"",
     ] {
         assert!(
             script.contains(needle),
             "installer must mention {needle}:\n{script}"
         );
     }
-    assert!(script.contains("homelab-d") && script.contains("hl-cli"));
 
+    assert_bash_syntax(&path, &script)?;
+    Ok(())
+}
+
+/// Runs `bash -n` with LF input; a Windows checkout may carry CRLF bytes.
+fn assert_bash_syntax(path: &std::path::Path, script: &str) -> Result<()> {
+    let normalized = script.replace("\r\n", "\n");
     if let Ok(mut child) = std::process::Command::new("bash")
         .arg("-n")
         .stdin(std::process::Stdio::piped())
@@ -97,7 +107,7 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
     {
         use std::io::Write;
         if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(script.as_bytes())?;
+            stdin.write_all(normalized.as_bytes())?;
         }
         assert!(
             child.wait()?.success(),
@@ -128,22 +138,7 @@ fn restore_drill_script_is_valid() -> Result<()> {
         );
     }
 
-    if let Ok(mut child) = std::process::Command::new("bash")
-        .arg("-n")
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-    {
-        use std::io::Write;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(script.as_bytes())?;
-        }
-        assert!(
-            child.wait()?.success(),
-            "bash -n rejected {}",
-            path.display()
-        );
-    }
-    Ok(())
+    assert_bash_syntax(&path, &script)
 }
 
 #[test]

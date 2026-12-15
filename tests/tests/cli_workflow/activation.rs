@@ -48,6 +48,8 @@ fn activation_commands_seal_identity_and_start_core_ingress() -> Result<()> {
     assert!(script.contains("sudo install -m 0644"));
     assert!(script.contains("sudo systemctl enable --now homelab-d"));
     assert!(script.contains("TAILSCALE_IP=100.64.0.10"));
+    assert!(script.contains("HOMELAB_UID="));
+    assert!(script.contains("HOMELAB_GID="));
     assert!(script.contains("docker compose"));
     assert!(script.contains("pull"));
     assert!(script.contains("up -d"));

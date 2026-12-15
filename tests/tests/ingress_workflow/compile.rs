@@ -60,8 +60,8 @@ fn core_ingress_writes_acme_state_and_uses_distinct_internal_ports() -> Result<(
     let manifest = make_manifest();
     let static_yaml = hl_ingress::render_static_yaml(&manifest);
     assert!(
-        static_yaml.contains("storage: /etc/traefik/letsencrypt/acme.json"),
-        "acme state must live on a writable mount:\n{static_yaml}"
+        static_yaml.contains("storage: /letsencrypt/acme.json"),
+        "acme state must live on a writable mount outside the read-only tree:\n{static_yaml}"
     );
     assert!(
         static_yaml.contains("websecure:\n    address: \":443\""),
@@ -95,7 +95,20 @@ fn core_ingress_writes_acme_state_and_uses_distinct_internal_ports() -> Result<(
     );
     assert!(compose.contains("443:8443"));
     assert!(
-        compose.contains("/srv/homelab/data/core-ingress/letsencrypt:/etc/traefik/letsencrypt:rw")
+        compose.contains("/srv/homelab/runtime/traefik:/etc/traefik:ro"),
+        "the file provider must watch the parent directory so atomic renames reload:\n{compose}"
+    );
+    assert!(
+        !compose.contains("dynamic.yml:/etc/traefik/dynamic.yml"),
+        "binding a single file hides atomic renames:\n{compose}"
+    );
+    assert!(
+        compose.contains("/srv/homelab/data/core-ingress/letsencrypt:/letsencrypt:rw"),
+        "ACME state must be a top-level mount, not nested in the read-only tree:\n{compose}"
+    );
+    assert!(
+        compose.contains("user: \"${HOMELAB_UID:-999}:${HOMELAB_GID:-987}\""),
+        "cloudflared must run as the homelab owner to read 0700 secrets:\n{compose}"
     );
 
     let unit_path =
@@ -198,6 +211,14 @@ fn compiles_all_exposure_tiers_and_repairs_local_drift() -> Result<()> {
 
     let yaml = render_dynamic_yaml(&manifest)?;
     assert!(yaml.contains("websecure"));
+    assert!(
+        yaml.contains("loadBalancer:"),
+        "Traefik expects camelCase loadBalancer:\n{yaml}"
+    );
+    assert!(
+        !yaml.contains("load_balancer:"),
+        "snake_case keys are ignored by Traefik:\n{yaml}"
+    );
 
     let env = TestEnv::new()?;
     let layout = env.layout();

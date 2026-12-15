@@ -12,3 +12,5 @@ mod flows;
 mod restore;
 #[path = "cli_workflow/secrets.rs"]
 mod secrets;
+#[path = "cli_workflow/validation.rs"]
+mod validation;

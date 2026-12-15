@@ -33,6 +33,12 @@ fn init_creates_identity_vault_and_manifest() -> Result<()> {
             .is_some_and(|token| token.len() == 64),
         "init must persist a generated WEB_API_TOKEN"
     );
+    assert!(
+        vault
+            .admin_value("GITHUB_WEBHOOK_SECRET")
+            .is_some_and(|secret| secret.len() == 64),
+        "init must persist a generated GITHUB_WEBHOOK_SECRET"
+    );
     Ok(())
 }
 
