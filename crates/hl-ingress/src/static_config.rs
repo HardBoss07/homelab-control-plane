@@ -16,7 +16,7 @@ use crate::traefik::{
 pub fn render_static_yaml(manifest: &Manifest) -> String {
     let domain = manifest.node.domain.trim();
     format!(
-        "entryPoints:\n  {WEBSECURE_ENTRYPOINT}:\n    address: \":{HTTPS_PORT}\"\n  {TAILSCALE_ENTRYPOINT}:\n    address: \":{TAILSCALE_INTERNAL_PORT}\"\nproviders:\n  file:\n    directory: /etc/traefik\n    watch: true\ncertificatesResolvers:\n  {CERT_RESOLVER}:\n    acme:\n      email: \"admin@{domain}\"\n      storage: /etc/traefik/letsencrypt/acme.json\n      dnsChallenge:\n        provider: cloudflare\n        resolvers:\n          - \"{DNS_RESOLVER}\"\n"
+        "entryPoints:\n  {WEBSECURE_ENTRYPOINT}:\n    address: \":{HTTPS_PORT}\"\n  {TAILSCALE_ENTRYPOINT}:\n    address: \":{TAILSCALE_INTERNAL_PORT}\"\nproviders:\n  file:\n    directory: /etc/traefik\n    watch: true\ncertificatesResolvers:\n  {CERT_RESOLVER}:\n    acme:\n      email: \"admin@{domain}\"\n      storage: /letsencrypt/acme.json\n      dnsChallenge:\n        provider: cloudflare\n        resolvers:\n          - \"{DNS_RESOLVER}\"\n"
     )
 }
 

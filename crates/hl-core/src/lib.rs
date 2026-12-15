@@ -3,6 +3,7 @@
 pub mod constants;
 pub mod error;
 pub mod fs_atomic;
+pub mod host;
 pub mod layout;
 pub mod manifest;
 pub mod validation;
@@ -16,6 +17,7 @@ pub use constants::{
 };
 pub use error::{CoreError, CoreResult};
 pub use fs_atomic::{atomic_write, atomic_write_secret, atomic_write_str, sha256_hex};
+pub use host::user_uid_gid;
 pub use layout::{DEFAULT_RUNTIME_ENV_DIR, PathLayout, RUNTIME_ENV_DIR_MODE, SECRETS_DIR_MODE};
 pub use manifest::Manifest;
 pub use manifest::route::{Exposure, RouteConfig};
