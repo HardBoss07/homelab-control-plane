@@ -1,0 +1,551 @@
+#!/usr/bin/env bash
+# Live end-to-end verification for a deployed homelab control plane.
+# Reads only the public manifest and file metadata. Never reads or logs
+# vault.age, identity.key, totp.age, or materialized .env contents.
+set -euo pipefail
+
+ROOT="${HOMELAB_ROOT:-/srv/homelab}"
+MANIFEST="$ROOT/config/homelab.toml"
+ENV_DIR="${HOMELAB_RUNTIME_ENV_DIR:-/run/homelab-d/env}"
+HL_CLI="${HOMELAB_HL_CLI:-hl-cli}"
+HTTP_TIMEOUT="${HOMELAB_VERIFY_HTTP_TIMEOUT:-15}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+LOG_DIR_OVERRIDE=""
+VERBOSE=0
+CONTINUE=0
+JSON=0
+LOG_DIR="${HOMELAB_LOG_DIR:-/var/log/homelab-verify}"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+STARTED_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+START_MS="$(date +%s%3N 2>/dev/null || echo $(( $(date +%s) * 1000 )))"
+NODE_HOST="${HOSTNAME:-unknown}"
+LOG_FILE=""
+JSON_FILE=""
+WORK_DIR=""
+CHECKS_DIR=""
+META_FILE=""
+SEQ=0
+CURRENT_DIR=""
+CHECK_ID=""
+CHECK_LAYER=""
+CHECK_TARGET=""
+CHECK_HINT=""
+RUN_STATUS=0
+RUN_DURATION_MS=0
+FAILED=0
+
+usage() {
+  cat <<'EOF'
+Usage: verify-live.sh [options]
+
+Options:
+  --log-dir DIR   Write the transcript log and JSON report into DIR
+  --verbose       Print captured stdout and stderr for every command
+  --continue      Run all remaining checks after a failure
+  --json          Also write verify-live-<UTC>.json next to the log
+  -h, --help      Show this help
+
+Environment:
+  HOMELAB_ROOT             Control plane root (default: /srv/homelab)
+  HOMELAB_LOG_DIR          Default log directory (default: /var/log/homelab-verify)
+  HOMELAB_RUNTIME_ENV_DIR  Materialized env directory (default: /run/homelab-d/env)
+  HOMELAB_HL_CLI           hl-cli executable (default: hl-cli)
+  HOMELAB_VERIFY_PYTHON    Python 3.11+ interpreter (default: python3)
+EOF
+}
+
+die() {
+  printf 'verify-live: %s\n' "$*" >&2
+  exit 2
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --log-dir)
+      [ "$#" -ge 2 ] || die "--log-dir needs a value"
+      LOG_DIR_OVERRIDE="$2"
+      shift 2
+      ;;
+    --verbose) VERBOSE=1; shift ;;
+    --continue) CONTINUE=1; shift ;;
+    --json) JSON=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+done
+
+if [ -n "$LOG_DIR_OVERRIDE" ]; then
+  LOG_DIR="$LOG_DIR_OVERRIDE"
+  mkdir -p "$LOG_DIR" || die "cannot create log directory $LOG_DIR"
+elif ! mkdir -p "$LOG_DIR" 2>/dev/null || [ ! -w "$LOG_DIR" ]; then
+  LOG_DIR="${TMPDIR:-/tmp}/homelab-verify"
+  mkdir -p "$LOG_DIR" || die "cannot create fallback log directory $LOG_DIR"
+fi
+
+LOG_FILE="$LOG_DIR/verify-live-$STAMP.log"
+JSON_FILE="$LOG_DIR/verify-live-$STAMP.json"
+: > "$LOG_FILE"
+ln -sfn "$LOG_FILE" "$LOG_DIR/latest.log" 2>/dev/null || true
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/verify-live.XXXXXX")"
+CHECKS_DIR="$WORK_DIR/checks"
+META_FILE="$WORK_DIR/meta"
+mkdir -p "$CHECKS_DIR"
+
+if [ -n "${HOMELAB_VERIFY_PYTHON:-}" ]; then
+  PYTHON_BIN="$HOMELAB_VERIFY_PYTHON"
+else
+  PYTHON_BIN="$(command -v python3 || command -v python || true)"
+fi
+[ -n "$PYTHON_BIN" ] || die "python3 3.11 or newer is required (tomllib)"
+
+REPORT_HELPER="$SCRIPT_DIR/verify-live-report.py"
+if [ ! -f "$REPORT_HELPER" ]; then
+  REPORT_HELPER="$SCRIPT_DIR/hl-verify-live-report.py"
+fi
+[ -f "$REPORT_HELPER" ] || die "verify-live-report.py is missing next to $SCRIPT_DIR"
+
+now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+now_ms() {
+  local value
+  value="$(date +%s%3N 2>/dev/null || true)"
+  case "$value" in
+    '' | *[!0-9]*) printf '%s' "$(( $(date +%s) * 1000 ))" ;;
+    *) printf '%s' "$value" ;;
+  esac
+}
+
+log_line() {
+  local line="$*"
+  printf '%s\n' "$line" | tee -a "$LOG_FILE"
+}
+
+redact_file() {
+  sed -E \
+    -e 's/([A-Za-z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|APIKEY|PRIVATE_KEY)[A-Za-z0-9_]*[[:space:]]*=[[:space:]]*)[^[:space:]]+/\1[REDACTED]/gI' \
+    -e 's/([Aa]uthorization:[[:space:]]*[A-Za-z]+[[:space:]]+)[^[:space:]]+/\1[REDACTED]/g' \
+    -e 's/AGE-SECRET-KEY-1[0-9A-Z]+/[REDACTED]/g' \
+    "$1" 2>/dev/null || cat "$1"
+}
+
+start_check() {
+  CHECK_ID="$1"
+  CHECK_LAYER="$2"
+  CHECK_TARGET="$3"
+  CHECK_HINT="$4"
+  SEQ=$((SEQ + 1))
+  local slug
+  slug="$(printf '%s' "$CHECK_ID" | tr -c 'A-Za-z0-9._-' '_')"
+  CURRENT_DIR="$CHECKS_DIR/$(printf '%03d' "$SEQ")-$slug"
+  mkdir -p "$CURRENT_DIR"
+  printf '%s' "$CHECK_ID" > "$CURRENT_DIR/id"
+  printf '%s' "$CHECK_LAYER" > "$CURRENT_DIR/layer"
+  printf '%s' "$CHECK_TARGET" > "$CURRENT_DIR/target"
+  printf '%s' "$CHECK_HINT" > "$CURRENT_DIR/hint"
+  printf '%s' "$(now_iso)" > "$CURRENT_DIR/started_utc"
+  printf '%s' "$CURRENT_DIR" > "$WORK_DIR/current"
+  log_line "[$(now_iso)] [START] [$CHECK_ID] layer=$CHECK_LAYER target=$CHECK_TARGET"
+}
+
+run_cmd() {
+  local command_text
+  command_text="$(printf '%q ' "$@")"
+  printf '%s' "$command_text" > "$CURRENT_DIR/command"
+  log_line "[$(now_iso)] [CMD] [$CHECK_ID] $command_text"
+  local started finished
+  started="$(now_ms)"
+  set +e
+  "$@" > "$CURRENT_DIR/stdout.raw" 2> "$CURRENT_DIR/stderr.raw"
+  RUN_STATUS=$?
+  set -e
+  finished="$(now_ms)"
+  RUN_DURATION_MS=$((finished - started))
+  redact_file "$CURRENT_DIR/stdout.raw" > "$CURRENT_DIR/stdout"
+  redact_file "$CURRENT_DIR/stderr.raw" > "$CURRENT_DIR/stderr"
+  printf '%s' "$RUN_STATUS" > "$CURRENT_DIR/exit_code"
+  printf '%s' "$RUN_DURATION_MS" > "$CURRENT_DIR/duration_ms"
+  {
+    printf '[%s] [STDOUT %s] BEGIN\n' "$(now_iso)" "$CHECK_ID"
+    cat "$CURRENT_DIR/stdout"
+    printf '[%s] [STDOUT %s] END\n' "$(now_iso)" "$CHECK_ID"
+    printf '[%s] [STDERR %s] BEGIN\n' "$(now_iso)" "$CHECK_ID"
+    cat "$CURRENT_DIR/stderr"
+    printf '[%s] [STDERR %s] END\n' "$(now_iso)" "$CHECK_ID"
+  } >> "$LOG_FILE"
+  log_line "[$(now_iso)] [EXIT] [$CHECK_ID] exit=$RUN_STATUS duration=${RUN_DURATION_MS}ms"
+  if [ "$VERBOSE" -eq 1 ]; then
+    [ -s "$CURRENT_DIR/stdout" ] && { printf -- '--- stdout [%s]\n' "$CHECK_ID"; cat "$CURRENT_DIR/stdout"; }
+    [ -s "$CURRENT_DIR/stderr" ] && { printf -- '--- stderr [%s]\n' "$CHECK_ID" >&2; cat "$CURRENT_DIR/stderr" >&2; }
+  fi
+  return "$RUN_STATUS"
+}
+
+finish_check() {
+  local verdict="$1"
+  local reason="${2:-}"
+  printf '%s' "$verdict" > "$CURRENT_DIR/verdict"
+  printf '%s' "$reason" > "$CURRENT_DIR/reason"
+  log_line "[$(now_iso)] [RESULT] [$CHECK_ID] [$verdict] ${reason}"
+  if [ "$verdict" = "FAIL" ]; then
+    if [ "$VERBOSE" -eq 0 ]; then
+      [ -s "$CURRENT_DIR/stderr" ] && { printf -- '--- stderr [%s]\n' "$CHECK_ID" >&2; cat "$CURRENT_DIR/stderr" >&2; }
+      [ -s "$CURRENT_DIR/stdout" ] && { printf -- '--- stdout [%s]\n' "$CHECK_ID"; cat "$CURRENT_DIR/stdout"; }
+    fi
+    FAILED=1
+    if [ "$CONTINUE" -eq 0 ]; then
+      exit 1
+    fi
+  fi
+}
+
+check_command() {
+  local id="$1" layer="$2" target="$3" hint="$4"
+  shift 4
+  start_check "$id" "$layer" "$target" "$hint"
+  if run_cmd "$@"; then
+    finish_check PASS "exit 0"
+  else
+    finish_check FAIL "exit $RUN_STATUS"
+  fi
+}
+
+trim_value() {
+  printf '%s' "${1//$'\r'/}" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g'
+}
+
+on_exit() {
+  local status=$?
+  trap - EXIT
+  set +e
+  local ended_utc ended_ms duration_ms json_arg=""
+  ended_utc="$(now_iso)"
+  ended_ms="$(now_ms)"
+  duration_ms=$((ended_ms - START_MS))
+  [ "$JSON" -eq 1 ] && json_arg="$JSON_FILE"
+  {
+    printf 'node=%s\n' "$NODE_HOST"
+    printf 'root=%s\n' "$ROOT"
+    printf 'started_utc=%s\n' "$STARTED_UTC"
+    printf 'ended_utc=%s\n' "$ended_utc"
+    printf 'duration_ms=%s\n' "$duration_ms"
+    printf 'log_file=%s\n' "$LOG_FILE"
+    printf 'json_file=%s\n' "$json_arg"
+  } > "$META_FILE"
+  if "$PYTHON_BIN" "$REPORT_HELPER" report "$CHECKS_DIR" "$META_FILE" "$json_arg" > "$WORK_DIR/summary.txt" 2>> "$LOG_FILE"; then
+    tee -a "$LOG_FILE" < "$WORK_DIR/summary.txt"
+  else
+    printf 'Overall verdict: FAIL\nLog file: %s\n' "$LOG_FILE"
+  fi
+  if [ "$status" -eq 0 ] && [ "$FAILED" -eq 1 ]; then
+    status=1
+  fi
+  rm -rf "$WORK_DIR"
+  exit "$status"
+}
+
+trap on_exit EXIT
+
+log_line "[$(now_iso)] === Homelab live verification ==="
+log_line "Root: $ROOT"
+log_line "Manifest: $MANIFEST"
+log_line "Log file: $LOG_FILE"
+log_line "Options: verbose=$VERBOSE continue=$CONTINUE json=$JSON"
+log_line ""
+
+start_check "L1-MANIFEST-PARSE" "1" "$MANIFEST" "Restore config/homelab.toml or run sudo hl-cli init."
+if run_cmd "$PYTHON_BIN" "$REPORT_HELPER" parse "$MANIFEST"; then
+  MANIFEST_TSV="$(cat "$CURRENT_DIR/stdout")"
+  finish_check PASS "manifest parsed"
+else
+  finish_check FAIL "manifest parse failed"
+fi
+
+ROOT_DOMAIN=""
+TAILSCALE_IP=""
+ADMIN_SUBDOMAIN="control"
+ADMIN_HOST=""
+NODE_NAME=""
+declare -a ROUTE_STACK=()
+declare -a ROUTE_EXPOSURE=()
+declare -a ROUTE_FQDN=()
+declare -a ROUTE_SERVICE=()
+declare -a SERVICE_STACK=()
+declare -a SERVICE_NAME=()
+declare -a ENV_STACKS=()
+
+while IFS=$'\t' read -r kind first second third fourth; do
+  case "$kind" in
+    META)
+      case "$first" in
+        domain) ROOT_DOMAIN="$second" ;;
+        tailscale_ip) TAILSCALE_IP="$second" ;;
+        admin_subdomain) ADMIN_SUBDOMAIN="$second" ;;
+        admin_hostname) ADMIN_HOST="$second" ;;
+        node_name) NODE_NAME="$second" ;;
+      esac
+      ;;
+    ROUTE)
+      ROUTE_STACK+=("$first")
+      ROUTE_EXPOSURE+=("$second")
+      ROUTE_FQDN+=("$third")
+      ROUTE_SERVICE+=("$fourth")
+      ;;
+    SERVICE)
+      SERVICE_STACK+=("$first")
+      SERVICE_NAME+=("$second")
+      ;;
+    ENVSTACK) ENV_STACKS+=("$first") ;;
+  esac
+done <<< "$MANIFEST_TSV"
+
+if [ -z "$ADMIN_HOST" ]; then
+  ADMIN_HOST="$ADMIN_SUBDOMAIN.$ROOT_DOMAIN"
+fi
+
+log_line "Node domain: $ROOT_DOMAIN"
+log_line "Tailscale IP: $TAILSCALE_IP"
+log_line "Routes: ${#ROUTE_FQDN[@]}"
+log_line ""
+
+log_line "--- Layer 1: control plane and vault integrity ---"
+check_command "L1-DOCTOR" "1" "sudo -u homelab $HL_CLI --root $ROOT doctor" \
+  "Run sudo hl-cli doctor and inspect systemctl status homelab-d." \
+  sudo -u homelab "$HL_CLI" --root "$ROOT" doctor
+
+start_check "L1-PLAN" "1" "sudo -u homelab $HL_CLI --root $ROOT plan" \
+  "Run sudo hl-cli plan, then sudo hl-cli apply to reconcile intended drift."
+if run_cmd sudo -u homelab "$HL_CLI" --root "$ROOT" plan; then
+  PLAN_OUTPUT="$(cat "$CURRENT_DIR/stdout")"
+  if [[ "$PLAN_OUTPUT" == *"Traefik ingress: 0 added, 0 changed, 0 removed"* &&
+        "$PLAN_OUTPUT" == *"Cloudflare DNS: 0 change(s)"* ]]; then
+    finish_check PASS "zero ingress and DNS drift"
+  else
+    finish_check FAIL "plan reports pending drift"
+  fi
+else
+  finish_check FAIL "exit $RUN_STATUS"
+fi
+
+if [ "${#ENV_STACKS[@]}" -eq 0 ]; then
+  start_check "L1-ENV-NONE" "1" "$ENV_DIR" "No action needed."
+  finish_check SKIP "no stack declares scoped secrets"
+else
+  for stack in "${ENV_STACKS[@]}"; do
+    env_file="$ENV_DIR/$stack.env"
+    start_check "L1-ENV-$stack" "1" "$env_file" \
+      "Run sudo -u homelab hl-cli apply to materialize $env_file, then check the daemon unit."
+    if run_cmd stat -c '%a %U:%G' "$env_file"; then
+      IFS=' ' read -r mode _rest < "$CURRENT_DIR/stdout" || true
+      if [ "${mode:-}" = "600" ]; then
+        finish_check PASS "mode 0600"
+      else
+        finish_check FAIL "mode ${mode:-unknown}, expected 600"
+      fi
+    else
+      finish_check FAIL "env file missing or unreadable"
+    fi
+  done
+fi
+log_line ""
+
+log_line "--- Layer 2: core ingress and stack container health ---"
+for container in core-ingress-traefik-1 core-ingress-cloudflared-1; do
+  start_check "L2-STATE-$container" "2" "$container" \
+    "Run sudo docker compose -f $ROOT/deploy/core-ingress/compose.yml up -d and inspect restart logs."
+  if run_cmd docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$container"; then
+    IFS=' ' read -r state restarts < "$CURRENT_DIR/stdout" || true
+    if [ "${state:-}" = "running" ] && [ "${restarts:-}" = "0" ]; then
+      finish_check PASS "running, restart count 0"
+    else
+      finish_check FAIL "state=${state:-unknown} restarts=${restarts:-unknown}"
+    fi
+  else
+    finish_check FAIL "container not available"
+  fi
+done
+
+start_check "L2-TRAEFIK-LOGS" "2" "core-ingress-traefik-1 logs" \
+  "Run sudo docker logs --tail 200 core-ingress-traefik-1 and fix the reported error."
+if run_cmd docker logs --since 24h --tail 1000 core-ingress-traefik-1; then
+  TRAEFIK_LOGS="$(cat "$CURRENT_DIR/stdout")"
+  if [[ "$TRAEFIK_LOGS" == *ERR* ]]; then
+    finish_check FAIL "found ERR entries in recent logs"
+  else
+    finish_check PASS "no ERR entries"
+  fi
+else
+  finish_check FAIL "cannot read traefik logs"
+fi
+
+start_check "L2-CLOUDFLARED-LOGS" "2" "core-ingress-cloudflared-1 logs" \
+  "Check the tunnel credentials, the generated config, and outbound UDP 7844 access."
+if run_cmd docker logs --since 24h --tail 1000 core-ingress-cloudflared-1; then
+  TUNNEL_LOGS="$(cat "$CURRENT_DIR/stdout")"
+  if [[ "$TUNNEL_LOGS" == *"permission denied"* ]]; then
+    finish_check FAIL "permission denied entries in tunnel logs"
+  elif [[ "$TUNNEL_LOGS" == *"Registered tunnel connection"* ||
+          "$TUNNEL_LOGS" == *"quic"* ||
+          "$TUNNEL_LOGS" == *"http2"* ]]; then
+    finish_check PASS "active tunnel connection"
+  else
+    finish_check FAIL "no registered tunnel connection found"
+  fi
+else
+  finish_check FAIL "cannot read cloudflared logs"
+fi
+
+if [ "${#SERVICE_NAME[@]}" -eq 0 ]; then
+  start_check "L2-STACKS-NONE" "2" "compose services" "No action needed."
+  finish_check SKIP "no services declared in homelab.toml"
+else
+  for index in "${!SERVICE_NAME[@]}"; do
+    stack="${SERVICE_STACK[$index]}"
+    service="${SERVICE_NAME[$index]}"
+    start_check "L2-STACK-$stack-$service" "2" "compose service $stack/$service" \
+      "Run sudo -u homelab hl-cli status and inspect docker ps for the stack project."
+    if run_cmd docker ps -a --filter "label=com.docker.compose.project=$stack" \
+      --format '{{.Label "com.docker.compose.service"}}|{{.State}}|{{.Status}}'; then
+      found_state=""
+      found_status=""
+      while IFS='|' read -r name state status; do
+        if [ "$name" = "$service" ]; then
+          found_state="$state"
+          found_status="$status"
+          break
+        fi
+      done < "$CURRENT_DIR/stdout"
+      if [ -z "$found_state" ]; then
+        finish_check FAIL "service container not found"
+      elif [ "$found_state" != "running" ]; then
+        finish_check FAIL "state=$found_state"
+      elif [[ "$found_status" == *"(unhealthy)"* || "$found_status" == *"(health: starting)"* || "$found_status" == *"(starting)"* ]]; then
+        finish_check FAIL "$found_status"
+      else
+        finish_check PASS "$found_status"
+      fi
+    else
+      finish_check FAIL "docker ps failed"
+    fi
+  done
+fi
+log_line ""
+
+log_line "--- Layer 3: live ingress, TLS, and exposure isolation ---"
+TRAEFIK_IP=""
+start_check "L3-TRAEFIK-IP" "3" "core-ingress-traefik-1 container IP" \
+  "Confirm the core-ingress containers are attached to the shared proxy network."
+if run_cmd docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' core-ingress-traefik-1; then
+  TRAEFIK_IP="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+  if [ -n "$TRAEFIK_IP" ]; then
+    finish_check PASS "container IP $TRAEFIK_IP"
+  else
+    finish_check FAIL "container has no network address"
+  fi
+else
+  finish_check FAIL "cannot inspect traefik container"
+fi
+
+http_expect() {
+  local id="$1" layer="$2" target="$3" hint="$4" expected="$5"
+  shift 5
+  start_check "$id" "$layer" "$target" "$hint"
+  if run_cmd curl -sS -k -o /dev/null --connect-timeout 5 --max-time "$HTTP_TIMEOUT" \
+    -w '%{http_code}' "$@"; then
+    :
+  fi
+  local code
+  code="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+  printf '%s' "$code" > "$CURRENT_DIR/http_code"
+  case " $expected " in
+    *" $code "*) finish_check PASS "HTTP $code" ;;
+    *) finish_check FAIL "HTTP ${code:-000}, expected one of: $expected" ;;
+  esac
+}
+
+http_reject() {
+  local id="$1" layer="$2" target="$3" hint="$4" rejected="$5"
+  shift 5
+  start_check "$id" "$layer" "$target" "$hint"
+  if run_cmd curl -sS -k -o /dev/null --connect-timeout 5 --max-time "$HTTP_TIMEOUT" \
+    -w '%{http_code}' "$@"; then
+    :
+  fi
+  local code
+  code="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+  printf '%s' "$code" > "$CURRENT_DIR/http_code"
+  case " $rejected " in
+    *" $code "*) finish_check FAIL "HTTP ${code:-000} is a rejected response" ;;
+    *) finish_check PASS "HTTP ${code:-000}" ;;
+  esac
+}
+
+if [ -z "$TRAEFIK_IP" ]; then
+  start_check "L3-PROBES" "3" "live route probes" "Fix the traefik container network, then rerun."
+  finish_check SKIP "traefik container IP is unknown"
+else
+  for index in "${!ROUTE_FQDN[@]}"; do
+    stack="${ROUTE_STACK[$index]}"
+    exposure="${ROUTE_EXPOSURE[$index]}"
+    fqdn="${ROUTE_FQDN[$index]}"
+    service="${ROUTE_SERVICE[$index]}"
+    slug="${fqdn//./-}"
+    label="${exposure^^}"
+    case "$exposure" in
+      public | zero-trust)
+        http_reject "L3-$label-DIRECT-$slug" "3" "$fqdn via traefik websecure" \
+          "Check the Traefik router and the $stack/$service backend health." \
+          "404 502 503 000" \
+          --resolve "$fqdn:443:$TRAEFIK_IP" -H "Host: $fqdn" "https://$fqdn/"
+        http_expect "L3-$label-ISOLATION-$slug" "3" "$fqdn via tailscale entrypoint" \
+          "Remove the public entrypoint attachment from the tailscale router for $fqdn." \
+          "404" \
+          -H "Host: $fqdn" "https://$TAILSCALE_IP:443/"
+        http_reject "L3-$label-EDGE-$slug" "3" "https://$fqdn" \
+          "Check the Cloudflare tunnel, DNS record, and origin response for $fqdn." \
+          "530 502 521 522 523 000" \
+          "https://$fqdn/"
+        ;;
+      tailscale)
+        http_reject "L3-TAILSCALE-REACH-$slug" "3" "$fqdn via tailscale entrypoint" \
+          "Check the Traefik tailscale router and the $stack/$service backend health." \
+          "404 502 503 000" \
+          -H "Host: $fqdn" "https://$TAILSCALE_IP:443/"
+        http_expect "L3-TAILSCALE-ISOLATION-$slug" "3" "$fqdn via traefik websecure" \
+          "Remove the websecure entrypoint attachment from the tailscale router for $fqdn." \
+          "404" \
+          --resolve "$fqdn:443:$TRAEFIK_IP" -H "Host: $fqdn" "https://$fqdn/"
+        ;;
+      internal) ;;
+    esac
+  done
+
+  start_check "L3-ADMIN-ACCESS" "3" "https://$ADMIN_HOST" \
+    "Confirm the Cloudflare Access application covers $ADMIN_HOST and returns a 302 or 403."
+  ADMIN_HEADERS="$CURRENT_DIR/http_headers"
+  if run_cmd curl -sS -k -o /dev/null -D "$ADMIN_HEADERS" --connect-timeout 5 --max-time "$HTTP_TIMEOUT" \
+    -w '%{http_code}' "https://$ADMIN_HOST/"; then
+    :
+  fi
+  ADMIN_CODE="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+  if [ "$ADMIN_CODE" = "403" ]; then
+    finish_check PASS "HTTP 403 without an Access token"
+  elif [ "$ADMIN_CODE" = "302" ]; then
+    ADMIN_LOCATION=""
+    while IFS= read -r header_line; do
+      case "${header_line,,}" in
+        location:*) ADMIN_LOCATION="${header_line#*: }"; break ;;
+      esac
+    done < "$ADMIN_HEADERS"
+    if [[ "${ADMIN_LOCATION,,}" == *cloudflareaccess.com* ]]; then
+      finish_check PASS "HTTP 302 to Cloudflare Access"
+    else
+      finish_check FAIL "HTTP 302 to unexpected location"
+    fi
+  else
+    finish_check FAIL "HTTP ${ADMIN_CODE:-000}, expected 302 or 403"
+  fi
+fi
+
+log_line ""
+log_line "Verification finished. Writing debrief."
+exit 0

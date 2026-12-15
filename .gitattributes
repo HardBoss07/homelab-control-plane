@@ -8,5 +8,6 @@
 *.json text eol=crlf
 
 *.sh text eol=lf
+*.py text eol=lf
 *.age binary
 *.db binary
