@@ -96,3 +96,16 @@ fn render_cloudflared_yaml_includes_no_tls_verify_for_public_routes() -> Result<
     assert!(yaml.contains("  - service: http_status:404\n"));
     Ok(())
 }
+
+#[test]
+fn tunnel_rule_traefik_https_sets_expected_defaults() {
+    let rule = TunnelRule::traefik_https("app.example.com");
+    assert_eq!(rule.hostname.as_deref(), Some("app.example.com"));
+    assert_eq!(rule.service, "https://traefik:443");
+    assert_eq!(
+        rule.origin_request,
+        Some(OriginRequestConfig {
+            no_tls_verify: Some(true),
+        })
+    );
+}

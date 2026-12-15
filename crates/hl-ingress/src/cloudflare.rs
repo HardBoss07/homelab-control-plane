@@ -3,7 +3,6 @@ use hl_core::{Exposure, Manifest};
 use serde::{Deserialize, Serialize};
 
 use crate::error::IngressResult;
-use crate::traefik::HTTPS_PORT;
 
 mod admin;
 pub mod client;
@@ -108,13 +107,7 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
                 continue;
             }
             let hostname = full_hostname(&manifest.node.domain, &route.subdomain);
-            rules.push(TunnelRule {
-                hostname: Some(hostname.clone()),
-                service: format!("https://{TRAEFIK_TUNNEL_HOST}:{HTTPS_PORT}"),
-                origin_request: Some(OriginRequestConfig {
-                    no_tls_verify: Some(true),
-                }),
-            });
+            rules.push(TunnelRule::traefik_https(hostname.clone()));
             dns.push(DnsRecord::tunnel_cname(hostname.clone(), tunnel_id));
             if route.exposure == Exposure::ZeroTrust {
                 access.push(AccessPolicy {

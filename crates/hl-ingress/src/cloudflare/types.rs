@@ -39,6 +39,24 @@ pub struct TunnelRule {
     pub origin_request: Option<OriginRequestConfig>,
 }
 
+impl TunnelRule {
+    /// Builds a tunnel ingress rule targeting the local Traefik HTTPS entrypoint.
+    #[must_use]
+    pub fn traefik_https(hostname: impl Into<String>) -> Self {
+        Self {
+            hostname: Some(hostname.into()),
+            service: format!(
+                "https://{}:{}",
+                super::TRAEFIK_TUNNEL_HOST,
+                crate::traefik::HTTPS_PORT
+            ),
+            origin_request: Some(OriginRequestConfig {
+                no_tls_verify: Some(true),
+            }),
+        }
+    }
+}
+
 /// Proxied CNAME record managed for a routed hostname.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DnsRecord {

@@ -2,10 +2,7 @@
 
 use hl_core::Manifest;
 
-use super::{
-    AccessPolicy, DnsRecord, HTTPS_PORT, MANAGED_ACCESS_APP_PREFIX, OriginRequestConfig,
-    TRAEFIK_TUNNEL_HOST, TunnelRule,
-};
+use super::{AccessPolicy, DnsRecord, MANAGED_ACCESS_APP_PREFIX, TunnelRule};
 
 /// Appends the admin tunnel rule, DNS record, and Access policies.
 pub(super) fn push_admin_ingress(
@@ -16,13 +13,7 @@ pub(super) fn push_admin_ingress(
     access: &mut Vec<AccessPolicy>,
 ) {
     let admin_host = manifest.ingress.admin_hostname(&manifest.node.domain);
-    rules.push(TunnelRule {
-        hostname: Some(admin_host.clone()),
-        service: format!("https://{TRAEFIK_TUNNEL_HOST}:{HTTPS_PORT}"),
-        origin_request: Some(OriginRequestConfig {
-            no_tls_verify: Some(true),
-        }),
-    });
+    rules.push(TunnelRule::traefik_https(admin_host.clone()));
     dns.push(DnsRecord::tunnel_cname(admin_host.clone(), tunnel_id));
     access.push(AccessPolicy {
         name: format!("{MANAGED_ACCESS_APP_PREFIX}admin-webhooks"),
