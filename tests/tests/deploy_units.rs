@@ -97,24 +97,30 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
     Ok(())
 }
 
-/// Runs `bash -n` with LF input; a Windows checkout may carry CRLF bytes.
+/// Runs `bash -n` with LF input; a Windows checkout may carry CRLF bytes and
+/// Windows `bash` may resolve to an unconfigured WSL stub.
 fn assert_bash_syntax(path: &std::path::Path, script: &str) -> Result<()> {
-    let normalized = script.replace("\r\n", "\n");
-    if let Ok(mut child) = std::process::Command::new("bash")
-        .arg("-n")
-        .stdin(std::process::Stdio::piped())
-        .spawn()
+    #[cfg(unix)]
     {
-        use std::io::Write;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(normalized.as_bytes())?;
+        let normalized = script.replace("\r\n", "\n");
+        if let Ok(mut child) = std::process::Command::new("bash")
+            .arg("-n")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+        {
+            use std::io::Write;
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(normalized.as_bytes())?;
+            }
+            assert!(
+                child.wait()?.success(),
+                "bash -n rejected {}",
+                path.display()
+            );
         }
-        assert!(
-            child.wait()?.success(),
-            "bash -n rejected {}",
-            path.display()
-        );
     }
+    #[cfg(not(unix))]
+    let _ = (path, script);
     Ok(())
 }
 

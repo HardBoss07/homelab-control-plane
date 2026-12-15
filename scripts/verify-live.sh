@@ -380,7 +380,12 @@ done
 
 start_check "L2-TRAEFIK-LOGS" "2" "core-ingress-traefik-1 logs" \
   "Run sudo docker logs --tail 200 core-ingress-traefik-1 and fix the reported error."
-if run_cmd docker logs --since 24h --tail 1000 core-ingress-traefik-1; then
+TRAEFIK_SINCE="24h"
+if run_cmd docker inspect -f '{{.State.StartedAt}}' core-ingress-traefik-1; then
+  TRAEFIK_SINCE="$(cat "$CURRENT_DIR/stdout")"
+  TRAEFIK_SINCE="${TRAEFIK_SINCE:-24h}"
+fi
+if run_cmd docker logs --since "$TRAEFIK_SINCE" --tail 1000 core-ingress-traefik-1; then
   TRAEFIK_LOGS="$(cat "$CURRENT_DIR/stdout" "$CURRENT_DIR/stderr")"
   if [[ "$TRAEFIK_LOGS" == *ERR* ]]; then
     finish_check FAIL "found ERR entries in recent logs"
@@ -393,10 +398,18 @@ fi
 
 start_check "L2-CLOUDFLARED-LOGS" "2" "core-ingress-cloudflared-1 logs" \
   "Check the tunnel credentials, the generated config, and outbound UDP 7844 access."
-if run_cmd docker logs --since 24h --tail 1000 core-ingress-cloudflared-1; then
+CLOUDFLARED_SINCE="24h"
+if run_cmd docker inspect -f '{{.State.StartedAt}}' core-ingress-cloudflared-1; then
+  CLOUDFLARED_SINCE="$(cat "$CURRENT_DIR/stdout")"
+  CLOUDFLARED_SINCE="${CLOUDFLARED_SINCE:-24h}"
+fi
+if run_cmd docker logs --since "$CLOUDFLARED_SINCE" --tail 1000 core-ingress-cloudflared-1; then
   TUNNEL_LOGS="$(cat "$CURRENT_DIR/stdout" "$CURRENT_DIR/stderr")"
   if [[ "$TUNNEL_LOGS" == *"permission denied"* ]]; then
     finish_check FAIL "permission denied entries in tunnel logs"
+  elif [[ "$TUNNEL_LOGS" == *"tls: failed to verify certificate"* ||
+          "$TUNNEL_LOGS" == *"Unable to reach the origin service"* ]]; then
+    finish_check FAIL "origin TLS or reachability error in tunnel logs"
   elif [[ "$TUNNEL_LOGS" == *"Registered tunnel connection"* ||
           "$TUNNEL_LOGS" == *"quic"* ||
           "$TUNNEL_LOGS" == *"http2"* ]]; then
