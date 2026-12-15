@@ -8,6 +8,7 @@ use crate::providers::ActionExecutor;
 enum IpcEndpoint {
     #[cfg(unix)]
     Unix(std::path::PathBuf),
+    #[cfg(not(unix))]
     Tcp(String),
 }
 
@@ -52,34 +53,28 @@ impl IpcActionExecutor {
             .map_err(|error| McpError::Provider(format!("IPC runtime failed: {error}")))?;
         runtime.block_on(async {
             #[cfg(unix)]
-            if let IpcEndpoint::Unix(path) = &self.endpoint {
+            {
+                let IpcEndpoint::Unix(path) = &self.endpoint;
                 let stream = homelab_d::ipc::connect_unix(path)
                     .await
                     .map_err(|error| McpError::Provider(error.to_string()))?;
-                return homelab_d::ipc::request(stream, &request)
+                homelab_d::ipc::request(stream, &request)
                     .await
-                    .map_err(|error| McpError::Provider(error.to_string()));
+                    .map_err(|error| McpError::Provider(error.to_string()))
             }
-            #[cfg(unix)]
-            let address = match &self.endpoint {
-                IpcEndpoint::Tcp(address) => address,
-                IpcEndpoint::Unix(_) => {
-                    return Err(McpError::Provider(
-                        "Unix IPC endpoint was not handled".into(),
-                    ));
-                }
-            };
             #[cfg(not(unix))]
-            let IpcEndpoint::Tcp(address) = &self.endpoint;
-            let address = address.parse().map_err(|error| {
-                McpError::Provider(format!("invalid IPC address '{address}': {error}"))
-            })?;
-            let stream = homelab_d::ipc::connect_tcp(address)
-                .await
-                .map_err(|error| McpError::Provider(error.to_string()))?;
-            homelab_d::ipc::request(stream, &request)
-                .await
-                .map_err(|error| McpError::Provider(error.to_string()))
+            {
+                let IpcEndpoint::Tcp(address) = &self.endpoint;
+                let address = address.parse().map_err(|error| {
+                    McpError::Provider(format!("invalid IPC address '{address}': {error}"))
+                })?;
+                let stream = homelab_d::ipc::connect_tcp(address)
+                    .await
+                    .map_err(|error| McpError::Provider(error.to_string()))?;
+                homelab_d::ipc::request(stream, &request)
+                    .await
+                    .map_err(|error| McpError::Provider(error.to_string()))
+            }
         })
     }
 }

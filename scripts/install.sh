@@ -72,7 +72,8 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
   die "run as root (sudo $0)"
 fi
 
-for binary in homelab-d hl-cli; do
+BINARIES="homelab-d hl-cli hl-tui hl-log hl-mcp"
+for binary in $BINARIES; do
   [ -f "$SOURCE_DIR/$binary" ] || [ -f "$SOURCE_DIR/target/release/$binary" ] ||
     die "missing $binary under $SOURCE_DIR or $SOURCE_DIR/target/release"
 done
@@ -89,7 +90,7 @@ if getent group docker >/dev/null; then
 fi
 
 run install -d -m 0755 "$BIN_DIR"
-for binary in homelab-d hl-cli; do
+for binary in $BINARIES; do
   source_path="$SOURCE_DIR/$binary"
   [ -f "$source_path" ] || source_path="$SOURCE_DIR/target/release/$binary"
   run install -m 0755 "$source_path" "$BIN_DIR/$binary"
@@ -97,7 +98,9 @@ done
 
 run install -m 0644 "$SOURCE_DIR/deploy/$UNIT_NAME" "$UNIT_DIR/$UNIT_NAME"
 
-run install -d -m 0755 -o homelab -g homelab "$ROOT"
+run install -d -m 0755 -o homelab -g homelab "$ROOT" "$ROOT/deploy"
+run cp -R "$SOURCE_DIR/deploy/." "$ROOT/deploy/"
+run chown -R homelab:homelab "$ROOT/deploy"
 for dir in \
   config config/presets sources runtime runtime/transactions runtime/traefik \
   runtime/cloudflared runtime/stacks data data/core-ingress/letsencrypt logs; do

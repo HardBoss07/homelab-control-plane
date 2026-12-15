@@ -241,8 +241,10 @@ sudo systemd-creds encrypt --name=age-identity \
 sudo install -m 0644 /srv/homelab/deploy/homelab-d.service /etc/systemd/system/homelab-d.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now homelab-d
-sudo env TAILSCALE_IP=$(tailscale ip -4) docker compose -f /srv/homelab/deploy/core-ingress/compose.yml pull
-sudo env TAILSCALE_IP=$(tailscale ip -4) docker compose -f /srv/homelab/deploy/core-ingress/compose.yml up -d
+sudo env TAILSCALE_IP=$(tailscale ip -4) HOMELAB_UID=$(id -u homelab) HOMELAB_GID=$(id -g homelab) \
+  docker compose -f /srv/homelab/deploy/core-ingress/compose.yml pull
+sudo env TAILSCALE_IP=$(tailscale ip -4) HOMELAB_UID=$(id -u homelab) HOMELAB_GID=$(id -g homelab) \
+  docker compose -f /srv/homelab/deploy/core-ingress/compose.yml up -d
 ```
 
 `systemctl enable --now homelab-d` installs the autostart link and starts the unit. To start the unit at every boot, keep the unit enabled:
