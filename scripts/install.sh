@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 UNIT_DIR="/etc/systemd/system"
 UNIT_NAME="homelab-d.service"
+VERIFY_LOG_DIR="/var/log/homelab-verify"
 DRY_RUN=0
 
 usage() {
@@ -78,6 +79,8 @@ for binary in $BINARIES; do
     die "missing $binary under $SOURCE_DIR or $SOURCE_DIR/target/release"
 done
 [ -f "$SOURCE_DIR/deploy/$UNIT_NAME" ] || die "missing deploy/$UNIT_NAME under $SOURCE_DIR"
+[ -f "$SOURCE_DIR/scripts/verify-live.sh" ] || die "missing scripts/verify-live.sh under $SOURCE_DIR"
+[ -f "$SOURCE_DIR/scripts/verify-live-report.py" ] || die "missing scripts/verify-live-report.py under $SOURCE_DIR"
 
 if ! getent group homelab >/dev/null; then
   run groupadd --system homelab
@@ -97,6 +100,9 @@ for binary in $BINARIES; do
 done
 
 run install -m 0644 "$SOURCE_DIR/deploy/$UNIT_NAME" "$UNIT_DIR/$UNIT_NAME"
+run install -m 0755 "$SOURCE_DIR/scripts/verify-live.sh" "$BIN_DIR/hl-verify-live"
+run install -m 0755 "$SOURCE_DIR/scripts/verify-live-report.py" "$BIN_DIR/hl-verify-live-report.py"
+run install -d -m 0750 "$VERIFY_LOG_DIR"
 
 run install -d -m 0755 -o homelab -g homelab "$ROOT" "$ROOT/deploy"
 run cp -R "$SOURCE_DIR/deploy/." "$ROOT/deploy/"
@@ -131,4 +137,7 @@ Next steps:
   4. Enable the daemon at boot and start it now:
        sudo systemctl enable --now homelab-d
        sudo systemctl status homelab-d
+  5. After the first deploy, run the live verification suite:
+       sudo hl-verify-live --json
+     Logs and the debrief report are written to $VERIFY_LOG_DIR.
 EOF

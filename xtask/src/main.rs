@@ -26,6 +26,12 @@ enum Task {
     },
     /// Run all CI checks: arch lint, fmt check, clippy, and tests.
     Ci,
+    /// Run the live post-deploy verification suite.
+    VerifyLive {
+        /// Arguments passed through to scripts/verify-live.sh.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -60,6 +66,9 @@ fn main() -> Result<()> {
                 ],
             )?;
             runner::run_cmd(&root, "cargo", &["test", "--workspace"])?;
+        }
+        Task::VerifyLive { args } => {
+            runner::run_script(&root, "scripts/verify-live.sh", &args)?;
         }
     }
 

@@ -31,6 +31,20 @@ pub fn run_cmd(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Runs a repository script with bash and passthrough arguments.
+pub fn run_script(cwd: &Path, script: &str, args: &[String]) -> Result<()> {
+    let status = Command::new("bash")
+        .arg(script)
+        .args(args)
+        .current_dir(cwd)
+        .status()
+        .with_context(|| format!("failed to spawn bash {script}"))?;
+    if !status.success() {
+        bail!("script `{script}` exited with status {status}");
+    }
+    Ok(())
+}
+
 /// Runs `cargo deny check`, or reports a skip when the subcommand is absent.
 pub fn check_dependencies(root: &Path) -> Result<()> {
     if !cargo_subcommand_available("deny") {
