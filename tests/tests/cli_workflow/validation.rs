@@ -44,6 +44,7 @@ async fn add_accepts_inline_key_value_secret() -> Result<()> {
         Reply::Text(String::new()),
         Reply::Multi(vec![0]),
         Reply::Text(String::new()),
+        Reply::Text(String::new()),
         Reply::Confirm(true),
     ]);
     add::run(layout, &mut prompt).await?;

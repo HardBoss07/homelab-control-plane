@@ -211,15 +211,41 @@ fn volume_mapping(
         let Some((service, target)) = candidate.split_once(':') else {
             continue;
         };
+        let uid = prompt_optional_u32(
+            prompt,
+            &format!("Optional UID for {service}:{target} (leave blank for default)"),
+        )?;
+        let gid = if uid.is_some() {
+            prompt_optional_u32(
+                prompt,
+                &format!("Optional GID for {service}:{target} (leave blank for default)"),
+            )?
+        } else {
+            None
+        };
         volumes.push(VolumeMapping {
             container_service: service.to_owned(),
             container_path: target.to_owned(),
             host_subpath: host_subpath(target),
-            uid: None,
-            gid: None,
+            uid,
+            gid,
         });
     }
     Ok(WizardEvent::VolumesSelected { volumes })
+}
+
+fn prompt_optional_u32(prompt: &mut dyn Prompt, label: &str) -> Result<Option<u32>> {
+    loop {
+        let raw = prompt.text(label, None)?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        match trimmed.parse::<u32>() {
+            Ok(value) => return Ok(Some(value)),
+            Err(_) => prompt.message("Please enter a valid non-negative integer or leave blank.")?,
+        }
+    }
 }
 
 fn host_subpath(container_path: &str) -> String {

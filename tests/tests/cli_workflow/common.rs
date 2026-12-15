@@ -101,6 +101,7 @@ pub fn add_script() -> ScriptedPrompt {
         Reply::Confirm(false),
         Reply::Multi(vec![0]),
         Reply::Text(String::new()),
+        Reply::Text(String::new()),
         Reply::Confirm(true),
     ])
 }
