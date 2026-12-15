@@ -203,6 +203,7 @@ impl PathLayout {
             self.runtime_dir(),
             self.transactions_dir(),
             self.traefik_dir(),
+            self.traefik_dir().join("letsencrypt"),
             self.cloudflared_dir(),
             self.cloudflared_secrets_dir(),
             self.acme_dir(),

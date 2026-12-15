@@ -98,7 +98,9 @@ fn policy_body(policy: &AccessPolicy) -> Value {
 }
 
 fn include_rules(policy: &AccessPolicy) -> Vec<Value> {
-    if policy.allowed_emails.is_empty() {
+    if policy.decision == "bypass" {
+        vec![json!({ "everyone": {} })]
+    } else if policy.allowed_emails.is_empty() {
         vec![json!({ "email_domain": { "domain": policy.allowed_domain } })]
     } else {
         policy

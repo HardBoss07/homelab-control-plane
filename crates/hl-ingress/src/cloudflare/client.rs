@@ -128,7 +128,9 @@ impl IngressProvider for CloudflareClient {
             .and_then(|result| result.get("config"))
             .cloned();
         match config {
-            Some(config) if !config.is_null() => Ok(Some(serde_json::from_value(config)?)),
+            Some(config) if !config.is_null() => Ok(Some(TunnelConfiguration {
+                config: serde_json::from_value(config)?,
+            })),
             _ => Ok(None),
         }
     }

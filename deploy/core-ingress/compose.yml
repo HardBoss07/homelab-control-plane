@@ -27,7 +27,8 @@ services:
       - proxy-net
 
   cloudflared:
-    image: cloudflare/cloudflared:latest@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    image: cloudflare/cloudflared:latest
+    user: "${HOMELAB_UID:-999}:${HOMELAB_GID:-987}"@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
     command: ["tunnel", "--config", "/etc/cloudflared/config.yml", "run"]
     depends_on:
