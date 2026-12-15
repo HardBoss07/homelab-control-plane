@@ -26,6 +26,10 @@ pub struct VolumeMapping {
     pub container_service: String,
     pub container_path: String,
     pub host_subpath: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gid: Option<u32>,
 }
 
 /// Optional database dump hook executed prior to Restic backup snapshots.

@@ -121,6 +121,8 @@ fn add_stack_flow_commits_manifest_and_scoped_vault_secrets() -> Result<()> {
                 container_service: "web".to_owned(),
                 container_path: "/app/data".to_owned(),
                 host_subpath: "data".to_owned(),
+                uid: None,
+                gid: None,
             }],
         },
         None,

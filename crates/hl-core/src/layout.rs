@@ -219,6 +219,13 @@ impl PathLayout {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            let acme_dir = self.acme_dir();
+            fs::set_permissions(&acme_dir, fs::Permissions::from_mode(0o755)).map_err(
+                |source| CoreError::Io {
+                    path: acme_dir,
+                    source,
+                },
+            )?;
             let traefik_letsencrypt = self.traefik_dir().join("letsencrypt");
             fs::set_permissions(&traefik_letsencrypt, fs::Permissions::from_mode(0o755)).map_err(
                 |source| CoreError::Io {

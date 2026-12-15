@@ -215,6 +215,8 @@ fn volume_mapping(
             container_service: service.to_owned(),
             container_path: target.to_owned(),
             host_subpath: host_subpath(target),
+            uid: None,
+            gid: None,
         });
     }
     Ok(WizardEvent::VolumesSelected { volumes })
