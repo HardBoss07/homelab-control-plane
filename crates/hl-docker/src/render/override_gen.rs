@@ -28,7 +28,10 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
         }
 
         if routed.contains(&service) {
-            body.insert("networks".to_owned(), json!(["default", PROXY_NETWORK]));
+            body.insert(
+                "networks".to_owned(),
+                json!({ "default": {}, (PROXY_NETWORK): {} }),
+            );
         }
 
         services.insert(service, Value::Object(body));
@@ -39,7 +42,7 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
             stack_name.to_owned(),
             json!({
                 "env_file": service_env_file(layout, stack_name),
-                "networks": [PROXY_NETWORK],
+                "networks": { (PROXY_NETWORK): {} },
             }),
         );
     }
