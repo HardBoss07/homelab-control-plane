@@ -430,8 +430,8 @@ else
 fi
 
 start_check "L2-ACME-PERMS" "2" "data/core-ingress/letsencrypt permissions" \
-  "Run hl-cli init or chmod 0755 $HOMELAB_ROOT/data/core-ingress/letsencrypt."
-if run_cmd stat -c '%a' "$HOMELAB_ROOT/data/core-ingress/letsencrypt"; then
+  "Run hl-cli init or chmod 0755 ${HOMELAB_ROOT:-/srv/homelab}/data/core-ingress/letsencrypt."
+if run_cmd stat -c '%a' "${HOMELAB_ROOT:-/srv/homelab}/data/core-ingress/letsencrypt"; then
   ACME_MODE="$(tr -d '[:space:]' < "$CURRENT_DIR/stdout")"
   if [[ "$ACME_MODE" == "755" ]]; then
     finish_check PASS "mode 0755"
