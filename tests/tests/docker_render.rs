@@ -24,6 +24,8 @@ fn stack_config(source_type: SourceType) -> StackConfig {
             container_service: "web".to_owned(),
             container_path: "/app/data".to_owned(),
             host_subpath: "data".to_owned(),
+            uid: None,
+            gid: None,
         }],
         routes: vec![
             RouteConfig {
@@ -78,7 +80,10 @@ fn override_attaches_routes_volumes_and_scoped_env() -> Result<()> {
     let web = &services["web"];
     assert_eq!(
         web["networks"],
-        serde_yaml_ng::Value::Sequence(vec![Value::String(PROXY_NETWORK.to_owned())])
+        serde_yaml_ng::Value::Sequence(vec![
+            Value::String("default".to_owned()),
+            Value::String(PROXY_NETWORK.to_owned()),
+        ])
     );
     assert_eq!(
         web["env_file"][0].as_str(),
@@ -92,7 +97,8 @@ fn override_attaches_routes_volumes_and_scoped_env() -> Result<()> {
     assert_eq!(web["volumes"][0].as_str(), Some(expected_volume.as_str()));
 
     let api = &services["api"];
-    assert_eq!(api["networks"][0].as_str(), Some(PROXY_NETWORK));
+    assert_eq!(api["networks"][0].as_str(), Some("default"));
+    assert_eq!(api["networks"][1].as_str(), Some(PROXY_NETWORK));
     assert!(
         api.get("volumes").is_none(),
         "volume-free services must not gain volumes"

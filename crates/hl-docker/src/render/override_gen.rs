@@ -2,8 +2,7 @@ use hl_core::{PathLayout, StackConfig};
 use serde_json::{Map, Value, json};
 
 use super::yaml::{
-    PROXY_NETWORK, proxy_network_mapping, referenced_services, routed_services, service_env_file,
-    service_volumes,
+    PROXY_NETWORK, referenced_services, routed_services, service_env_file, service_volumes,
 };
 
 /// Renders a thin `compose.override.yml` for an upstream Compose repository.
@@ -25,7 +24,7 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
         }
 
         if routed.contains(&service) {
-            body.insert("networks".to_owned(), json!([PROXY_NETWORK]));
+            body.insert("networks".to_owned(), json!(["default", PROXY_NETWORK]));
         }
 
         services.insert(service, Value::Object(body));
@@ -43,6 +42,9 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
 
     json!({
         "services": Value::Object(services),
-        "networks": proxy_network_mapping(),
+        "networks": {
+            "default": {},
+            (PROXY_NETWORK): { "external": true },
+        },
     })
 }
