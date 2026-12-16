@@ -5,6 +5,7 @@ mod cron;
 mod run;
 mod updates;
 
+pub use hl_ipc::ReconcileSummary;
 pub use run::spawn;
 pub use updates::update_pass;
 
@@ -13,7 +14,6 @@ use std::time::Duration;
 use hl_backup::{
     BackupCredentials, BackupReport, SystemRunner, VerifyReport, run_backup, run_integrity_check,
 };
-use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::audit::{AuditEvent, AuditKind};
@@ -99,15 +99,6 @@ fn step_count(field: &str) -> Option<u64> {
 fn unrecognized(schedule: &str) -> Duration {
     tracing::warn!(%schedule, "unrecognized backup schedule; using 6h cadence");
     Duration::from_secs(FALLBACK_BACKUP_INTERVAL_SECS)
-}
-
-/// Summary of one ingress reconciliation pass.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReconcileSummary {
-    pub local_repaired: bool,
-    pub tunnel_rules: usize,
-    pub dns_changes: usize,
-    pub access_policies: usize,
 }
 
 /// Repairs local `dynamic.yml` drift and, when configured, Cloudflare state.

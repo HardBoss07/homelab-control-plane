@@ -1,15 +1,8 @@
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use async_trait::async_trait;
 
-/// Returns the current Unix timestamp in whole seconds, or `0` on clock error.
-#[must_use]
-pub fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or_default()
-}
+pub use hl_ipc::now_unix;
 
 /// Injectable wall clock so health-gate windows run without real sleeps in tests.
 #[async_trait]

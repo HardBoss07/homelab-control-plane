@@ -1,62 +1,21 @@
-//! Local IPC protocol, in-process stream server, and platform transports.
+//! Local IPC server transport and platform listeners for the daemon.
 
 mod handler;
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use hl_ipc::IpcFailure;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+
+#[cfg(unix)]
+pub use hl_ipc::connect_unix;
+pub use hl_ipc::{
+    DEFAULT_IPC_ADDR, DEFAULT_SOCKET_PATH, IPC_SOCKET_MODE, IpcRequest, IpcResponse, WIRE_VERSION,
+    connect_tcp, request,
+};
 
 use crate::context::DaemonContext;
 use crate::error::{DaemonError, DaemonResult};
-use crate::scheduler::ReconcileSummary;
-use crate::state::DaemonState;
-
-/// Default Unix domain socket path used by systemd deployments.
-pub const DEFAULT_SOCKET_PATH: &str = "/run/homelab-d/homelab-d.sock";
-/// Default loopback TCP IPC endpoint used on non-Unix hosts.
-pub const DEFAULT_IPC_ADDR: &str = "127.0.0.1:8788";
-/// POSIX mode enforced on the Unix IPC socket.
-pub const IPC_SOCKET_MODE: u32 = 0o600;
-
-/// Request sent by `hl-cli` or `hl-tui` over the local socket.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "command", rename_all = "kebab-case")]
-pub enum IpcRequest {
-    Status,
-    Reconcile,
-    DeployStack { stack: String },
-    UpdateStack { stack: String },
-    Rollback { stack: String, actor: String },
-    Backup,
-}
-
-/// Response returned by the daemon for one request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "result", rename_all = "kebab-case")]
-pub enum IpcResponse {
-    Status {
-        state: DaemonState,
-    },
-    Reconcile {
-        summary: ReconcileSummary,
-    },
-    Deployed {
-        record: crate::state::DeploymentRecord,
-    },
-    Updated {
-        outcome: crate::context::UpdateOutcome,
-    },
-    RolledBack {
-        record: crate::state::DeploymentRecord,
-    },
-    Backup {
-        detail: String,
-    },
-    Error {
-        message: String,
-    },
-}
 
 /// Continues serving JSON line requests until the peer closes the stream.
 pub async fn serve_stream<S>(context: Arc<DaemonContext>, stream: S) -> DaemonResult<()>
@@ -73,8 +32,10 @@ where
 
         let response = match serde_json::from_str::<IpcRequest>(&line) {
             Ok(request) => handler::handle_request(&context, request).await,
-            Err(error) => IpcResponse::Error {
-                message: error.to_string(),
+            Err(error) => IpcResponse::Failed {
+                error: IpcFailure::Protocol {
+                    detail: error.to_string(),
+                },
             },
         };
 
@@ -85,26 +46,6 @@ where
     }
 
     Ok(())
-}
-
-/// Sends one request and reads one response from a connected stream.
-pub async fn request<S>(stream: S, request: &IpcRequest) -> DaemonResult<IpcResponse>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send,
-{
-    let (reader, mut writer) = tokio::io::split(stream);
-    let mut encoded = serde_json::to_string(request)?;
-    encoded.push('\n');
-    writer.write_all(encoded.as_bytes()).await.map_err(ipc_io)?;
-    writer.flush().await.map_err(ipc_io)?;
-
-    let mut lines = BufReader::new(reader).lines();
-    match lines.next_line().await.map_err(ipc_io)? {
-        Some(line) => Ok(serde_json::from_str(&line)?),
-        None => Err(DaemonError::Ipc(
-            "peer closed the connection before responding".into(),
-        )),
-    }
 }
 
 fn ipc_io(source: std::io::Error) -> DaemonError {
@@ -155,14 +96,6 @@ pub async fn serve_unix(
     }
 }
 
-/// Connects to the daemon's Unix socket.
-#[cfg(unix)]
-pub async fn connect_unix(
-    path: impl AsRef<std::path::Path>,
-) -> DaemonResult<tokio::net::UnixStream> {
-    tokio::net::UnixStream::connect(path).await.map_err(ipc_io)
-}
-
 /// Accepts TCP loopback connections for platforms without Unix sockets.
 pub async fn serve_tcp(
     context: Arc<DaemonContext>,
@@ -186,11 +119,4 @@ pub async fn serve_tcp(
             }
         });
     }
-}
-
-/// Connects to a loopback TCP IPC endpoint.
-pub async fn connect_tcp(address: std::net::SocketAddr) -> DaemonResult<tokio::net::TcpStream> {
-    tokio::net::TcpStream::connect(address)
-        .await
-        .map_err(ipc_io)
 }

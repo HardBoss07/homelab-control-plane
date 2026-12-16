@@ -1,24 +1,12 @@
 //! Digest-pinned image updates with optional pre-update backup and rollback.
 
 use hl_core::UpdateMode;
-use serde::{Deserialize, Serialize};
+use hl_ipc::UpdateOutcome;
 
 use super::DaemonContext;
 use crate::audit::{AuditEvent, AuditKind};
 use crate::error::{DaemonError, DaemonResult};
 use crate::state::TriggerSource;
-
-/// Result of one image update attempt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UpdateOutcome {
-    pub stack: String,
-    pub previous_digest: Option<String>,
-    pub digest: String,
-    /// True when the new digest differs from the recorded previous digest.
-    pub changed: bool,
-    /// True when the health gate reverted to the previous digest.
-    pub rolled_back: bool,
-}
 
 impl DaemonContext {
     /// Pulls and redeploys one `pinned_digest` stack.

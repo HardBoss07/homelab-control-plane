@@ -9,7 +9,6 @@ mod secrets;
 mod update;
 
 pub use restore::RestoreOutcome;
-pub use update::UpdateOutcome;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,6 +17,7 @@ use std::time::Duration;
 use hl_backup::{BackupCredentials, CommandRunner, SystemRunner};
 use hl_core::{Manifest, PathLayout};
 use hl_ingress::CloudflareClient;
+pub use hl_ipc::UpdateOutcome;
 use hl_secrets::VaultData;
 use tokio::sync::{Mutex, RwLock};
 use zeroize::Zeroizing;

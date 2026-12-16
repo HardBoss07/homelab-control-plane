@@ -212,6 +212,12 @@ impl From<DaemonError> for ApiError {
     }
 }
 
+impl From<hl_ipc::StorageError> for ApiError {
+    fn from(error: hl_ipc::StorageError) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+    }
+}
+
 impl From<hl_wizard::WizardError> for ApiError {
     fn from(error: hl_wizard::WizardError) -> Self {
         Self::bad_request(error.to_string())
