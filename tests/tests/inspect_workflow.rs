@@ -4,6 +4,8 @@
 mod compose_scanner;
 #[path = "inspect_workflow/dockerfile_user.rs"]
 mod dockerfile_user;
+#[path = "inspect_workflow/preset_images.rs"]
+mod preset_images;
 
 use anyhow::Result;
 use hl_inspect::{
@@ -188,6 +190,12 @@ fn preset_catalog_loads_builtin_and_custom_presets() -> Result<()> {
         .expect("nextcloud preset");
     assert_eq!(nextcloud.volumes[0].uid, Some(33));
     assert_eq!(nextcloud.volumes[0].gid, Some(33));
+    assert_eq!(nextcloud.volumes[0].service, None);
+    assert_eq!(
+        nextcloud.volumes[1].service.as_deref(),
+        Some("nextcloud_db")
+    );
+    assert_eq!(nextcloud.volumes[1].uid, Some(999));
     assert_eq!(nextcloud.env_templates.len(), 4);
 
     let env = TestEnv::new()?;

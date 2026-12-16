@@ -48,6 +48,60 @@ async fn preset_volume_prefills_uid_and_gid_defaults() -> Result<()> {
 }
 
 #[tokio::test]
+async fn multi_service_preset_prefills_uid_and_gid_per_service() -> Result<()> {
+    let (env, _) = initialized()?;
+    let layout = env.layout();
+    let mut prompt = ScriptedPrompt::new(vec![
+        Reply::Select(1),
+        Reply::Text("cloud".into()),
+        Reply::Text("nextcloud".into()),
+        Reply::Multi(vec![0, 1]),
+        Reply::Select(0),
+        Reply::Select(2),
+        Reply::Text("cloud".into()),
+        Reply::Confirm(false),
+        Reply::Multi(vec![0, 1]),
+        Reply::Text("33".into()),
+        Reply::Text("33".into()),
+        Reply::Text("999".into()),
+        Reply::Text("999".into()),
+        Reply::Text(String::new()),
+        Reply::Confirm(false),
+        Reply::Confirm(false),
+    ]);
+    add::run(layout, &mut prompt).await?;
+
+    assert_eq!(
+        prompt.default_for(
+            "Optional UID for nextcloud_db:/var/lib/mysql (Enter to keep default, clear to omit)"
+        ),
+        Some("999".to_owned())
+    );
+    assert_eq!(
+        prompt.default_for(
+            "Optional GID for nextcloud_db:/var/lib/mysql (Enter to keep default, clear to omit)"
+        ),
+        Some("999".to_owned())
+    );
+
+    let manifest = Manifest::from_toml_str(&std::fs::read_to_string(layout.manifest_path())?)?;
+    let stack = manifest.stacks.get("cloud").expect("cloud stack");
+    let web = stack
+        .volumes
+        .iter()
+        .find(|volume| volume.container_service == "nextcloud")
+        .expect("nextcloud volume");
+    assert_eq!((web.uid, web.gid), (Some(33), Some(33)));
+    let db = stack
+        .volumes
+        .iter()
+        .find(|volume| volume.container_service == "nextcloud_db")
+        .expect("nextcloud_db volume");
+    assert_eq!((db.uid, db.gid), (Some(999), Some(999)));
+    Ok(())
+}
+
+#[tokio::test]
 async fn local_dockerfile_user_prefills_uid_and_gid_defaults() -> Result<()> {
     let (env, _) = initialized()?;
     let layout = env.layout();
@@ -79,15 +133,11 @@ async fn local_dockerfile_user_prefills_uid_and_gid_defaults() -> Result<()> {
     add::run(layout, &mut prompt).await?;
 
     assert_eq!(
-        prompt.default_for(
-            "Optional UID for app:/data (Enter to keep default, clear to omit)"
-        ),
+        prompt.default_for("Optional UID for app:/data (Enter to keep default, clear to omit)"),
         Some("1000".to_owned())
     );
     assert_eq!(
-        prompt.default_for(
-            "Optional GID for app:/data (Enter to keep default, clear to omit)"
-        ),
+        prompt.default_for("Optional GID for app:/data (Enter to keep default, clear to omit)"),
         Some("1000".to_owned())
     );
 

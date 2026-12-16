@@ -1,0 +1,137 @@
+//! Built-in preset catalog.
+
+use super::{Preset, PresetEnvTemplate, PresetVolume};
+
+/// Returns the built-in preset catalog.
+#[must_use]
+pub fn builtin_presets() -> Vec<Preset> {
+    vec![
+        Preset {
+            name: "nextcloud".into(),
+            description: Some("Self-hosted file sync and collaboration platform".into()),
+            image: "nextcloud:latest".into(),
+            service: None,
+            ports: vec![80],
+            volumes: vec![
+                volume("data", "/var/www/html", 33, 33),
+                service_volume(
+                    "nextcloud_db",
+                    "db",
+                    "/var/lib/mysql",
+                    Some("mariadb:11"),
+                    999,
+                    999,
+                ),
+            ],
+            env_templates: nextcloud_env_templates(),
+            backup_hook: None,
+        },
+        Preset {
+            name: "jellyfin".into(),
+            description: Some("Media server for movies, shows, and music".into()),
+            image: "jellyfin/jellyfin:latest".into(),
+            service: None,
+            ports: vec![8096],
+            volumes: vec![
+                volume("config", "/config", 1000, 1000),
+                volume("cache", "/cache", 1000, 1000),
+            ],
+            env_templates: Vec::new(),
+            backup_hook: None,
+        },
+        Preset {
+            name: "vaultwarden".into(),
+            description: Some("Lightweight Bitwarden-compatible password vault".into()),
+            image: "vaultwarden/server:latest".into(),
+            service: None,
+            ports: vec![80],
+            volumes: vec![volume("data", "/data", 0, 0)],
+            env_templates: Vec::new(),
+            backup_hook: None,
+        },
+        Preset {
+            name: "portainer".into(),
+            description: Some("Container management interface".into()),
+            image: "portainer/portainer-ce:latest".into(),
+            service: None,
+            ports: vec![9443],
+            volumes: vec![volume("data", "/data", 0, 0)],
+            env_templates: Vec::new(),
+            backup_hook: None,
+        },
+        Preset {
+            name: "immich".into(),
+            description: Some("Photo and video backup platform".into()),
+            image: "ghcr.io/immich-app/immich-server:release".into(),
+            service: None,
+            ports: vec![2283],
+            volumes: vec![
+                volume("data", "/data", 1000, 1000),
+                service_volume(
+                    "database",
+                    "postgres",
+                    "/var/lib/postgresql/data",
+                    Some("postgres:16-alpine"),
+                    999,
+                    999,
+                ),
+                service_volume("redis", "redis", "/data", Some("redis:7-alpine"), 999, 999),
+            ],
+            env_templates: Vec::new(),
+            backup_hook: Some("pg_dump -U immich immich".into()),
+        },
+        Preset {
+            name: "forgejo".into(),
+            description: Some("Lightweight self-hosted Git service".into()),
+            image: "codeberg.org/forgejo/forgejo:latest".into(),
+            service: None,
+            ports: vec![3000],
+            volumes: vec![volume("data", "/data", 1000, 1000)],
+            env_templates: Vec::new(),
+            backup_hook: None,
+        },
+    ]
+}
+
+fn nextcloud_env_templates() -> Vec<PresetEnvTemplate> {
+    vec![
+        env_template("NEXTCLOUD_TRUSTED_DOMAINS", "{hosts}"),
+        env_template("OVERWRITEPROTOCOL", "https"),
+        env_template("OVERWRITECLIURL", "https://{host}"),
+        env_template("TRUSTED_PROXIES", "{proxy_cidr}"),
+    ]
+}
+
+fn env_template(key: &str, template: &str) -> PresetEnvTemplate {
+    PresetEnvTemplate {
+        key: key.into(),
+        template: template.into(),
+        service: None,
+    }
+}
+
+fn volume(host_subpath: &str, container_path: &str, uid: u32, gid: u32) -> PresetVolume {
+    PresetVolume {
+        host_subpath: host_subpath.into(),
+        container_path: container_path.into(),
+        service: None,
+        image: None,
+        uid: Some(uid),
+        gid: Some(gid),
+    }
+}
+
+fn service_volume(
+    service: &str,
+    host_subpath: &str,
+    container_path: &str,
+    image: Option<&str>,
+    uid: u32,
+    gid: u32,
+) -> PresetVolume {
+    PresetVolume {
+        service: Some(service.into()),
+        image: image.map(str::to_owned),
+        ..volume(host_subpath, container_path, uid, gid)
+    }
+}

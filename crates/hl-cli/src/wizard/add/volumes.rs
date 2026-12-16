@@ -78,11 +78,14 @@ fn volume_defaults(
     if data.source_type == Some(SourceType::Preset)
         && let Some(location) = data.location.as_deref()
         && let Ok(Some(preset)) = hl_inspect::find_preset(&layout.presets_dir(), location)
-        && preset.service_name() == service
-        && let Some(volume) = preset
-            .volumes
-            .iter()
-            .find(|volume| volume.container_path == target)
+        && let Some(volume) = preset.volumes.iter().find(|volume| {
+            volume.container_path == target
+                && volume
+                    .service
+                    .as_deref()
+                    .unwrap_or_else(|| preset.service_name())
+                    == service
+        })
     {
         return (volume.uid, volume.gid);
     }

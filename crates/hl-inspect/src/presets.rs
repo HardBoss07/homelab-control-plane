@@ -10,6 +10,12 @@ use crate::model::{InspectedSource, ServiceInfo, SourceStrategy};
 pub struct PresetVolume {
     pub host_subpath: String,
     pub container_path: String,
+    /// Compose service that owns the binding; defaults to the preset service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// Container image for a companion service volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -21,6 +27,9 @@ pub struct PresetVolume {
 pub struct PresetEnvTemplate {
     pub key: String,
     pub template: String,
+    /// Compose service that receives the variable; defaults to the preset service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
 }
 
 /// Reusable blueprint for a vendored service or container image.
@@ -53,14 +62,27 @@ impl Preset {
     #[must_use]
     pub fn to_inspected_source(&self) -> InspectedSource {
         let mut source = InspectedSource::new(SourceStrategy::PresetImage);
-        let mut info = ServiceInfo::new(self.service_name(), Some(self.image.clone()));
+        let primary = self.service_name();
+        let mut info = ServiceInfo::new(primary, Some(self.image.clone()));
         info.ports = self.ports.clone();
-        info.volume_targets = self
-            .volumes
-            .iter()
-            .map(|volume| volume.container_path.clone())
-            .collect();
-        source.services.push(info);
+        for volume in &self.volumes {
+            let service = volume.service.as_deref().unwrap_or(primary);
+            if service == primary {
+                info.volume_targets.push(volume.container_path.clone());
+                continue;
+            }
+            if let Some(existing) = source.services.iter_mut().find(|item| item.name == service) {
+                existing.volume_targets.push(volume.container_path.clone());
+                if existing.image.is_none() {
+                    existing.image = volume.image.clone();
+                }
+            } else {
+                let mut item = ServiceInfo::new(service, volume.image.clone());
+                item.volume_targets.push(volume.container_path.clone());
+                source.services.push(item);
+            }
+        }
+        source.services.insert(0, info);
         source
     }
 
@@ -79,91 +101,9 @@ impl Preset {
     }
 }
 
-/// Returns the built-in preset catalog.
-#[must_use]
-pub fn builtin_presets() -> Vec<Preset> {
-    vec![
-        Preset {
-            name: "nextcloud".into(),
-            description: Some("Self-hosted file sync and collaboration platform".into()),
-            image: "nextcloud:latest".into(),
-            service: None,
-            ports: vec![80],
-            volumes: vec![volume("data", "/var/www/html", 33, 33)],
-            env_templates: nextcloud_env_templates(),
-            backup_hook: None,
-        },
-        Preset {
-            name: "jellyfin".into(),
-            description: Some("Media server for movies, shows, and music".into()),
-            image: "jellyfin/jellyfin:latest".into(),
-            service: None,
-            ports: vec![8096],
-            volumes: vec![
-                volume("config", "/config", 1000, 1000),
-                volume("cache", "/cache", 1000, 1000),
-            ],
-            env_templates: Vec::new(),
-            backup_hook: None,
-        },
-        Preset {
-            name: "vaultwarden".into(),
-            description: Some("Lightweight Bitwarden-compatible password vault".into()),
-            image: "vaultwarden/server:latest".into(),
-            service: None,
-            ports: vec![80],
-            volumes: vec![volume("data", "/data", 0, 0)],
-            env_templates: Vec::new(),
-            backup_hook: None,
-        },
-        Preset {
-            name: "portainer".into(),
-            description: Some("Container management interface".into()),
-            image: "portainer/portainer-ce:latest".into(),
-            service: None,
-            ports: vec![9443],
-            volumes: vec![volume("data", "/data", 0, 0)],
-            env_templates: Vec::new(),
-            backup_hook: None,
-        },
-        Preset {
-            name: "immich".into(),
-            description: Some("Photo and video backup platform".into()),
-            image: "ghcr.io/immich-app/immich-server:release".into(),
-            service: None,
-            ports: vec![2283],
-            volumes: vec![volume("data", "/data", 1000, 1000)],
-            env_templates: Vec::new(),
-            backup_hook: Some("pg_dump -U immich immich".into()),
-        },
-        Preset {
-            name: "forgejo".into(),
-            description: Some("Lightweight self-hosted Git service".into()),
-            image: "codeberg.org/forgejo/forgejo:latest".into(),
-            service: None,
-            ports: vec![3000],
-            volumes: vec![volume("data", "/data", 1000, 1000)],
-            env_templates: Vec::new(),
-            backup_hook: None,
-        },
-    ]
-}
+mod builtin;
 
-fn nextcloud_env_templates() -> Vec<PresetEnvTemplate> {
-    vec![
-        env_template("NEXTCLOUD_TRUSTED_DOMAINS", "{hosts}"),
-        env_template("OVERWRITEPROTOCOL", "https"),
-        env_template("OVERWRITECLIURL", "https://{host}"),
-        env_template("TRUSTED_PROXIES", "{proxy_cidr}"),
-    ]
-}
-
-fn env_template(key: &str, template: &str) -> PresetEnvTemplate {
-    PresetEnvTemplate {
-        key: key.into(),
-        template: template.into(),
-    }
-}
+pub use builtin::builtin_presets;
 
 /// Loads custom preset TOML files from `dir`, sorted by filename.
 pub fn load_custom_presets(dir: &Path) -> InspectResult<Vec<Preset>> {
@@ -213,13 +153,4 @@ pub fn find_preset(presets_dir: &Path, name: &str) -> InspectResult<Option<Prese
     Ok(load_all_presets(presets_dir)?
         .into_iter()
         .find(|preset| preset.name == name))
-}
-
-fn volume(host_subpath: &str, container_path: &str, uid: u32, gid: u32) -> PresetVolume {
-    PresetVolume {
-        host_subpath: host_subpath.into(),
-        container_path: container_path.into(),
-        uid: Some(uid),
-        gid: Some(gid),
-    }
 }
