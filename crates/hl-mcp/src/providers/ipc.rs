@@ -1,21 +1,13 @@
 use hl_core::PathLayout;
-use homelab_d::ipc::{IpcRequest, IpcResponse};
+use hl_ipc::ControlClient;
 
-use crate::error::{McpError, McpResult};
+use crate::error::McpResult;
 use crate::providers::ActionExecutor;
 
-#[derive(Debug, Clone)]
-enum IpcEndpoint {
-    #[cfg(unix)]
-    Unix(std::path::PathBuf),
-    #[cfg(not(unix))]
-    Tcp(String),
-}
-
-/// Executes mutating tools by calling the `homelab-d` local IPC endpoint.
+/// Executes mutating tools through the `homelab-d` local IPC endpoint.
 #[derive(Debug, Clone)]
 pub struct IpcActionExecutor {
-    endpoint: IpcEndpoint,
+    client: ControlClient,
 }
 
 impl Default for IpcActionExecutor {
@@ -28,81 +20,32 @@ impl IpcActionExecutor {
     /// Reads the socket or loopback address from the daemon environment.
     #[must_use]
     pub fn from_env() -> Self {
-        #[cfg(unix)]
-        {
-            let path = std::env::var("HOMELAB_D_SOCKET")
-                .unwrap_or_else(|_| homelab_d::ipc::DEFAULT_SOCKET_PATH.to_owned());
-            Self {
-                endpoint: IpcEndpoint::Unix(std::path::PathBuf::from(path)),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let address = std::env::var("HOMELAB_D_IPC_ADDR")
-                .unwrap_or_else(|_| homelab_d::ipc::DEFAULT_IPC_ADDR.to_owned());
-            Self {
-                endpoint: IpcEndpoint::Tcp(address),
-            }
-        }
+        Self::new(ControlClient::from_env())
     }
 
-    fn call(&self, request: IpcRequest) -> McpResult<IpcResponse> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| McpError::Provider(format!("IPC runtime failed: {error}")))?;
-        runtime.block_on(async {
-            #[cfg(unix)]
-            {
-                let IpcEndpoint::Unix(path) = &self.endpoint;
-                let stream = homelab_d::ipc::connect_unix(path)
-                    .await
-                    .map_err(|error| McpError::Provider(error.to_string()))?;
-                homelab_d::ipc::request(stream, &request)
-                    .await
-                    .map_err(|error| McpError::Provider(error.to_string()))
-            }
-            #[cfg(not(unix))]
-            {
-                let IpcEndpoint::Tcp(address) = &self.endpoint;
-                let address = address.parse().map_err(|error| {
-                    McpError::Provider(format!("invalid IPC address '{address}': {error}"))
-                })?;
-                let stream = homelab_d::ipc::connect_tcp(address)
-                    .await
-                    .map_err(|error| McpError::Provider(error.to_string()))?;
-                homelab_d::ipc::request(stream, &request)
-                    .await
-                    .map_err(|error| McpError::Provider(error.to_string()))
-            }
-        })
+    /// Wraps an explicit control client so callers can inject a custom sink.
+    #[must_use]
+    pub fn new(client: ControlClient) -> Self {
+        Self { client }
+    }
+
+    /// Returns the wrapped control client.
+    #[must_use]
+    pub fn client(&self) -> &ControlClient {
+        &self.client
     }
 }
 
 impl ActionExecutor for IpcActionExecutor {
     fn reconcile(&self, _layout: &PathLayout, stack: &str) -> McpResult<String> {
-        let response = self.call(IpcRequest::DeployStack {
-            stack: stack.to_owned(),
-        })?;
-        match response {
-            IpcResponse::Deployed { record } => Ok(format!(
-                "deployed {} digest {} for stack '{stack}'",
-                record.image, record.digest
-            )),
-            IpcResponse::Error { message } => Err(McpError::Provider(message)),
-            other => Err(McpError::Provider(format!(
-                "unexpected IPC response: {other:?}"
-            ))),
-        }
+        let record = self.client.deploy(stack)?;
+        Ok(format!(
+            "deployed {} digest {} for stack '{stack}'",
+            record.image, record.digest
+        ))
     }
 
     fn backup(&self, _layout: &PathLayout) -> McpResult<String> {
-        match self.call(IpcRequest::Backup)? {
-            IpcResponse::Backup { detail } => Ok(detail),
-            IpcResponse::Error { message } => Err(McpError::Provider(message)),
-            other => Err(McpError::Provider(format!(
-                "unexpected IPC response: {other:?}"
-            ))),
-        }
+        Ok(self.client.backup()?)
     }
 }

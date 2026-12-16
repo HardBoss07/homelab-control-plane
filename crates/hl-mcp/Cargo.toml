@@ -20,4 +20,4 @@ zeroize.workspace = true
 hl-core.workspace = true
 hl-log.workspace = true
 hl-secrets.workspace = true
-homelab-d.workspace = true
+hl-ipc.workspace = true

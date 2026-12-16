@@ -29,7 +29,7 @@ pub fn load_seed(layout: &PathLayout) -> McpResult<TotpSeed> {
 
 /// Verifies a 6-digit code against the stored seed at the current time.
 pub fn verify_totp(layout: &PathLayout, manifest: &Manifest, code: &str) -> McpResult<()> {
-    verify_totp_at(layout, manifest, code, homelab_d::clock::now_unix())
+    verify_totp_at(layout, manifest, code, hl_ipc::now_unix())
 }
 
 /// Verifies a 6-digit code at an explicit Unix timestamp.

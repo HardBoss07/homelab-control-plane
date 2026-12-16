@@ -148,7 +148,7 @@ impl McpServer {
                 &issuer,
                 crate::identity::TOTP_ACCOUNT,
                 code.trim(),
-                homelab_d::clock::now_unix(),
+                hl_ipc::now_unix(),
             )
             .map_err(|error| McpError::TotpInvalid(error.to_string()))
     }

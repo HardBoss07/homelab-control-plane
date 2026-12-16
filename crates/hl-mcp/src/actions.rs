@@ -1,6 +1,6 @@
 //! TOTP-gated mutating MCP tools with append-only audit records.
 
-use homelab_d::{AuditEvent, AuditKind, AuditLogger, clock::now_unix};
+use hl_ipc::{AuditEvent, AuditKind, AuditLogger, now_unix};
 use serde_json::{Value, json};
 
 use crate::error::{McpError, McpResult};

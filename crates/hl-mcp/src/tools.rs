@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use hl_core::{DEFAULT_LOG_LINES, Exposure, MAX_LOG_LINES, Manifest};
+use hl_ipc::DaemonState;
 use hl_log::{LogFilter, Severity, parse_log_line};
 use hl_secrets::load_vault;
 use hl_secrets::totp::TOTP_DIGITS;
-use homelab_d::DaemonState;
 use serde_json::{Value, json};
 
 use crate::error::{McpError, McpResult};

@@ -39,8 +39,11 @@ pub enum McpError {
     #[error("log operation failed: {0}")]
     Log(#[from] hl_log::LogError),
 
-    #[error("daemon operation failed: {0}")]
-    Daemon(#[from] homelab_d::DaemonError),
+    #[error("daemon IPC operation failed: {0}")]
+    Ipc(#[from] hl_ipc::IpcError),
+
+    #[error("durable state operation failed: {0}")]
+    Storage(#[from] hl_ipc::StorageError),
 
     #[error("JSON operation failed: {0}")]
     Json(#[from] serde_json::Error),
