@@ -145,13 +145,7 @@ fn preset_env_trusts_every_route_host() -> Result<()> {
     ];
 
     let mut body = Map::new();
-    apply_preset_env(
-        layout,
-        &stack,
-        "nextcloud",
-        Some("example.com"),
-        &mut body,
-    );
+    apply_preset_env(layout, &stack, "nextcloud", Some("example.com"), &mut body);
     let environment = &body["environment"];
     assert_eq!(
         environment["NEXTCLOUD_TRUSTED_DOMAINS"].as_str(),

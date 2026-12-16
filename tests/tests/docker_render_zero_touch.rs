@@ -2,6 +2,8 @@
 
 #[path = "docker_render_zero_touch/merge_regressions.rs"]
 mod merge_regressions;
+#[path = "docker_render_zero_touch/preset_env_regressions.rs"]
+mod preset_env_regressions;
 
 use anyhow::{Context, Result};
 use hl_core::{BuildMode, Exposure, RouteConfig, SourceType, StackConfig, VolumeMapping};

@@ -1,4 +1,5 @@
 use hl_core::{BuildMode, PathLayout, SourceType, StackConfig};
+use hl_inspect::Preset;
 use serde_json::{Map, Value, json};
 
 use super::init_perms::add_init_services;
@@ -16,6 +17,7 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
     if names.is_empty() {
         names.insert(stack_name.to_owned());
     }
+    let preset = stack_preset(layout, stack);
     let routed_names: Vec<String> = if names.len() == 1 {
         names.iter().cloned().collect()
     } else {
@@ -29,9 +31,11 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
     let domain = manifest_domain(layout);
     let mut services = Map::new();
     for (index, service) in names.iter().enumerate() {
-        let mut body = service_body(layout, stack_name, stack, service);
+        let image = service_image(stack, preset.as_ref(), service);
+        let mut body = service_body(layout, stack_name, stack, service, image);
         apply_preset_env(layout, stack, service, domain.as_deref(), &mut body);
-        if index == 0 || routed_names.contains(service) {
+        let companion = is_companion(preset.as_ref(), service);
+        if !companion && (index == 0 || routed_names.contains(service)) {
             body.insert("networks".to_owned(), json!([PROXY_NETWORK]));
         }
         services.insert(service.clone(), Value::Object(body));
@@ -44,15 +48,54 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
     })
 }
 
+fn stack_preset(layout: &PathLayout, stack: &StackConfig) -> Option<Preset> {
+    if stack.source_type != SourceType::Preset {
+        return None;
+    }
+    let name = stack.preset.as_deref()?;
+    hl_inspect::find_preset(&layout.presets_dir(), name)
+        .ok()
+        .flatten()
+}
+
+fn is_companion(preset: Option<&Preset>, service: &str) -> bool {
+    preset.is_some_and(|preset| {
+        preset.service_name() != service
+            && preset
+                .volumes
+                .iter()
+                .any(|volume| volume.service.as_deref() == Some(service))
+    })
+}
+
+fn service_image(stack: &StackConfig, preset: Option<&Preset>, service: &str) -> Option<String> {
+    if stack.source_type != SourceType::Preset {
+        return image_reference(stack);
+    }
+    let companion = preset
+        .filter(|preset| preset.service_name() != service)
+        .and_then(|preset| {
+            preset
+                .volumes
+                .iter()
+                .find(|volume| volume.service.as_deref() == Some(service))
+        })
+        .and_then(|volume| volume.image.clone());
+    companion
+        .or_else(|| stack.image.clone())
+        .or_else(|| preset.map(|preset| preset.image.clone()))
+}
+
 fn service_body(
     layout: &PathLayout,
     stack_name: &str,
     stack: &StackConfig,
     service: &str,
+    image: Option<String>,
 ) -> Map<String, Value> {
     let mut body = Map::new();
 
-    match image_reference(stack) {
+    match image {
         Some(image) => {
             body.insert("image".to_owned(), json!(image));
         }
