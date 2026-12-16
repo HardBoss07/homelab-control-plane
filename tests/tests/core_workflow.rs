@@ -1,5 +1,7 @@
 use anyhow::{Context, Result};
-use hl_core::{BuildMode, Exposure, Manifest, SourceType, atomic_write_secret, atomic_write_str};
+use hl_core::{
+    BuildMode, Exposure, Manifest, SourceType, VolumeMapping, atomic_write_secret, atomic_write_str,
+};
 use homelab_tests::TestEnv;
 
 #[test]
@@ -61,5 +63,21 @@ fn initializes_layout_and_writes_atomically() -> Result<()> {
     atomic_write_secret(&secret_target, b"encrypted-bytes")?;
     assert!(secret_target.is_file());
 
+    Ok(())
+}
+
+#[test]
+fn ensure_stack_volume_dirs_creates_dirs_for_unprivileged_runs() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let volumes = vec![VolumeMapping {
+        container_service: "web".to_owned(),
+        container_path: "/var/www/html".to_owned(),
+        host_subpath: "data".to_owned(),
+        uid: Some(12345),
+        gid: Some(12345),
+    }];
+    layout.ensure_stack_volume_dirs("unprivileged", &volumes)?;
+    assert!(layout.stack_data_dir("unprivileged").join("data").is_dir());
     Ok(())
 }
