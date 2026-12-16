@@ -49,6 +49,7 @@ pub fn make_manifest() -> Manifest {
             domain: "example.com".into(),
             tailscale_ip: "100.64.0.1".into(),
             proxy_network: "proxy-net".into(),
+            proxy_cidr: None,
         },
         ingress: IngressConfig {
             provider: "cloudflare".into(),

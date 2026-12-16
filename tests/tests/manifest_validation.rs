@@ -33,6 +33,7 @@ fn manifest_with_volumes(volumes: Vec<VolumeMapping>) -> Manifest {
             domain: "example.com".to_owned(),
             tailscale_ip: "100.64.0.1".to_owned(),
             proxy_network: "proxy-net".to_owned(),
+            proxy_cidr: None,
         },
         ingress: IngressConfig {
             provider: "cloudflare".to_owned(),
@@ -46,6 +47,26 @@ fn manifest_with_volumes(volumes: Vec<VolumeMapping>) -> Manifest {
         },
         backup: Default::default(),
         stacks,
+    }
+}
+
+#[test]
+fn validates_optional_proxy_cidr() {
+    let mut manifest = manifest_with_volumes(Vec::new());
+    assert!(manifest.validate().is_ok());
+
+    manifest.node.proxy_cidr = Some("10.89.0.0/16".to_owned());
+    assert!(manifest.validate().is_ok());
+
+    manifest.node.proxy_cidr = Some("fd00::/64".to_owned());
+    assert!(manifest.validate().is_ok());
+
+    for invalid in ["10.89.0.0/33", "not-a-cidr", "10.89.0.0"] {
+        manifest.node.proxy_cidr = Some(invalid.to_owned());
+        assert!(
+            manifest.validate().is_err(),
+            "{invalid} must be rejected as a CIDR"
+        );
     }
 }
 

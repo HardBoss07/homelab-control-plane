@@ -98,6 +98,7 @@ pub fn test_manifest(auto_deploy: bool) -> Manifest {
             domain: "example.com".to_owned(),
             tailscale_ip: "100.64.0.1".to_owned(),
             proxy_network: "proxy-net".to_owned(),
+            proxy_cidr: None,
         },
         ingress: IngressConfig {
             provider: "cloudflare".to_owned(),

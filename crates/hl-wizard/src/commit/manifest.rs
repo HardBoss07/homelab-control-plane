@@ -16,6 +16,7 @@ pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
         domain: require(&data.root_domain, "root domain")?.to_owned(),
         tailscale_ip: require(&data.tailscale_ip, "Tailscale IP")?.to_owned(),
         proxy_network: DEFAULT_PROXY_NETWORK.to_owned(),
+        proxy_cidr: None,
     };
 
     let backup = data.restic_repository.as_ref().map(|_| BackupConfig {

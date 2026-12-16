@@ -4,6 +4,10 @@ use std::net::{Ipv4Addr, SocketAddr};
 
 use crate::error::{CoreError, CoreResult};
 
+mod cidr;
+
+pub use cidr::validate_cidr;
+
 /// Longest DNS name permitted by the RFC.
 pub const MAX_HOSTNAME_LEN: usize = 253;
 /// Longest DNS label permitted by the RFC.

@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, CoreResult};
 use crate::fs_atomic::sha256_hex;
 use crate::validation::{
-    validate_cgnat_ip, validate_cron, validate_email, validate_hostname, validate_port,
-    validate_stack_name, validate_volume_path,
+    validate_cgnat_ip, validate_cidr, validate_cron, validate_email, validate_hostname,
+    validate_port, validate_stack_name, validate_volume_path,
 };
 
 use self::route::Exposure;
@@ -22,6 +22,9 @@ pub struct NodeConfig {
     pub domain: String,
     pub tailscale_ip: String,
     pub proxy_network: String,
+    /// CIDR of the Docker bridge pool trusted by reverse-proxied presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_cidr: Option<String>,
 }
 
 /// Edge ingress and DNS provider configuration referencing `vault.age` keys.
@@ -129,6 +132,9 @@ impl Manifest {
         }
         validate_hostname(&self.node.domain)?;
         validate_cgnat_ip(&self.node.tailscale_ip)?;
+        if let Some(cidr) = &self.node.proxy_cidr {
+            validate_cidr(cidr)?;
+        }
         for email in &self.ingress.access_emails {
             validate_email(email)?;
         }
