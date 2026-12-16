@@ -102,4 +102,3 @@ pub struct AccessApplication {
     pub name: String,
     pub domain: String,
 }
-
