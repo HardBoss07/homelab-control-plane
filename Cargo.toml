@@ -8,6 +8,7 @@ members = [
     "crates/hl-docker",
     "crates/hl-ingress",
     "crates/hl-backup",
+    "crates/hl-ipc",
     "crates/hl-mcp",
     "crates/homelab-d",
     "crates/hl-cli",
@@ -25,6 +26,7 @@ default-members = [
     "crates/hl-docker",
     "crates/hl-ingress",
     "crates/hl-backup",
+    "crates/hl-ipc",
     "crates/hl-mcp",
     "crates/homelab-d",
     "crates/hl-cli",
@@ -59,6 +61,7 @@ hl-secrets = { path = "crates/hl-secrets" }
 hl-docker = { path = "crates/hl-docker" }
 hl-ingress = { path = "crates/hl-ingress" }
 hl-backup = { path = "crates/hl-backup" }
+hl-ipc = { path = "crates/hl-ipc" }
 hl-mcp = { path = "crates/hl-mcp" }
 hl-log = { path = "crates/hl-log" }
 hl-tui = { path = "crates/hl-tui" }
