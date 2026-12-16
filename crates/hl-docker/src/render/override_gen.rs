@@ -1,6 +1,8 @@
 use hl_core::{PathLayout, StackConfig};
 use serde_json::{Map, Value, json};
 
+use super::init_perms::add_init_services;
+use super::preset_env::{apply_preset_env, manifest_domain};
 use super::yaml::{
     PROXY_NETWORK, referenced_services, routed_services, service_env_file, service_volumes,
 };
@@ -12,6 +14,7 @@ use super::yaml::{
 #[must_use]
 pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfig) -> Value {
     let routed = routed_services(stack);
+    let domain = manifest_domain(layout);
     let mut services = Map::new();
 
     for service in referenced_services(stack) {
@@ -27,6 +30,8 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
             body.insert("user".to_owned(), Value::String(user));
         }
 
+        apply_preset_env(layout, stack, &service, domain.as_deref(), &mut body);
+
         if routed.contains(&service) {
             body.insert(
                 "networks".to_owned(),
@@ -36,6 +41,8 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
 
         services.insert(service, Value::Object(body));
     }
+
+    add_init_services(layout, stack_name, stack, &mut services);
 
     if services.is_empty() {
         services.insert(

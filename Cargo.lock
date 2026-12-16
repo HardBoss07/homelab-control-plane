@@ -1137,6 +1137,7 @@ dependencies = [
  "bollard",
  "futures-util",
  "hl-core",
+ "hl-inspect",
  "serde",
  "serde_json",
  "serde_yaml_ng",

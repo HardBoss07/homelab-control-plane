@@ -1,6 +1,8 @@
 use hl_core::{BuildMode, PathLayout, SourceType, StackConfig};
 use serde_json::{Map, Value, json};
 
+use super::init_perms::add_init_services;
+use super::preset_env::{apply_preset_env, manifest_domain};
 use super::yaml::{
     PROXY_NETWORK, host_path, proxy_network_mapping, referenced_services, routed_services,
     service_env_file, service_volumes,
@@ -24,14 +26,17 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
             .collect()
     };
 
+    let domain = manifest_domain(layout);
     let mut services = Map::new();
     for (index, service) in names.iter().enumerate() {
         let mut body = service_body(layout, stack_name, stack, service);
+        apply_preset_env(layout, stack, service, domain.as_deref(), &mut body);
         if index == 0 || routed_names.contains(service) {
             body.insert("networks".to_owned(), json!([PROXY_NETWORK]));
         }
         services.insert(service.clone(), Value::Object(body));
     }
+    add_init_services(layout, stack_name, stack, &mut services);
 
     json!({
         "services": Value::Object(services),

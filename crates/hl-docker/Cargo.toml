@@ -17,3 +17,4 @@ bollard.workspace = true
 tokio.workspace = true
 futures-util.workspace = true
 hl-core.workspace = true
+hl-inspect.workspace = true
