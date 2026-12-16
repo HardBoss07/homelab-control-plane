@@ -86,7 +86,7 @@ pub fn write_stubs(directory: &Path) -> Result<()> {
     write_stub(
         directory,
         "stat",
-        "#!/usr/bin/env bash\nprintf '600 homelab:homelab\\n'\n",
+        "#!/usr/bin/env bash\ncase \"${*: -1}\" in\n  */letsencrypt) printf '755\\n' ;;\n  *) printf '600 homelab:homelab\\n' ;;\nesac\n",
     )?;
     write_stub(
         directory,

@@ -89,6 +89,72 @@ fn manifest_parser_classifies_routes_and_env_stacks() -> Result<()> {
 }
 
 #[test]
+fn unset_homelab_root_never_triggers_unbound_variable() -> Result<()> {
+    let script = script_path()?;
+    let text = std::fs::read_to_string(&script)?;
+    for line in text.lines() {
+        assert!(
+            !line.contains("$HOMELAB_ROOT"),
+            "HOMELAB_ROOT must use a default expansion in: {line}"
+        );
+    }
+    if !bash_available() {
+        return Ok(());
+    }
+
+    let temp = tempfile::TempDir::new()?;
+    let stubs = temp.path().join("stubs");
+    let logs = temp.path().join("logs");
+    let env_dir = temp.path().join("env");
+    std::fs::create_dir_all(&stubs)?;
+    std::fs::create_dir_all(&logs)?;
+    std::fs::create_dir_all(&env_dir)?;
+    stubs::write_stubs(&stubs)?;
+
+    let output = if cfg!(windows) && support::wsl_bash() {
+        let command = format!(
+            "unset HOMELAB_ROOT; export PATH={}:/usr/local/bin:/usr/bin:/bin; export HOMELAB_RUNTIME_ENV_DIR={}; exec bash {} --log-dir {} --json --continue",
+            support::to_bash_path(&stubs),
+            support::to_bash_path(&env_dir),
+            support::to_bash_path(&script),
+            support::to_bash_path(&logs),
+        );
+        Command::new("bash")
+            .arg("-lc")
+            .arg(command)
+            .env_remove("HOMELAB_ROOT")
+            .output()
+            .context("run verify-live.sh without HOMELAB_ROOT")?
+    } else {
+        let existing_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut entries = vec![stubs.clone()];
+        entries.extend(std::env::split_paths(&existing_path));
+        let combined_path = std::env::join_paths(entries)?;
+        let mut command = Command::new("bash");
+        command
+            .arg(&script)
+            .args(["--log-dir"])
+            .arg(&logs)
+            .args(["--json", "--continue"])
+            .env_remove("HOMELAB_ROOT")
+            .env("HOMELAB_RUNTIME_ENV_DIR", &env_dir)
+            .env("PATH", combined_path);
+        if let Some(python) = python_program() {
+            command.env("HOMELAB_VERIFY_PYTHON", python);
+        }
+        command
+            .output()
+            .context("run verify-live.sh without HOMELAB_ROOT")?
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("unbound variable"),
+        "verify-live.sh aborted on an unset variable:\n{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
 fn stubbed_run_writes_redacted_log_and_debrief() -> Result<()> {
     if !bash_available() || python_program().is_none() {
         return Ok(());
