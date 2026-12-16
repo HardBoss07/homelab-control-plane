@@ -1,12 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
-use hl_core::{BuildMode, Exposure, PathLayout, SourceType, VolumeMapping};
+use hl_core::{BuildMode, Exposure, PathLayout, SourceType};
 use hl_inspect::InspectedSource;
 use hl_wizard::{AddStackData, WizardEvent, WizardStep};
 
 use crate::prompts::Prompt;
 use crate::wizard::source;
+
+mod volumes;
 
 /// Converts the current add-stack step into a wizard event after prompting the user.
 pub fn next_event(
@@ -20,7 +22,7 @@ pub fn next_event(
         WizardStep::ServiceSelection => service_selected(data, layout, prompt),
         WizardStep::ExposureTier => exposure_selected(prompt),
         WizardStep::ScopedSecrets => scoped_secrets(data, layout, prompt),
-        WizardStep::VolumeMapping => volume_mapping(data, layout, prompt),
+        WizardStep::VolumeMapping => volumes::volume_mapping(data, layout, prompt),
         WizardStep::BackupHook => {
             let raw = prompt.text("Database dump pre-hook (blank to skip)", None)?;
             let hook = raw.trim();
@@ -180,81 +182,6 @@ fn scoped_secrets(
         }
     }
     Ok(WizardEvent::SecretsProvided { secrets })
-}
-
-fn volume_mapping(
-    data: &AddStackData,
-    layout: &PathLayout,
-    prompt: &mut dyn Prompt,
-) -> Result<WizardEvent> {
-    let inspected = source::inspected(data, layout)?;
-    let mut targets = BTreeSet::new();
-    for service in &inspected.services {
-        for target in &service.volume_targets {
-            targets.insert(format!("{}:{target}", service.name));
-        }
-    }
-    if targets.is_empty() {
-        prompt.message("No volume mounts were discovered for this stack.")?;
-        return Ok(WizardEvent::VolumesSelected {
-            volumes: Vec::new(),
-        });
-    }
-
-    let candidates = targets.into_iter().collect::<Vec<_>>();
-    let chosen = prompt.multi_select("Persist these container paths", &candidates)?;
-    let mut volumes = Vec::new();
-    for index in chosen {
-        let Some(candidate) = candidates.get(index) else {
-            continue;
-        };
-        let Some((service, target)) = candidate.split_once(':') else {
-            continue;
-        };
-        let uid = prompt_optional_u32(
-            prompt,
-            &format!("Optional UID for {service}:{target} (leave blank for default)"),
-        )?;
-        let gid = if uid.is_some() {
-            prompt_optional_u32(
-                prompt,
-                &format!("Optional GID for {service}:{target} (leave blank for default)"),
-            )?
-        } else {
-            None
-        };
-        volumes.push(VolumeMapping {
-            container_service: service.to_owned(),
-            container_path: target.to_owned(),
-            host_subpath: host_subpath(target),
-            uid,
-            gid,
-        });
-    }
-    Ok(WizardEvent::VolumesSelected { volumes })
-}
-
-fn prompt_optional_u32(prompt: &mut dyn Prompt, label: &str) -> Result<Option<u32>> {
-    loop {
-        let raw = prompt.text(label, None)?;
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        match trimmed.parse::<u32>() {
-            Ok(value) => return Ok(Some(value)),
-            Err(_) => prompt.message("Please enter a valid non-negative integer or leave blank.")?,
-        }
-    }
-}
-
-fn host_subpath(container_path: &str) -> String {
-    let cleaned = container_path.trim_matches('/').replace('/', "-");
-    if cleaned.is_empty() {
-        "data".to_owned()
-    } else {
-        cleaned
-    }
 }
 
 fn pick(prompt: &mut dyn Prompt, label: &str, options: &[&str]) -> Result<usize> {

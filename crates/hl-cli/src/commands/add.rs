@@ -22,7 +22,8 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
             "Resumed and committed the '{}' stack.",
             engine.session().flow_label()
         ))?;
-        return Ok(());
+        let stack_name = stack_name(&engine);
+        return offer_apply(layout, prompt, &stack_name).await;
     }
 
     let mut engine =
@@ -30,6 +31,25 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     wizard::drive(&mut engine, layout, prompt, Some(&vault)).await?;
     engine.commit(&identity)?;
     prompt.message("Stack committed to homelab.toml and the encrypted vault.")?;
+    let stack_name = stack_name(&engine);
+    offer_apply(layout, prompt, &stack_name).await
+}
+
+fn stack_name(engine: &WizardEngine) -> String {
+    engine
+        .session()
+        .add_stack_data()
+        .and_then(|data| data.stack_name.clone())
+        .unwrap_or_else(|| "stack".to_owned())
+}
+
+async fn offer_apply(layout: &PathLayout, prompt: &mut dyn Prompt, stack_name: &str) -> Result<()> {
+    if prompt.confirm_default(
+        &format!("Apply configuration and start {stack_name} now?"),
+        true,
+    )? {
+        crate::commands::apply::run_apply(layout, prompt, false).await?;
+    }
     Ok(())
 }
 

@@ -18,6 +18,7 @@ pub enum Reply {
 pub struct ScriptedPrompt {
     responses: VecDeque<Reply>,
     messages: Vec<String>,
+    text_calls: Vec<(String, Option<String>)>,
 }
 
 impl ScriptedPrompt {
@@ -25,6 +26,7 @@ impl ScriptedPrompt {
         Self {
             responses: responses.into(),
             messages: Vec::new(),
+            text_calls: Vec::new(),
         }
     }
 
@@ -37,10 +39,19 @@ impl ScriptedPrompt {
     pub fn messages(&self) -> String {
         self.messages.join("\n")
     }
+
+    pub fn default_for(&self, label_prefix: &str) -> Option<String> {
+        self.text_calls
+            .iter()
+            .find(|(label, _)| label.starts_with(label_prefix))
+            .and_then(|(_, default)| default.clone())
+    }
 }
 
 impl hl_cli::prompts::Prompt for ScriptedPrompt {
-    fn text(&mut self, label: &str, _default: Option<&str>) -> Result<String> {
+    fn text(&mut self, label: &str, default: Option<&str>) -> Result<String> {
+        self.text_calls
+            .push((label.to_owned(), default.map(str::to_owned)));
         match self.next()? {
             Reply::Text(value) => Ok(value),
             _ => bail!("expected text for {label}"),
@@ -103,6 +114,7 @@ pub fn add_script() -> ScriptedPrompt {
         Reply::Text(String::new()),
         Reply::Text(String::new()),
         Reply::Confirm(true),
+        Reply::Confirm(false),
     ])
 }
 

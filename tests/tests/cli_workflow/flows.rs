@@ -101,6 +101,10 @@ async fn add_preset_stack_writes_route_volume_and_compose() -> Result<()> {
     assert_eq!(report.stacks, vec!["media".to_owned()]);
     assert_eq!(report.env_files, 1);
     assert!(hl_docker::standalone_file_path(layout, "media").is_file());
+    assert!(
+        layout.stack_data_dir("media").join("cache").is_dir(),
+        "apply must create stack volume directories before Compose starts"
+    );
     let env_file = layout.runtime_env_dir().join("media.env");
     assert!(
         env_file.is_file(),
@@ -206,5 +210,39 @@ async fn rollback_pins_the_recorded_digest_from_state() -> Result<()> {
         "rollback must pin the recorded digest, got:\n{compose}"
     );
     assert!(prompt.messages().contains("Pinned stack 'media'"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn add_apply_confirmation_creates_stack_volume_directory() -> Result<()> {
+    let (env, _) = initialized()?;
+    let layout = env.layout();
+    let mut prompt = ScriptedPrompt::new(vec![
+        Reply::Select(1),
+        Reply::Text("media".into()),
+        Reply::Text("jellyfin".into()),
+        Reply::Multi(vec![0]),
+        Reply::Select(0),
+        Reply::Select(2),
+        Reply::Text("media".into()),
+        Reply::Confirm(false),
+        Reply::Multi(vec![0]),
+        Reply::Text(String::new()),
+        Reply::Text(String::new()),
+        Reply::Confirm(true),
+        Reply::Confirm(true),
+    ]);
+    // Container startup fails when no Docker Engine is reachable, but render
+    // creates the stack volume directories before that step.
+    let _ = add::run(layout, &mut prompt).await;
+    assert!(
+        layout.stack_data_dir("media").join("cache").is_dir(),
+        "confirming apply in hl-cli add must render and create stack volume directories"
+    );
+    assert!(
+        prompt
+            .messages()
+            .contains("Rendered 1 stack(s), 1 scoped .env file(s), and Traefik dynamic.yml.")
+    );
     Ok(())
 }

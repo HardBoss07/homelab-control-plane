@@ -38,6 +38,7 @@ pub fn render_runtime(
     let mut warnings = Vec::new();
 
     for (name, stack) in &manifest.stacks {
+        layout.ensure_stack_volume_dirs(name, &stack.volumes)?;
         let (strategy, yaml) = render_compose_yaml(layout, name, stack)?;
         let target = match strategy {
             ComposeStrategy::Override => override_file_path(layout, name),

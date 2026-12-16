@@ -83,6 +83,7 @@ impl StackDeployer for DockerDeployer {
             return deploy_local(layout, stack_name, stack, None).await;
         }
 
+        layout.ensure_stack_volume_dirs(stack_name, &stack.volumes)?;
         write_stack_compose(layout, stack_name, stack)?;
         let invocation = resolve_invocation(layout, stack_name, stack);
         run_compose(&invocation, ComposeAction::Pull).await?;

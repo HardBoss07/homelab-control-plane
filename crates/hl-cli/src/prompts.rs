@@ -19,6 +19,12 @@ pub trait Prompt {
     /// Asks a yes/no question.
     fn confirm(&mut self, label: &str) -> Result<bool>;
 
+    /// Asks a yes/no question with an explicit default answer.
+    fn confirm_default(&mut self, label: &str, default: bool) -> Result<bool> {
+        let _ = default;
+        self.confirm(label)
+    }
+
     /// Shows informational output, such as a TOTP QR code.
     fn message(&mut self, text: &str) -> Result<()>;
 }
@@ -65,6 +71,13 @@ impl Prompt for TerminalPrompt {
 
     fn confirm(&mut self, label: &str) -> Result<bool> {
         Confirm::new(label)
+            .prompt()
+            .with_context(|| format!("failed to confirm {label}"))
+    }
+
+    fn confirm_default(&mut self, label: &str, default: bool) -> Result<bool> {
+        Confirm::new(label)
+            .with_default(default)
             .prompt()
             .with_context(|| format!("failed to confirm {label}"))
     }

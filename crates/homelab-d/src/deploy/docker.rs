@@ -20,6 +20,7 @@ pub(super) async fn deploy_local(
         }
         None => git_sync::fast_forward(layout, stack_name, stack.branch.as_deref()).await?,
     };
+    layout.ensure_stack_volume_dirs(stack_name, &stack.volumes)?;
     write_stack_compose(layout, stack_name, stack)?;
     let invocation = resolve_invocation(layout, stack_name, stack);
     run_compose(&invocation, ComposeAction::Build).await?;
