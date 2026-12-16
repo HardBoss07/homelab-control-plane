@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{InspectError, InspectResult};
-use crate::model::{InspectedSource, ServiceInfo, SourceStrategy};
+use crate::model::{ContainerUser, InspectedSource, ServiceInfo, SourceStrategy};
 
 /// Candidate filenames for a build definition, in priority order.
 pub const DOCKERFILE_NAMES: [&str; 2] = ["Dockerfile", "Containerfile"];
@@ -29,8 +29,68 @@ pub fn parse_dockerfile_str(contents: &str) -> InspectResult<InspectedSource> {
     let mut inspected = InspectedSource::new(SourceStrategy::DockerfileRepo);
     let mut service = ServiceInfo::new("app", None);
     service.ports = exposed_ports(contents);
+    service.volume_targets = volume_targets(contents);
+    service.user = parse_user(contents);
     inspected.services.push(service);
     Ok(inspected)
+}
+
+/// Extracts absolute container paths declared by `VOLUME`, in declaration order.
+fn volume_targets(contents: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    for instruction in logical_instructions(contents) {
+        let Some(rest) = strip_keyword(&instruction, "VOLUME") else {
+            continue;
+        };
+        let list = rest.trim().trim_start_matches('[').trim_end_matches(']');
+        for token in list.split([',', ' ']) {
+            let target = token.trim().trim_matches('"').trim();
+            if target.starts_with('/') && !targets.iter().any(|existing| existing == target) {
+                targets.push(target.to_owned());
+            }
+        }
+    }
+    targets
+}
+
+/// Extracts the effective `USER` directive as a numeric UID and optional GID.
+///
+/// Unknown non-numeric names return `None` so callers fall back to defaults.
+#[must_use]
+pub fn parse_user(contents: &str) -> Option<ContainerUser> {
+    let mut effective = None;
+    for instruction in logical_instructions(contents) {
+        if strip_keyword(&instruction, "FROM").is_some() {
+            effective = None;
+        } else if let Some(user) = strip_keyword(&instruction, "USER") {
+            effective = Some(user.to_owned());
+        }
+    }
+    let effective = effective?;
+    let spec = effective.split_whitespace().next().unwrap_or("");
+    let (user, group) = match spec.split_once(':') {
+        Some((user, group)) => (user, Some(group)),
+        None => (spec, None),
+    };
+    let uid = numeric_or_named_uid(user)?;
+    let gid = match group {
+        Some(group) => Some(numeric_or_named_uid(group)?),
+        None => None,
+    };
+    Some(ContainerUser { uid, gid })
+}
+
+fn numeric_or_named_uid(value: &str) -> Option<u32> {
+    if let Ok(uid) = value.parse::<u32>() {
+        return Some(uid);
+    }
+    match value {
+        "www-data" => Some(33),
+        "root" => Some(0),
+        "node" => Some(1000),
+        "postgres" | "mysql" | "mariadb" | "redis" => Some(999),
+        _ => None,
+    }
 }
 
 /// Extracts container ports declared by `EXPOSE`, including line continuations.

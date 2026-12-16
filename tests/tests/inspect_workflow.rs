@@ -2,6 +2,8 @@
 
 #[path = "inspect_workflow/compose_scanner.rs"]
 mod compose_scanner;
+#[path = "inspect_workflow/dockerfile_user.rs"]
+mod dockerfile_user;
 
 use anyhow::Result;
 use hl_inspect::{
@@ -180,6 +182,13 @@ fn preset_catalog_loads_builtin_and_custom_presets() -> Result<()> {
     let builtins = builtin_presets();
     assert!(builtins.iter().any(|preset| preset.name == "vaultwarden"));
     assert!(builtins.iter().any(|preset| preset.name == "immich"));
+    let nextcloud = builtins
+        .iter()
+        .find(|preset| preset.name == "nextcloud")
+        .expect("nextcloud preset");
+    assert_eq!(nextcloud.volumes[0].uid, Some(33));
+    assert_eq!(nextcloud.volumes[0].gid, Some(33));
+    assert_eq!(nextcloud.env_templates.len(), 4);
 
     let env = TestEnv::new()?;
     let custom_path = env.layout().presets_dir().join("custom_app.toml");

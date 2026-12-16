@@ -10,6 +10,17 @@ use crate::model::{InspectedSource, ServiceInfo, SourceStrategy};
 pub struct PresetVolume {
     pub host_subpath: String,
     pub container_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gid: Option<u32>,
+}
+
+/// Reverse-proxy environment variable template declared by a preset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresetEnvTemplate {
+    pub key: String,
+    pub template: String,
 }
 
 /// Reusable blueprint for a vendored service or container image.
@@ -25,6 +36,8 @@ pub struct Preset {
     pub ports: Vec<u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub volumes: Vec<PresetVolume>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_templates: Vec<PresetEnvTemplate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_hook: Option<String>,
 }
@@ -76,7 +89,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             image: "nextcloud:latest".into(),
             service: None,
             ports: vec![80],
-            volumes: vec![volume("data", "/var/www/html")],
+            volumes: vec![volume("data", "/var/www/html", 33, 33)],
+            env_templates: nextcloud_env_templates(),
             backup_hook: None,
         },
         Preset {
@@ -85,7 +99,11 @@ pub fn builtin_presets() -> Vec<Preset> {
             image: "jellyfin/jellyfin:latest".into(),
             service: None,
             ports: vec![8096],
-            volumes: vec![volume("config", "/config"), volume("cache", "/cache")],
+            volumes: vec![
+                volume("config", "/config", 1000, 1000),
+                volume("cache", "/cache", 1000, 1000),
+            ],
+            env_templates: Vec::new(),
             backup_hook: None,
         },
         Preset {
@@ -94,7 +112,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             image: "vaultwarden/server:latest".into(),
             service: None,
             ports: vec![80],
-            volumes: vec![volume("data", "/data")],
+            volumes: vec![volume("data", "/data", 0, 0)],
+            env_templates: Vec::new(),
             backup_hook: None,
         },
         Preset {
@@ -103,7 +122,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             image: "portainer/portainer-ce:latest".into(),
             service: None,
             ports: vec![9443],
-            volumes: vec![volume("data", "/data")],
+            volumes: vec![volume("data", "/data", 0, 0)],
+            env_templates: Vec::new(),
             backup_hook: None,
         },
         Preset {
@@ -112,7 +132,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             image: "ghcr.io/immich-app/immich-server:release".into(),
             service: None,
             ports: vec![2283],
-            volumes: vec![volume("data", "/data")],
+            volumes: vec![volume("data", "/data", 1000, 1000)],
+            env_templates: Vec::new(),
             backup_hook: Some("pg_dump -U immich immich".into()),
         },
         Preset {
@@ -121,10 +142,27 @@ pub fn builtin_presets() -> Vec<Preset> {
             image: "codeberg.org/forgejo/forgejo:latest".into(),
             service: None,
             ports: vec![3000],
-            volumes: vec![volume("data", "/data")],
+            volumes: vec![volume("data", "/data", 1000, 1000)],
+            env_templates: Vec::new(),
             backup_hook: None,
         },
     ]
+}
+
+fn nextcloud_env_templates() -> Vec<PresetEnvTemplate> {
+    vec![
+        env_template("NEXTCLOUD_TRUSTED_DOMAINS", "{hosts}"),
+        env_template("OVERWRITEPROTOCOL", "https"),
+        env_template("OVERWRITECLIURL", "https://{host}"),
+        env_template("TRUSTED_PROXIES", "{proxy_cidr}"),
+    ]
+}
+
+fn env_template(key: &str, template: &str) -> PresetEnvTemplate {
+    PresetEnvTemplate {
+        key: key.into(),
+        template: template.into(),
+    }
 }
 
 /// Loads custom preset TOML files from `dir`, sorted by filename.
@@ -177,9 +215,11 @@ pub fn find_preset(presets_dir: &Path, name: &str) -> InspectResult<Option<Prese
         .find(|preset| preset.name == name))
 }
 
-fn volume(host_subpath: &str, container_path: &str) -> PresetVolume {
+fn volume(host_subpath: &str, container_path: &str, uid: u32, gid: u32) -> PresetVolume {
     PresetVolume {
         host_subpath: host_subpath.into(),
         container_path: container_path.into(),
+        uid: Some(uid),
+        gid: Some(gid),
     }
 }

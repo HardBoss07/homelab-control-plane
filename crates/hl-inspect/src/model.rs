@@ -46,6 +46,14 @@ impl DatabaseEngine {
     }
 }
 
+/// Numeric container user discovered from a Dockerfile `USER` directive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerUser {
+    pub uid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gid: Option<u32>,
+}
+
 /// Container service discovered in an upstream Compose file or preset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceInfo {
@@ -61,6 +69,8 @@ pub struct ServiceInfo {
     pub volume_sources: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database: Option<DatabaseEngine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<ContainerUser>,
 }
 
 impl ServiceInfo {
@@ -75,6 +85,7 @@ impl ServiceInfo {
             volume_targets: Vec::new(),
             volume_sources: Vec::new(),
             database,
+            user: None,
         }
     }
 }
