@@ -26,6 +26,18 @@ pub struct ApplyReport {
     pub warnings: Vec<String>,
 }
 
+/// Loads the vault when it exists and returns an empty vault otherwise.
+///
+/// A missing `vault.age` must not require an age identity, so the identity
+/// load stays inside the existing-vault branch.
+fn load_vault(layout: &PathLayout) -> Result<VaultData> {
+    if !layout.vault_path().is_file() {
+        return Ok(VaultData::new());
+    }
+    let identity = load_identity(layout)?;
+    Ok(hl_secrets::load_vault_or_default(layout, &identity)?)
+}
+
 /// Renders Compose files, scoped `.env` files, and `dynamic.yml` without touching containers.
 pub fn render_runtime(
     layout: &PathLayout,
@@ -85,8 +97,7 @@ pub fn render_runtime(
 /// Reconciles local runtime files and starts every stack unless `no_start` is set.
 pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: bool) -> Result<()> {
     let manifest = read_manifest(layout)?;
-    let identity = load_identity(layout)?;
-    let vault = hl_secrets::load_vault_or_default(layout, &identity)?;
+    let vault = load_vault(layout)?;
 
     let report = render_runtime(layout, &manifest, &vault)?;
     for warning in &report.warnings {

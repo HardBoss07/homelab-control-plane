@@ -42,7 +42,7 @@ pub async fn run(layout: &PathLayout, json: bool, detailed_exitcode: bool) -> Re
     let manifest = read_manifest(layout)?;
     let vault = load_vault(layout)?;
     let report = build(layout, &manifest, &vault).await?;
-    println!("{}", render(&report, json));
+    println!("{}", render(&report, json)?);
     if detailed_exitcode && report.changed {
         Ok(EXIT_CHANGED)
     } else {
@@ -70,10 +70,12 @@ pub async fn build(
 }
 
 /// Renders the plan as human-readable text or pretty JSON.
-#[must_use]
-pub fn render(report: &PlanReport, json: bool) -> String {
+///
+/// Serialization failures propagate so a JSON request never prints an empty
+/// document in place of the plan.
+pub fn render(report: &PlanReport, json: bool) -> Result<String> {
     if json {
-        return serde_json::to_string_pretty(report).unwrap_or_default();
+        return Ok(serde_json::to_string_pretty(report)?);
     }
     let mut lines = Vec::new();
     lines.push(format!(
@@ -128,7 +130,7 @@ pub fn render(report: &PlanReport, json: bool) -> String {
     } else {
         "Plan: no changes.".to_owned()
     });
-    lines.join("\n")
+    Ok(lines.join("\n"))
 }
 
 fn flag(changed: bool) -> &'static str {

@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use hl_cli::commands::{apply, plan};
+use hl_cli::prompts::Prompt;
 use hl_core::{
     BuildMode, Exposure, IngressConfig, Manifest, NodeConfig, RouteConfig, SourceType, StackConfig,
 };
@@ -9,6 +10,7 @@ use hl_secrets::VaultData;
 use homelab_tests::TestEnv;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use zeroize::Zeroizing;
 
 fn manifest() -> Manifest {
     let mut stacks = BTreeMap::new();
@@ -83,14 +85,14 @@ async fn plan_is_read_only_and_reports_pending_recreations() -> Result<()> {
         "plan must not write compose files"
     );
 
-    let json: Value = serde_json::from_str(&plan::render(&first, true))?;
+    let json: Value = serde_json::from_str(&plan::render(&first, true)?)?;
     assert_eq!(json["changed"].as_bool(), Some(true));
 
     apply::render_runtime(layout, &manifest, &vault)?;
     let second = plan::build(layout, &manifest, &vault).await?;
     assert!(!second.changed, "rendered runtime must match the plan");
     assert!(second.ingress.current_present);
-    let text = plan::render(&second, false);
+    let text = plan::render(&second, false)?;
     assert!(text.contains("no changes"));
     Ok(())
 }
@@ -124,6 +126,62 @@ async fn plan_runs_without_vault_or_identity() -> Result<()> {
     assert!(
         !hl_cli::identity::identity_path(layout).exists(),
         "plan must not require an age identity when the vault is absent"
+    );
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+struct SilentPrompt {
+    messages: Vec<String>,
+}
+
+impl Prompt for SilentPrompt {
+    fn text(&mut self, _label: &str, default: Option<&str>) -> Result<String> {
+        Ok(default.unwrap_or_default().to_owned())
+    }
+
+    fn password(&mut self, _label: &str) -> Result<Zeroizing<String>> {
+        Ok(Zeroizing::new(String::new()))
+    }
+
+    fn select(&mut self, _label: &str, _options: &[String]) -> Result<usize> {
+        Ok(0)
+    }
+
+    fn multi_select(&mut self, _label: &str, _options: &[String]) -> Result<Vec<usize>> {
+        Ok(Vec::new())
+    }
+
+    fn confirm(&mut self, _label: &str) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn message(&mut self, text: &str) -> Result<()> {
+        self.messages.push(text.to_owned());
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn apply_runs_without_vault_or_identity() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    std::fs::write(layout.manifest_path(), manifest().to_toml_string()?)?;
+    let mut prompt = SilentPrompt::default();
+
+    apply::run_apply(layout, &mut prompt, true).await?;
+
+    assert!(
+        !hl_cli::identity::identity_path(layout).exists(),
+        "apply must not require an age identity when the vault is absent"
+    );
+    assert!(
+        prompt
+            .messages
+            .iter()
+            .any(|message| message.contains("Rendered 1 stack(s)")),
+        "apply must still render the runtime files: {:?}",
+        prompt.messages
     );
     Ok(())
 }
