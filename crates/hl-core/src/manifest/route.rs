@@ -22,3 +22,22 @@ pub struct RouteConfig {
     pub service: String,
     pub port: u16,
 }
+
+impl RouteConfig {
+    /// Returns the fully qualified hostname for this route under `domain`.
+    ///
+    /// A subdomain that already contains a dot is used as-is. An empty
+    /// subdomain, which only internal routes may carry, resolves to the
+    /// bare domain.
+    #[must_use]
+    pub fn hostname(&self, domain: &str) -> String {
+        let subdomain = self.subdomain.trim();
+        if subdomain.is_empty() {
+            domain.trim().to_owned()
+        } else if subdomain.contains('.') {
+            subdomain.to_owned()
+        } else {
+            format!("{subdomain}.{}", domain.trim())
+        }
+    }
+}

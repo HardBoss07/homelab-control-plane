@@ -9,6 +9,26 @@ pub const TAILSCALE_SECOND_OCTET_MIN: u8 = 64;
 /// Maximum second octet of the Tailscale CGNAT range.
 pub const TAILSCALE_SECOND_OCTET_MAX: u8 = 127;
 
+/// Port of the operator web console served by `homelab-d`.
+pub const WEB_CONSOLE_PORT: u16 = 8443;
+
+/// Default vault key name holding the Cloudflare API token.
+pub const DEFAULT_CF_API_TOKEN_KEY: &str = "CF_API_TOKEN";
+/// Default vault key name holding the Cloudflare account identifier.
+pub const DEFAULT_CF_ACCOUNT_ID_KEY: &str = "CF_ACCOUNT_ID";
+/// Default vault key name holding the Cloudflare zone identifier.
+pub const DEFAULT_CF_ZONE_ID_KEY: &str = "CF_ZONE_ID";
+/// Default vault key name holding the Cloudflare tunnel identifier.
+pub const DEFAULT_CF_TUNNEL_ID_KEY: &str = "CF_TUNNEL_ID";
+
+/// Vault key name holding the GitHub webhook shared secret.
+pub const GITHUB_WEBHOOK_SECRET_KEY: &str = "GITHUB_WEBHOOK_SECRET";
+/// Vault key name holding the operator web console API token.
+pub const WEB_API_TOKEN_KEY: &str = "WEB_API_TOKEN";
+
+/// Name of the shared external Docker network used by the reverse proxy.
+pub const PROXY_NETWORK: &str = "proxy-net";
+
 /// Binary mebibyte size in bytes.
 pub const BYTES_PER_MIB: u64 = 1_048_576;
 /// Binary gibibyte size in bytes.

@@ -42,6 +42,12 @@ impl PathLayout {
             .unwrap_or_else(|| PathBuf::from(DEFAULT_RUNTIME_ENV_DIR))
     }
 
+    /// Returns the materialized runtime `.env` file for one stack.
+    #[must_use]
+    pub fn stack_env_file(&self, stack: &str) -> PathBuf {
+        self.runtime_env_dir().join(format!("{stack}.env"))
+    }
+
     /// Creates the default production layout at `/srv/homelab`.
     #[must_use]
     pub fn system_default() -> Self {

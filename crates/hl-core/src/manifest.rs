@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
 use crate::fs_atomic::sha256_hex;
+use crate::layout::PathLayout;
 use crate::validation::{
     validate_cgnat_ip, validate_cidr, validate_cron, validate_email, validate_hostname,
     validate_port, validate_stack_name, validate_volume_path,
@@ -152,21 +153,13 @@ impl Manifest {
     }
 }
 
-/// Returns true when a stack name is safe to use as a path segment.
+/// Returns true when a stack name passes `validate_stack_name`.
 #[must_use]
 pub fn is_valid_stack_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+    validate_stack_name(name).is_ok()
 }
 
 fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
-    if !is_valid_stack_name(name) {
-        return Err(CoreError::Validation(format!(
-            "invalid stack name '{name}': use lowercase ASCII, digits, '_' or '-'"
-        )));
-    }
     validate_stack_name(name)?;
     if let Some(schedule) = &stack.update.schedule {
         validate_cron(schedule)?;
@@ -226,4 +219,11 @@ fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
     }
 
     Ok(())
+}
+
+/// Reads and parses the manifest from the standard layout path.
+pub fn load_manifest(layout: &PathLayout) -> CoreResult<Manifest> {
+    let path = layout.manifest_path();
+    let text = std::fs::read_to_string(&path).map_err(|source| CoreError::Io { path, source })?;
+    Manifest::from_toml_str(&text)
 }
