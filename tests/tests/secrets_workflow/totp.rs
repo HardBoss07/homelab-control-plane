@@ -4,6 +4,39 @@ use homelab_tests::TestEnv;
 
 use super::common::{NOW, mutate_code};
 
+fn assert_half_block_qr(qr: &str) {
+    assert!(qr.ends_with('\n'));
+    let lines: Vec<&str> = qr.lines().collect();
+    let width = lines.first().map_or(0, |line| line.chars().count());
+    assert!(width > 10, "QR must be wide enough to contain a matrix");
+    assert!(lines.iter().all(|line| line.chars().count() == width));
+    assert_eq!(
+        lines.len(),
+        width.div_ceil(2),
+        "half-block height must be half the module span rounded up"
+    );
+    assert!(
+        qr.chars()
+            .all(|character| matches!(character, ' ' | '▄' | '▀' | '█' | '\n')),
+        "QR must use only half-block characters and newlines"
+    );
+    assert!(
+        qr.contains(' ') && qr.contains('▄') && qr.contains('▀') && qr.contains('█'),
+        "QR must render dark modules, light modules, and mixed pairs"
+    );
+    let border = "█".repeat(2);
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.starts_with(&border) && line.ends_with(&border)),
+        "left and right quiet zones must be light modules"
+    );
+    assert!(
+        lines[0] == "█".repeat(width) && lines[lines.len() - 1] == "█".repeat(width),
+        "top and bottom quiet zones must be light modules"
+    );
+}
+
 #[test]
 fn totp_seed_generates_uri_qr_and_verifies_time_window() -> Result<()> {
     let seed = TotpSeed::generate();
@@ -14,8 +47,8 @@ fn totp_seed_generates_uri_qr_and_verifies_time_window() -> Result<()> {
     assert!(uri.contains("issuer=Homelab%20Control%20Plane"));
 
     let qr = seed.qr_ascii("Homelab Control Plane", "admin")?;
-    assert!(qr.contains("##"));
-    assert!(qr.lines().count() > 20);
+    assert_half_block_qr(&qr);
+    assert!(qr.lines().count() > 10);
 
     let code = seed.generate_code("Homelab Control Plane", "admin", NOW)?;
     assert_eq!(code.len(), 6);
