@@ -53,7 +53,7 @@ Every file managed by the control plane resides under a single root (`PathLayout
 └── staging/                            # Temporary pre-backup SQL dumps (purged post-snapshot)
 ```
 
-Scoped runtime `.env` files never touch `/srv/homelab`. They are materialized on `tmpfs` at `/run/homelab-d/env/<stack>.env` (directory `0700`, file `0600`). The files remain on `tmpfs` for the life of the daemon or the host boot. The daemon does not remove them after `docker compose up -d`.
+Scoped runtime `.env` files never touch `/srv/homelab`. They are materialized on `tmpfs` at `/run/homelab-d/env/<stack>.env` (directory `0700`, file `0600`). The daemon unlinks the file after a successful `docker compose up`, so the scoped secret does not linger on `tmpfs` after a healthy start. A failed compose run leaves the file in place until the next successful deploy or a host reboot.
 
 ---
 
@@ -125,7 +125,7 @@ Then hl-cli writes the static ingress files, materializes the DNS token, and not
 
 ```
 
-Because `hl-wizard` exposes pure state transitions (`WizardEngine::apply(WizardEvent, Option<&VaultData>) -> StepOutcome`), `hl-cli` renders steps with `inquire` while the future v1.x Web UI can drive the identical state machine over JSON endpoints. Source inspection and shallow Git checkout are shared through `hl_wizard::source` (`inspected` and `ensure_git_checkout`), so the wizard spawns `git` for source preparation just as it performs its own journal I/O.
+Because `hl-wizard` exposes pure state transitions (`WizardEngine::apply(WizardEvent, Option<&VaultData>) -> StepOutcome`), `hl-cli` renders steps with `inquire` while the `homelab-d` web console drives the identical state machine over JSON endpoints. Source inspection and shallow Git checkout are shared through `hl_wizard::source` (`inspected` and `ensure_git_checkout`), so the wizard spawns `git` for source preparation just as it performs its own journal I/O.
 
 ---
 

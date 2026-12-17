@@ -118,7 +118,7 @@ When building or extending interactive workflows:
 
 3. **Crash-Safe Transactions (`*.wizard.tmp`):**
 
-- `hl-wizard` must be completely decoupled from terminal I/O (`inquire`) so the same state machine can power `hl-cli`, `hl-tui`, and the future v1.x Web UI.
+- `hl-wizard` must be completely decoupled from terminal I/O (`inquire`) so the same state machine can power `hl-cli`, `hl-tui`, and the `homelab-d` web console.
 - `hl-wizard` spawns `git` only for shared source inspection and shallow checkout through `hl_wizard::source`, consistent with its journal and transaction file I/O.
 - Serialize the state machine to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step transition.
 - Do not mutate `homelab.toml` or `vault.age` until the final confirmation step completes.
