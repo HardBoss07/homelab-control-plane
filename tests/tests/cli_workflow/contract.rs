@@ -6,7 +6,7 @@ use anyhow::{Result, bail};
 use hl_cli::commands::apply::checkout_commit;
 use hl_cli::error::CliError;
 use hl_ipc::{IpcError, IpcFailure, StorageError};
-use homelab_tests::TestEnv;
+use homelab_tests::{TestEnv, git_commit, git_head, git_head_is_detached, init_git_repo};
 
 #[test]
 fn cli_error_exit_codes_cover_ipc_and_storage_failures() {
@@ -53,5 +53,30 @@ async fn checkout_commit_rejects_empty_whitespace_and_flag_like_revisions() -> R
     }
 
     assert_eq!(std::fs::read_dir(&source_dir)?.count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn checkout_commit_checks_out_first_commit_detached_head() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let source_dir = layout.stack_source_dir("web_app");
+    init_git_repo(&source_dir)?;
+
+    let first = git_commit(&source_dir, "app.txt", "one\n", "first")?;
+    let second = git_commit(&source_dir, "app.txt", "two\n", "second")?;
+    assert_ne!(first, second);
+    assert_eq!(git_head(&source_dir)?, second);
+
+    checkout_commit(layout, "web_app", &first).await?;
+    assert_eq!(git_head(&source_dir)?, first);
+    assert!(
+        git_head_is_detached(&source_dir)?,
+        "checkout must detach HEAD at the resolved commit"
+    );
+    assert_eq!(
+        std::fs::read_to_string(source_dir.join("app.txt"))?.trim(),
+        "one"
+    );
     Ok(())
 }

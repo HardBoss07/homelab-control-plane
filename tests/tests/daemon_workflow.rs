@@ -4,6 +4,8 @@
 mod common;
 #[path = "daemon_workflow/deploy.rs"]
 mod deploy;
+#[path = "daemon_workflow/git.rs"]
+mod git;
 #[path = "daemon_workflow/ipc.rs"]
 mod ipc;
 #[path = "daemon_workflow/net.rs"]

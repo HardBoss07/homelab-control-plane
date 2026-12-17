@@ -27,7 +27,7 @@ fn x25519_vault_round_trip_and_identity_parsing() -> Result<()> {
 }
 
 #[test]
-fn master_identity_renders_a_scannable_ascii_qr() -> Result<()> {
+fn master_identity_renders_a_scannable_half_block_qr() -> Result<()> {
     let identity = VaultIdentity::generate();
     let qr = identity.qr_ascii()?;
     assert!(
@@ -37,9 +37,11 @@ fn master_identity_renders_a_scannable_ascii_qr() -> Result<()> {
     assert!(!qr.contains('#'), "QR must not use legacy hash modules");
     assert!(
         qr.lines()
-            .all(|line| line.starts_with("██") && line.ends_with("██"))
+            .all(|line| line.starts_with("██") && line.ends_with("██")),
+        "two-module left and right quiet zones must frame every row"
     );
     assert!(qr.lines().count() > 10, "QR must contain multiple rows");
+    assert!(!qr.contains("##"), "QR must not use legacy hash framing");
     assert_eq!(identity.qr_ascii()?, qr);
     assert_ne!(VaultIdentity::generate().qr_ascii()?, qr);
     Ok(())
