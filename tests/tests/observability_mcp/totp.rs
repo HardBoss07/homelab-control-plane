@@ -4,11 +4,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::Result;
 use hl_core::PathLayout;
 use hl_mcp::{ActionExecutor, McpResult, McpServer, TOTP_ACCOUNT, totp_issuer};
+use hl_secrets::TOTP_MAX_ATTEMPTS;
 use homelab_d::{AuditKind, AuditLogger, clock::now_unix};
 use homelab_tests::TestEnv;
 use serde_json::json;
 
-use crate::common::{call_tool, manifest, setup_environment, tool_is_error};
+use crate::common::{call_tool, manifest, setup_environment, tool_is_error, tool_text};
 
 #[derive(Debug, Default)]
 struct RecordingActions {
@@ -123,6 +124,40 @@ fn valid_codes_execute_actions_and_append_totp_audit_events() -> Result<()> {
     assert_eq!(audit[0].stack.as_deref(), Some("web_app"));
     assert!(audit[0].detail.contains("reconcile"));
     assert!(audit[1].detail.contains("backup"));
+    Ok(())
+}
+
+#[test]
+fn failed_attempts_persist_lockout_across_servers() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    let actions = Arc::new(RecordingActions::default());
+    let initial = server(&env, Arc::clone(&actions))?;
+
+    for _ in 0..TOTP_MAX_ATTEMPTS {
+        let rejected = call_tool(
+            &initial,
+            "reconcile_stack",
+            json!({"stack": "web_app", "totp_code": "not-a-code"}),
+        );
+        assert!(tool_is_error(&rejected));
+    }
+    drop(initial);
+
+    let restarted = server(&env, Arc::clone(&actions))?;
+    let manifest = manifest();
+    let valid = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now_unix())?;
+    let locked = call_tool(
+        &restarted,
+        "reconcile_stack",
+        json!({"stack": "web_app", "totp_code": valid}),
+    );
+    assert!(tool_is_error(&locked));
+    assert!(
+        tool_text(&locked).contains("too many failed attempts"),
+        "a restarted MCP server must honor the persisted lockout"
+    );
+    assert_eq!(actions.reconciles.load(Ordering::SeqCst), 0);
     Ok(())
 }
 

@@ -45,6 +45,7 @@ impl McpServer {
             manifest.stacks.keys().cloned(),
         ));
         let actions = Arc::new(IpcActionExecutor::from_env());
+        let totp_guard = TotpGuard::load(&layout);
         Ok(Self {
             redactor: Redactor::load(&layout),
             layout,
@@ -52,7 +53,7 @@ impl McpServer {
             stats,
             logs,
             actions,
-            totp_guard: TotpGuard::default(),
+            totp_guard,
         })
     }
 
