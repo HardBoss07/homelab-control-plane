@@ -32,8 +32,8 @@ Commands executed and observed results:
 ### 1.0.1 Backlog
 
 - [ ] B-01 Advisory `RUSTSEC-2026-0620` on `curve25519-dalek 4.1.3` (AVX-512 arithmetic bug, fixed in >= 5.1.0). Pulled through `age 0.11.5` -> `x25519-dalek 2.0.1`. Default build does not enable the affected backend, but the dependency cannot be patched without an `age` update. Track upstream.
-- [ ] B-02 Container images in `deploy/core-ingress/compose.yml:7` (`traefik:v3.3`) and `deploy/core-ingress/compose.yml:22` (`cloudflare/cloudflared:latest`) are not pinned by digest. A compromised or retagged upstream image changes ingress behavior and the Access enforcement point.
-- [ ] B-03 `cargo deny` has no `deny.toml`. License policy fails by default and cannot express an allow-list. This is a configuration gap, not a code defect.
+- [ ] B-02 Container images in `deploy/core-ingress/compose.yml:7` (`traefik:v3.3`) and `deploy/core-ingress/compose.yml:22` (`cloudflare/cloudflared:latest`) are not pinned by digest. A compromised or retagged upstream image changes ingress behavior and the Access enforcement point. Resolved 2026-12-17: both images are now pinned by digest in the current `deploy/core-ingress/compose.yml` (traefik at line 8, cloudflared at line 32).
+- [ ] B-03 `cargo deny` has no `deny.toml`. License policy fails by default and cannot express an allow-list. This is a configuration gap, not a code defect. Resolved 2026-12-17: a configured `deny.toml` now exists at the workspace root and sets the advisory ignore, license allow-list, and source policy.
 - [ ] B-04 Eight `cargo audit` warnings remain: unmaintained `basic-toml`, `chrono`, `fxhash`, `paste`, `proc-macro-error2`, `unsafe-libyaml`, and unsound `lru 0.12.5` (two advisories, reached through `ratatui` in `hl-tui`). None are reachable from a trust boundary in the current code, but they carry upgrade debt.
 - [ ] B-05 `unsafe-libyaml` is a transitive YAML parser used for Traefik and cloudflared output rendering. Rendering uses trusted internal structures, not remote input, so current reachability is low. Track a replacement when `serde_yaml_ng` updates.
 

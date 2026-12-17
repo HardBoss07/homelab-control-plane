@@ -109,17 +109,17 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 #### Implementation Steps
 
 - [x] Update `crates/hl-ingress/src/static_config.rs`:
-  - Set `certificatesResolvers.cloudflare.acme.storage` to `/etc/traefik/letsencrypt/acme.json`.
+  - Set `certificatesResolvers.cloudflare.acme.storage` to `/letsencrypt/acme.json`.
   - Bind the `tailscale` entrypoint inside Traefik to `:8443` (or keep `:443` if using host port mapping `<tailscale_ip>:443:8443` so it never collides with `websecure` `:443` inside the container).
 - [x] Update `deploy/core-ingress/compose.yml`:
   - Add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `traefik` service.
   - Publish `<tailscale_ip>:443:8443` (or bind `homelab-d` webhook listener to the `proxy-net` bridge gateway IP and set `ADMIN_WEBHOOK_BACKEND` to `http://host.docker.internal:8787`).
-  - Mount `/srv/homelab/data/core-ingress/letsencrypt:/etc/traefik/letsencrypt:rw` on the `traefik` service.
+  - Mount `/srv/homelab/data/core-ingress/letsencrypt:/letsencrypt:rw` on the `traefik` service.
 - [x] Update `ADMIN_WEBHOOK_BACKEND` in `crates/hl-ingress/src/traefik.rs` to `"http://host.docker.internal:8787"` (or make it configurable via `IngressConfig` with `http://host.docker.internal:8787` as default).
 
 #### Tests to Add
 
-- `tests/tests/ingress_workflow/compile.rs`: Assert `render_static_yaml` outputs `/etc/traefik/letsencrypt/acme.json` and distinct internal ports for `websecure` (`:443`) and `tailscale` (`:8443`), and assert `render_dynamic_yaml` routes `/webhooks` to `http://host.docker.internal:8787`.
+- `tests/tests/ingress_workflow/compile.rs`: Assert `render_static_yaml` outputs `/letsencrypt/acme.json` and distinct internal ports for `websecure` (`:443`) and `tailscale` (`:8443`), and assert `render_dynamic_yaml` routes `/webhooks` to `http://host.docker.internal:8787`.
 
 ---
 

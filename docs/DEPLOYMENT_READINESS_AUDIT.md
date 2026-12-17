@@ -238,6 +238,8 @@ Impact: the documentation overstates the secret lifetime. The file is still prot
 
 Fix: correct the document, or unlink the file after the containers start and after every operation that needs it.
 
+**Status (2026-12-17): resolved.** Every deploy path now unlinks the scoped `.env` after a successful `docker compose up`: `crates/homelab-d/src/deploy.rs:90` (image and vendored stacks), `crates/homelab-d/src/deploy/docker.rs:28` (local builds), and `crates/hl-backup/src/runtime.rs:131` (post-backup start). The scoped secret no longer lingers on `tmpfs` after start, and `ARCHITECTURE.md` documents this lifecycle. A failed compose run leaves the file in place until the next successful deploy or a host reboot.
+
 ### M-02: The backup cron parser has a partial fallback
 
 `crates/homelab-d/src/scheduler.rs:32` defines `FALLBACK_BACKUP_INTERVAL_SECS` as six hours. `crates/homelab-d/src/scheduler.rs:42` logs a warning when the expression has the wrong field count. The resolved interval is not exposed through the status endpoint, so an operator cannot confirm the active cadence without reading the journal. Some valid cron shapes also fall back because the parser supports only common daily, weekly, hourly, and per-minute forms (`crates/homelab-d/src/scheduler.rs:34-37`).
@@ -343,7 +345,7 @@ The following statements were inaccurate at the audit baseline. This change corr
 | `docs/STARTUP.md` | `hl-cli init` always transfers ownership and starts services. | These actions run only when the command runs as root (`crates/hl-cli/src/commands/init.rs:64-66`, `crates/hl-cli/src/service_activation.rs:140-154`). |
 | `README.md` | The web console is restricted to Tailscale CGNAT or loopback addresses. | The guard also accepts Docker bridge addresses (H-03). |
 | `README.md` | The workspace has `#![forbid(unsafe_code)]`. | The policy is the workspace lint `unsafe_code = "forbid"` (`Cargo.toml:44`). |
-| `ARCHITECTURE.md` | Runtime `.env` files are removed after `docker compose up -d`. | The files remain on `tmpfs` (M-01). |
+| `ARCHITECTURE.md` | Runtime `.env` files are removed after `docker compose up -d`. | The files remain on `tmpfs` (M-01). Superseded 2026-12-17: every deploy path now unlinks the file after `compose up`. |
 | `ARCHITECTURE.md` | Modifying `[admin]` credentials requires TOTP. | The CLI does not enforce TOTP for admin secrets (H-02). |
 | `docs/AUDIT.md` | The systemd unit sets `User=root`. | The unit sets `User=homelab` and `Group=homelab` (`deploy/homelab-d.service:10-11`). |
 | `docs/SECURITY_AUDIT.md` | Three confirmed issues remain, including `User=root`. | `F-01` through `F-03` are marked resolved, and the unit runs as `homelab`. The detailed text was stale. |
