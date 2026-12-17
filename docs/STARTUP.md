@@ -179,7 +179,7 @@ If you run `hl-cli init` without `sudo`, it displays a notice, prints the exact 
 Complete all nine steps in the wizard:
 
 1. **Host prerequisites:** Probes Docker Engine `>= 24`, Docker Compose v2, the `homelab` system user, `docker` group membership, `/srv/homelab` ownership, and the `proxy-net` Docker bridge network. Confirm the automatic setup prompt when running with `sudo` (or run the printed `sudo` commands in a second terminal).
-2. **Master key backup:** Displays your generated `age` public recipient, `AGE-SECRET-KEY-1...` secret key, and a scannable ASCII QR code. Save the secret key or scan the QR code into your password manager or offline safe, then confirm the backup prompt. Without this key, `vault.age` and `totp.age` cannot be decrypted during disaster recovery.
+2. **Master key backup:** Displays your generated `age` public recipient, `AGE-SECRET-KEY-1...` secret key, and a scannable compact half-block terminal QR code. Save the secret key or scan the QR code into your password manager or offline safe, then confirm the backup prompt. Without this key, `vault.age` and `totp.age` cannot be decrypted during disaster recovery.
 3. **Node identity:** Enter a hostname identifier using letters, digits, `-`, or `_` (for example `homelab-node-01`).
 4. **Root domain:** Enter your Cloudflare-managed domain (for example `example.com`).
 5. **Tailscale IPv4 address (`100.64.0.0/10`):** Paste the IP returned by `tailscale ip -4`.
@@ -190,7 +190,7 @@ Complete all nine steps in the wizard:
 - **Reuse an existing Cloudflare Tunnel:** Lists active tunnels on your account and imports the path to your tunnel credentials JSON file.
 - **Configure a tunnel manually (Bring Your Own):** Prompts for `CF_TUNNEL_ID` and the path to `credentials.json`.
 
-8. **TOTP 2FA enrollment:** Scan the terminal ASCII QR code (or copy the `otpauth://` URI) into your authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, or Apple Passwords), confirm it is saved, and enter a current 6-digit code from the app to verify enrollment.
+8. **TOTP 2FA enrollment:** Scan the compact half-block terminal QR code (or copy the `otpauth://` URI) into your authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, or Apple Passwords), confirm it is saved, and enter a current 6-digit code from the app to verify enrollment.
 9. **Admin credentials and backups:**
 
 - Generates a 64-character hex `WEB_API_TOKEN`, displays it once in the terminal, and asks you to confirm that you saved it to your password manager.

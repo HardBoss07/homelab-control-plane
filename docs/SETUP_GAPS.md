@@ -40,7 +40,7 @@ Replace the current 5-step `INIT_NODE_STEPS` array in `crates/hl-wizard/src/step
 ```text
 Step 1: HostPrerequisites    -> Detect sudo vs unprivileged; verify/install Docker, Compose v2,
                                 `homelab` user/group, `/srv/homelab` ownership, and `proxy-net`
-Step 2: MasterKeyBackup      -> Generate/load `age` x25519 key; display text + ASCII QR code;
+Step 2: MasterKeyBackup      -> Generate/load `age` x25519 key; display text + half-block terminal QR code;
                                 require explicit password-manager backup confirmation
 Step 3: NodeIdentity         -> Validate `node.name` (`[a-zA-Z0-9_-]+`)
 Step 4: RootDomain           -> Validate `node.domain` (dotted FQDN)
@@ -51,7 +51,7 @@ Step 7: TunnelSetup          -> Multiple-choice tunnel provisioning:
                                   [1] Create new tunnel via API (Recommended)
                                   [2] Reuse existing tunnel from account API
                                   [3] Bring your own manually created tunnel (ID + credentials path)
-Step 8: TotpEnrollment       -> Generate 20-byte RFC 6238 seed; display `otpauth://` URI + ASCII QR;
+Step 8: TotpEnrollment       -> Generate 20-byte RFC 6238 seed; display `otpauth://` URI + half-block terminal QR;
                                 require backup confirmation AND live 6-digit code verification
 Step 9: AdminCredentials     -> Auto-generate `WEB_API_TOKEN` (32-byte hex) + confirm saved;
                                 optional Restic repository + password; optional webhook secrets
@@ -227,20 +227,20 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
 #### Implementation Steps
 
 - [x] In `crates/hl-secrets/src/vault.rs`:
-  - Add `pub fn qr_ascii(&self) -> SecretsResult<String>` on `VaultIdentity` using `totp_rs::qrcodegen_image::qrcodegen::{QrCode, QrCodeEcc}` to encode `self.secret_key().as_str()` into an ASCII QR block (reusing the border rendering helper from `totp.rs`).
+  - Add `pub fn qr_ascii(&self) -> SecretsResult<String>` on `VaultIdentity` using `totp_rs::qrcodegen_image::qrcodegen::{QrCode, QrCodeEcc}` to encode `self.secret_key().as_str()` into half-block terminal QR output (reusing the shared renderer from `totp.rs`).
 - [x] Add `WizardStep::MasterKeyBackup` as Step 2 of `INIT_NODE_STEPS` and `WizardEvent::MasterKeyConfirmed { confirmed: bool }`.
 - [x] Reject `MasterKeyConfirmed { confirmed: false }` in `crates/hl-wizard/src/flows/init.rs` with `WizardError::Validation("master age key backup must be confirmed before continuing".into())`.
 - [x] In `crates/hl-cli/src/wizard/init.rs`:
   - Display:
     - Public recipient (`age1...`)
     - Secret key (`AGE-SECRET-KEY-1...`)
-    - Scannable ASCII QR code (`identity.qr_ascii()?`)
+    - Scannable compact half-block terminal QR code (`identity.qr_ascii()?`)
     - Instructions to store the key or scan the QR code into a password manager (Bitwarden, 1Password, KeePassXC, Apple Passwords) or offline safe.
   - Require `Confirm("Have you saved the master age encryption key in a safe place?")` to return `true` before advancing.
 
 #### Tests to Add
 
-- `tests/tests/secrets_workflow/vault.rs`: Verify `VaultIdentity::qr_ascii()` returns a non-empty ASCII QR matrix for a generated identity.
+- `tests/tests/secrets_workflow/vault.rs`: Verify `VaultIdentity::qr_ascii()` returns a non-empty half-block terminal QR matrix for a generated identity.
 - `tests/tests/wizard_workflow/init.rs`: Verify `MasterKeyBackup` blocks progression when `confirmed` is `false` and advances when `true`.
 
 ---
@@ -273,7 +273,7 @@ In `hl-cli`, `TotpEnrollment` displays the QR code and asks `Confirm("TOTP enrol
   - Construct `TotpSeed::from_slice(&seed)?` and validate `verification_code` via `totp.verify_code(TOTP_ISSUER, TOTP_ACCOUNT, &verification_code, unix_time)`.
   - Return `WizardError::Validation` if the 6-digit code does not match, allowing the user to retry without regenerating the seed.
 - [x] In `crates/hl-cli/src/wizard/init.rs`:
-  - Render the ASCII QR code and `otpauth://` URI.
+  - Render the half-block terminal QR code and `otpauth://` URI.
   - Require `Confirm("Yes, I have scanned and saved the TOTP seed in my authenticator app")` (`true`).
   - Prompt `Text("Enter the current 6-digit code from your authenticator app")` and loop until `engine.apply` succeeds.
 - [x] Update `StepInput::TotpEnrollment { code: String }` in `crates/homelab-d/src/web/wizard/step.rs` and `crates/hl-web/src/ui/wizard.js` to include a 6-digit code input field.
