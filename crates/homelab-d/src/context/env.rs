@@ -5,7 +5,7 @@ use hl_secrets::VaultData;
 
 use crate::error::DaemonResult;
 
-/// Writes `runtime/stacks/<stack>/.env` with the stack's available scoped secrets.
+/// Writes `/run/homelab-d/env/<stack>.env` with the stack's available scoped secrets.
 pub(super) fn materialize(
     layout: &PathLayout,
     stack_name: &str,

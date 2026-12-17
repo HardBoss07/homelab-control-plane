@@ -22,8 +22,8 @@ fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<Cloudfla
     })
 }
 
-/// Single case-tolerant admin key lookup used by every secret accessor in
-/// this module. Tries the declared spelling, then uppercase, then lowercase.
+/// Case-tolerant admin key lookup: tries the declared spelling, then
+/// uppercase, then lowercase. Backup credentials read `admin_value` directly.
 fn lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str> {
     vault
         .admin_value(key)
