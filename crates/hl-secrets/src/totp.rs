@@ -69,7 +69,7 @@ impl TotpSeed {
         Ok(self.totp(issuer, account)?.get_url())
     }
 
-    /// Renders a scannable ASCII terminal QR code for the enrollment URI.
+    /// Renders a compact half-block terminal QR code for the enrollment URI.
     pub fn qr_ascii(&self, issuer: &str, account: &str) -> SecretsResult<String> {
         let uri = self.uri(issuer, account)?;
         let code = QrCode::encode_text(&uri, QrCodeEcc::Medium)
@@ -169,13 +169,30 @@ pub fn load_totp(layout: &PathLayout, identity: &VaultIdentity) -> SecretsResult
 pub(crate) fn render_ascii_qr(code: &QrCode) -> String {
     const BORDER: i32 = 2;
     let size = code.size();
+    let span = size + 2 * BORDER;
     let mut rendered = String::new();
-    for y in -BORDER..size + BORDER {
-        for x in -BORDER..size + BORDER {
-            let dark = (0..size).contains(&x) && (0..size).contains(&y) && code.get_module(x, y);
-            rendered.push_str(if dark { "##" } else { "  " });
+    let mut row = 0;
+    while row < span {
+        let top_y = row - BORDER;
+        let bottom_y = row + 1 - BORDER;
+        for column in 0..span {
+            let x = column - BORDER;
+            let top_dark = is_dark_module(code, x, top_y);
+            let bottom_dark = is_dark_module(code, x, bottom_y);
+            rendered.push(match (top_dark, bottom_dark) {
+                (true, true) => ' ',
+                (true, false) => '▄',
+                (false, true) => '▀',
+                (false, false) => '█',
+            });
         }
         rendered.push('\n');
+        row += 2;
     }
     rendered
+}
+
+fn is_dark_module(code: &QrCode, x: i32, y: i32) -> bool {
+    let size = code.size();
+    (0..size).contains(&x) && (0..size).contains(&y) && code.get_module(x, y)
 }
