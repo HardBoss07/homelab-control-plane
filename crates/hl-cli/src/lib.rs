@@ -2,6 +2,7 @@
 
 pub mod cli;
 pub mod commands;
+pub mod error;
 pub mod host_checks;
 pub mod identity;
 pub mod prompts;

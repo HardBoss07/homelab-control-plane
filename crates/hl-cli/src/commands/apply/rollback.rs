@@ -1,7 +1,7 @@
 //! Digest-aware rollback: state lookup, pinned re-render, and restart.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use hl_core::{BuildMode, PathLayout, atomic_write_str};
@@ -9,10 +9,12 @@ use hl_docker::{
     ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, invocation_for_stack,
     render_compose_yaml, run_compose,
 };
-use homelab_d::{
-    AuditEvent, AuditKind, DaemonState, DeploymentRecord, TriggerSource, clock::now_unix,
+use hl_ipc::{
+    AuditEvent, AuditKind, AuditLogger, DaemonState, DeploymentRecord, TriggerSource, now_unix,
+    pinned_image,
 };
 
+use crate::error::CliError;
 use crate::prompts::Prompt;
 use crate::util::read_manifest;
 
@@ -45,9 +47,9 @@ pub async fn run_rollback(
     };
     let mut reverted = config.clone();
     if matches!(config.build_mode, BuildMode::Local) {
-        homelab_d::checkout(layout, stack, &record.digest).await?;
+        checkout_commit(layout, stack, &record.digest).await?;
     } else {
-        reverted.image = Some(homelab_d::pinned_image(&record));
+        reverted.image = Some(pinned_image(&record));
     }
 
     let (strategy, yaml) = render_compose_yaml(layout, stack, &reverted)?;
@@ -78,7 +80,7 @@ pub async fn run_rollback(
     run_compose(&invocation, ComposeAction::Up).await?;
     prompt.message(&format!("Restarted stack '{stack}'."))?;
 
-    let mut state = DaemonState::load(layout)?;
+    let mut state = DaemonState::load(layout).map_err(CliError::from)?;
     state.record_deployment(
         stack,
         DeploymentRecord {
@@ -89,24 +91,82 @@ pub async fn run_rollback(
         },
     );
     state.take_rollback_target(stack);
-    state.save(layout)?;
-    homelab_d::AuditLogger::for_layout(layout).append(
-        &AuditEvent::new(
-            AuditKind::Rollback,
-            Some(stack.to_owned()),
-            "CLI rollback to recorded digest".to_owned(),
+    state.save(layout).map_err(CliError::from)?;
+    AuditLogger::for_layout(layout)
+        .append(
+            &AuditEvent::new(
+                AuditKind::Rollback,
+                Some(stack.to_owned()),
+                "CLI rollback to recorded digest".to_owned(),
+            )
+            .with_actor("hl-cli"),
         )
-        .with_actor("hl-cli"),
-    )?;
+        .map_err(CliError::from)?;
     Ok(())
 }
 
 fn rollback_record(layout: &PathLayout, stack: &str) -> Result<Option<DeploymentRecord>> {
-    let state = DaemonState::load(layout)?;
+    let state = DaemonState::load(layout).map_err(CliError::from)?;
     Ok(state
         .rollback_target(stack)
         .or_else(|| state.previous_record(stack))
         .cloned())
+}
+
+/// Checks out a recorded commit in the stack source checkout.
+///
+/// Rejects empty, whitespace, and flag-like revision strings, resolves the
+/// revision to a commit object, and checks out the resolved object id detached.
+pub async fn checkout_commit(layout: &PathLayout, stack: &str, commit: &str) -> Result<()> {
+    let directory = layout.stack_source_dir(stack);
+    if !directory.is_dir() {
+        bail!("source directory {} does not exist", directory.display());
+    }
+    let commit = validate_commit(commit)?;
+    let revision = format!("{commit}^{{commit}}");
+    let oid = run_git(
+        &directory,
+        &["rev-parse", "--verify", "--end-of-options", &revision],
+    )
+    .await?;
+    if !is_object_id(&oid) {
+        bail!("git rev-parse returned an invalid object id for commit '{commit}'");
+    }
+    run_git(&directory, &["checkout", "--force", "--detach", &oid]).await?;
+    Ok(())
+}
+
+fn validate_commit(commit: &str) -> Result<&str> {
+    let commit = commit.trim();
+    if commit.is_empty() {
+        bail!("local rollback requires a recorded commit");
+    }
+    if commit.starts_with('-') || commit.chars().any(char::is_whitespace) {
+        bail!("recorded commit '{commit}' is not a valid git revision");
+    }
+    Ok(commit)
+}
+
+fn is_object_id(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+async fn run_git(directory: &Path, args: &[&str]) -> Result<String> {
+    let output = tokio::process::Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(args)
+        .output()
+        .await
+        .context("failed to spawn git")?;
+    if !output.status.success() {
+        bail!(
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 pub(super) fn restore_candidate(layout: &PathLayout, stack: &str) -> Option<PathBuf> {

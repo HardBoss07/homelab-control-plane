@@ -1,16 +1,7 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use anyhow::{Context, Result};
 use hl_core::{Manifest, PathLayout};
 
-/// Returns the current Unix timestamp in seconds.
-#[must_use]
-pub fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
-}
+pub use hl_ipc::now_unix;
 
 /// Builds a unique session identifier from the clock and process id.
 #[must_use]

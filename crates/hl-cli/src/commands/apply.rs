@@ -16,7 +16,7 @@ use crate::util::read_manifest;
 
 mod rollback;
 
-pub use rollback::run_rollback;
+pub use rollback::{checkout_commit, run_rollback};
 
 /// Summary of a local runtime reconciliation.
 #[derive(Debug, Clone, PartialEq, Eq)]
