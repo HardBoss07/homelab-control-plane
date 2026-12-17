@@ -126,16 +126,19 @@ impl StackBootstrapper for ComposeBootstrapper<'_> {
         }
         command = command.args(["up", "-d", "--remove-orphans"]);
 
-        let output = self.runner.run(&command)?;
-        if output.is_success() {
-            hl_secrets::remove_stack_env(self.layout, stack)?;
-            Ok(())
-        } else {
-            Err(BackupError::CommandFailed {
+        let outcome = self.runner.run(&command);
+        let cleanup = hl_secrets::remove_stack_env(self.layout, stack);
+        match outcome {
+            Ok(output) if output.is_success() => {
+                cleanup?;
+                Ok(())
+            }
+            Ok(output) => Err(BackupError::CommandFailed {
                 stack: stack.to_owned(),
                 program: "docker".into(),
                 detail: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            })
+            }),
+            Err(source) => Err(source),
         }
     }
 }

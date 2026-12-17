@@ -5,12 +5,13 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 use hl_backup::{
-    BackupCredentials, BackupResult, CommandOutput, CommandRunner, CommandSpec, run_backup,
-    run_integrity_check,
+    BackupCredentials, BackupResult, CommandOutput, CommandRunner, CommandSpec,
+    ComposeBootstrapper, StackBootstrapper, run_backup, run_integrity_check,
 };
 use hl_core::{
     BuildMode, IngressConfig, Manifest, NodeConfig, SourceType, StackBackupConfig, StackConfig,
 };
+use hl_secrets::{VaultData, materialize_stack_env};
 use homelab_tests::TestEnv;
 
 struct RecordingRunner {
@@ -168,6 +169,43 @@ fn integrity_check_uses_five_percent_subset_and_counts_snapshots() -> Result<()>
     assert!(
         check.args.iter().any(|arg| arg == "--read-data-subset=5%"),
         "weekly check must sample 5% of repository data"
+    );
+    Ok(())
+}
+
+/// A command runner whose compose start always exits non-zero.
+struct FailingComposeRunner;
+
+impl CommandRunner for FailingComposeRunner {
+    fn run(&self, _command: &CommandSpec) -> BackupResult<CommandOutput> {
+        Ok(CommandOutput {
+            status: 1,
+            stdout: Vec::new(),
+            stderr: b"compose up exited non-zero".to_vec(),
+        })
+    }
+}
+
+#[test]
+fn failed_compose_boot_unlinks_scoped_env() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let manifest = manifest();
+
+    let vault = VaultData::new();
+    let env_path = materialize_stack_env(layout, "db", &vault, &[])?;
+    assert!(env_path.is_file(), "the scoped .env must exist before boot");
+
+    let bootstrapper = ComposeBootstrapper::new(layout, &manifest, &FailingComposeRunner);
+    let outcome = bootstrapper.boot("db");
+    assert!(
+        outcome.is_err(),
+        "a failed compose run must report an error"
+    );
+
+    assert!(
+        !env_path.exists(),
+        "a failed compose run must still unlink the scoped .env"
     );
     Ok(())
 }
