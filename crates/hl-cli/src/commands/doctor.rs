@@ -19,7 +19,7 @@ pub struct DoctorOptions {
 impl Default for DoctorOptions {
     fn default() -> Self {
         Self {
-            health_addr: checks::DEFAULT_HEALTH_ADDR.to_owned(),
+            health_addr: checks::default_health_addr(),
             webhook_addr: checks::DEFAULT_WEBHOOK_ADDR.to_owned(),
             webhook_test: false,
         }

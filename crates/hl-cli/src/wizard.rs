@@ -9,13 +9,10 @@ use hl_wizard::{
 
 pub mod add;
 pub mod init;
-pub mod source;
 pub mod tunnel;
 
-/// TOTP issuer label shown in authenticator applications.
-pub const TOTP_ISSUER: &str = "Homelab Control Plane";
-/// TOTP account label shown in authenticator applications.
-pub const TOTP_ACCOUNT: &str = "admin";
+/// Re-exported from `hl-secrets` so every entry point shares one TOTP label.
+pub use hl_secrets::{TOTP_ACCOUNT, TOTP_ISSUER};
 
 /// Answers every remaining step of a wizard session and journals each transition.
 pub async fn drive(

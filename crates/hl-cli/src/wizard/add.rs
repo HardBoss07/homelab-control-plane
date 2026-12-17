@@ -6,7 +6,6 @@ use hl_inspect::InspectedSource;
 use hl_wizard::{AddStackData, WizardEvent, WizardStep};
 
 use crate::prompts::Prompt;
-use crate::wizard::source;
 
 mod volumes;
 
@@ -85,7 +84,7 @@ fn service_selected(
     layout: &PathLayout,
     prompt: &mut dyn Prompt,
 ) -> Result<WizardEvent> {
-    let inspected = source::inspected(data, layout)?;
+    let inspected = hl_wizard::inspected(data, layout)?;
     let names: Vec<String> = inspected
         .services
         .iter()
@@ -150,7 +149,7 @@ fn scoped_secrets(
     layout: &PathLayout,
     prompt: &mut dyn Prompt,
 ) -> Result<WizardEvent> {
-    let inspected = source::inspected(data, layout)?;
+    let inspected = hl_wizard::inspected(data, layout)?;
     let mut secrets = BTreeMap::new();
     for key in &inspected.env_keys {
         let value = prompt.password(&format!("Value for {key}"))?;

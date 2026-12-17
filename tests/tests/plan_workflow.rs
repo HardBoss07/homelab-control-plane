@@ -113,3 +113,17 @@ async fn plan_flags_in_place_compose_edits() -> Result<()> {
     assert!(report.stacks[0].compose_changed);
     Ok(())
 }
+
+#[tokio::test]
+async fn plan_runs_without_vault_or_identity() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    std::fs::write(layout.manifest_path(), manifest().to_toml_string()?)?;
+    let exit = plan::run(layout, false, false).await?;
+    assert_eq!(exit, 0);
+    assert!(
+        !hl_cli::identity::identity_path(layout).exists(),
+        "plan must not require an age identity when the vault is absent"
+    );
+    Ok(())
+}

@@ -4,7 +4,7 @@ use hl_secrets::VaultIdentity;
 use hl_wizard::WizardEngine;
 
 use crate::host_checks::{chown_homelab_root, is_root};
-use crate::identity::{identity_exists, identity_path, load_identity, save_identity};
+use crate::identity::{identity_exists, load_identity, plain_identity_path, save_identity};
 use crate::prompts::Prompt;
 use crate::service_activation;
 use crate::util::{new_session_id, now_unix, read_manifest};
@@ -55,12 +55,7 @@ fn ensure_identity(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<Vault
 fn finish(layout: &PathLayout, identity: &VaultIdentity, prompt: &mut dyn Prompt) -> Result<()> {
     let manifest = read_manifest(layout)?;
     let vault = hl_secrets::load_vault(layout, identity)?;
-    let tunnel_id = vault
-        .admin_value("CF_TUNNEL_ID")
-        .or_else(|| vault.admin_value("cf_tunnel_id"));
-    hl_ingress::write_core_ingress(layout, &manifest, tunnel_id)?;
-    hl_secrets::materialize_cf_dns_token(layout, &vault)?;
-    hl_ingress::write_dynamic(layout, &manifest)?;
+    hl_ingress::finalize_core_ingress(layout, &manifest, &vault)?;
     if is_root() {
         chown_homelab_root()?;
     }
@@ -71,7 +66,7 @@ fn finish(layout: &PathLayout, identity: &VaultIdentity, prompt: &mut dyn Prompt
     ))?;
     prompt.message(&format!(
         "Identity key saved to {}. Back it up before adding secrets.",
-        identity_path(layout).display()
+        plain_identity_path(layout).display()
     ))?;
-    service_activation::activate(layout, &manifest, &identity_path(layout), prompt)
+    service_activation::activate(layout, &manifest, &plain_identity_path(layout), prompt)
 }

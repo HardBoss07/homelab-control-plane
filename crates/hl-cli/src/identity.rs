@@ -1,13 +1,13 @@
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use hl_core::{PathLayout, atomic_write_secret};
-use hl_secrets::VaultIdentity;
+use hl_secrets::{SecretsError, VaultIdentity};
 
-/// Host path of the plaintext age identity saved with mode `0600`.
+/// Host path of the age identity, preferring systemd credentials like the daemon.
 #[must_use]
 pub fn identity_path(layout: &PathLayout) -> PathBuf {
-    layout.secrets_dir().join("identity.key")
+    hl_secrets::identity_path(layout)
 }
 
 /// Returns true when the node already has a saved age identity.
@@ -16,22 +16,36 @@ pub fn identity_exists(layout: &PathLayout) -> bool {
     identity_path(layout).is_file()
 }
 
+/// Host path of the plain `secrets/identity.key` file written by `save_identity`.
+///
+/// Service activation seals this file into the systemd credential store and
+/// doctor verifies its `0600` mode, so both must target the plain path even
+/// when `$CREDENTIALS_DIRECTORY` is provisioned. Loads use `identity_path`.
+#[must_use]
+pub fn plain_identity_path(layout: &PathLayout) -> PathBuf {
+    layout.secrets_dir().join("identity.key")
+}
+
 /// Persists the master age identity atomically with secret permissions.
+///
+/// Writes always target the plain `secrets/identity.key` path because service
+/// activation seals that file into the systemd credential store.
 pub fn save_identity(layout: &PathLayout, identity: &VaultIdentity) -> Result<()> {
     layout.ensure_base_dirs()?;
     let secret = identity.secret_key();
-    atomic_write_secret(&identity_path(layout), secret.as_bytes())
+    atomic_write_secret(&plain_identity_path(layout), secret.as_bytes())
         .context("failed to save the age identity")
 }
 
 /// Loads the saved age identity, failing with an actionable message when absent.
 pub fn load_identity(layout: &PathLayout) -> Result<VaultIdentity> {
-    let path = identity_path(layout);
-    let text = std::fs::read_to_string(&path).with_context(|| {
-        format!(
-            "no age identity found at {}. Run `hl-cli init` or `hl-cli bootstrap` first",
+    let path = hl_secrets::identity_path(layout);
+    hl_secrets::load_identity(layout).map_err(|error| match error {
+        SecretsError::Io { source, .. } => anyhow!(
+            "no age identity found at {}. Run `hl-cli init` or `hl-cli bootstrap` first: {source}",
             path.display()
-        )
-    })?;
-    VaultIdentity::from_secret_key(&text).context("saved age identity is invalid")
+        ),
+        SecretsError::InvalidIdentity(detail) => anyhow!("saved age identity is invalid: {detail}"),
+        other => anyhow!("{}", other),
+    })
 }

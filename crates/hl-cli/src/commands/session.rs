@@ -137,10 +137,9 @@ fn describe(session: &hl_wizard::WizardSession) -> String {
 }
 
 fn load_vault(layout: &PathLayout) -> Result<VaultData> {
-    if layout.vault_path().is_file() {
-        let identity = load_identity(layout)?;
-        Ok(hl_secrets::load_vault(layout, &identity)?)
-    } else {
-        Ok(VaultData::new())
+    if !layout.vault_path().is_file() {
+        return Ok(VaultData::new());
     }
+    let identity = load_identity(layout)?;
+    Ok(hl_secrets::load_vault_or_default(layout, &identity)?)
 }

@@ -1,7 +1,7 @@
 //! Cloudflare DNS dry-run built from the manifest and live zone records.
 
 use hl_core::Manifest;
-use hl_ingress::{DnsChange, IngressProvider, plan_dns_changes, plan_ingress};
+use hl_ingress::{DnsChange, IngressProvider, plan_dns_changes, plan_ingress, tunnel_id};
 use hl_secrets::VaultData;
 use serde::Serialize;
 
@@ -22,10 +22,10 @@ pub struct DnsChangePlan {
 }
 
 pub(crate) async fn plan(manifest: &Manifest, vault: &VaultData) -> DnsPlan {
-    let Some(tunnel) = vault.admin_value(&manifest.ingress.cf_tunnel_id_key) else {
+    let Some(tunnel) = tunnel_id(manifest, vault) else {
         return skipped("Cloudflare tunnel id is not configured");
     };
-    let desired = plan_ingress(manifest, tunnel).dns;
+    let desired = plan_ingress(manifest, &tunnel).dns;
     let Some(client) = client(manifest, vault) else {
         return skipped("Cloudflare API credentials are not configured");
     };

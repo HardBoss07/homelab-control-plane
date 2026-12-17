@@ -6,7 +6,7 @@ use sha2::Sha256;
 use super::checks;
 
 /// Vault admin key holding the GitHub webhook secret.
-pub const SECRET_KEY: &str = "GITHUB_WEBHOOK_SECRET";
+pub const SECRET_KEY: &str = hl_core::GITHUB_WEBHOOK_SECRET_KEY;
 
 const PROVIDER_PATH: &str = "/webhooks/github";
 const PAYLOAD: &[u8] = br#"{"zen":"homelab doctor self-test"}"#;

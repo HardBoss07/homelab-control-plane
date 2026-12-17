@@ -5,14 +5,13 @@ use hl_core::{PathLayout, SourceType, VolumeMapping};
 use hl_wizard::{AddStackData, WizardEvent};
 
 use crate::prompts::Prompt;
-use crate::wizard::source;
 
 pub(super) fn volume_mapping(
     data: &AddStackData,
     layout: &PathLayout,
     prompt: &mut dyn Prompt,
 ) -> Result<WizardEvent> {
-    let inspected = source::inspected(data, layout)?;
+    let inspected = hl_wizard::inspected(data, layout)?;
     let mut targets = BTreeSet::new();
     for service in &inspected.services {
         for target in &service.volume_targets {

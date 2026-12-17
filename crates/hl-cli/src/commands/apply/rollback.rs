@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use hl_core::{BuildMode, PathLayout, atomic_write_str};
+use hl_core::{BuildMode, PathLayout, atomic_write_str, is_object_id, validate_revision};
 use hl_docker::{
     ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, invocation_for_stack,
     render_compose_yaml, run_compose,
@@ -122,7 +122,7 @@ pub async fn checkout_commit(layout: &PathLayout, stack: &str, commit: &str) -> 
     if !directory.is_dir() {
         bail!("source directory {} does not exist", directory.display());
     }
-    let commit = validate_commit(commit)?;
+    let commit = validate_revision(commit)?;
     let revision = format!("{commit}^{{commit}}");
     let oid = run_git(
         &directory,
@@ -134,21 +134,6 @@ pub async fn checkout_commit(layout: &PathLayout, stack: &str, commit: &str) -> 
     }
     run_git(&directory, &["checkout", "--force", "--detach", &oid]).await?;
     Ok(())
-}
-
-fn validate_commit(commit: &str) -> Result<&str> {
-    let commit = commit.trim();
-    if commit.is_empty() {
-        bail!("local rollback requires a recorded commit");
-    }
-    if commit.starts_with('-') || commit.chars().any(char::is_whitespace) {
-        bail!("recorded commit '{commit}' is not a valid git revision");
-    }
-    Ok(commit)
-}
-
-fn is_object_id(value: &str) -> bool {
-    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 async fn run_git(directory: &Path, args: &[&str]) -> Result<String> {

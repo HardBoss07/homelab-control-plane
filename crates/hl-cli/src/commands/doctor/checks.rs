@@ -9,7 +9,9 @@ use std::time::Duration;
 use hl_core::PathLayout;
 
 /// Default loopback readiness probe served by `homelab-d`.
-pub const DEFAULT_HEALTH_ADDR: &str = "127.0.0.1:8443";
+pub fn default_health_addr() -> String {
+    format!("127.0.0.1:{}", hl_core::WEB_CONSOLE_PORT)
+}
 /// Default Docker bridge address the webhook listener binds.
 pub const DEFAULT_WEBHOOK_ADDR: &str = "172.17.0.1:8787";
 /// Installed daemon binary path checked by activation and doctor.
@@ -95,7 +97,7 @@ pub fn check_root(layout: &PathLayout) -> Check {
 /// Checks that `identity.key` is readable and carries mode `0600` where supported.
 #[must_use]
 pub fn check_identity(layout: &PathLayout) -> Check {
-    let path = crate::identity::identity_path(layout);
+    let path = crate::identity::plain_identity_path(layout);
     if fs::File::open(&path).is_err() {
         return Check::fail(
             "identity key",

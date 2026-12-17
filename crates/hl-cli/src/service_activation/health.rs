@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-const WEB_CONSOLE_PORT: u16 = 8443;
+use hl_core::WEB_CONSOLE_PORT;
 
 /// Returns true when a `/healthz` response carries a 200 status line.
 #[must_use]

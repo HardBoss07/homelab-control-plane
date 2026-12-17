@@ -127,11 +127,7 @@ fn choose_scope(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<Scope> {
 }
 
 fn load_vault(layout: &PathLayout, identity: &hl_secrets::VaultIdentity) -> Result<VaultData> {
-    if layout.vault_path().is_file() {
-        Ok(hl_secrets::load_vault(layout, identity)?)
-    } else {
-        Ok(VaultData::new())
-    }
+    Ok(hl_secrets::load_vault_or_default(layout, identity)?)
 }
 
 fn apply(vault: &mut VaultData, scope: &Scope, key: &str, value: &str) {

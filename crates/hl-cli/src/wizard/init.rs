@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use hl_core::{PathLayout, TAILSCALE_CIDR};
+use hl_core::{GITHUB_WEBHOOK_SECRET_KEY, PathLayout, TAILSCALE_CIDR, WEB_API_TOKEN_KEY};
 use hl_secrets::TotpSeed;
 use hl_wizard::{NodeInitData, WizardEvent, WizardStep};
 
@@ -86,18 +86,20 @@ pub async fn next_event(
         WizardStep::AdminCredentials => {
             let token = hl_wizard::generate_secret(32);
             prompt.message(&format!(
-                "WEB_API_TOKEN (shown once, store it now): {token}"
+                "{WEB_API_TOKEN_KEY} (shown once, store it now): {token}"
             ))?;
-            if !prompt.confirm("Have you saved WEB_API_TOKEN to your password manager?")? {
-                anyhow::bail!("save WEB_API_TOKEN before continuing");
+            if !prompt.confirm(&format!(
+                "Have you saved {WEB_API_TOKEN_KEY} to your password manager?"
+            ))? {
+                anyhow::bail!("save {WEB_API_TOKEN_KEY} before continuing");
             }
             let mut secrets = BTreeMap::new();
-            secrets.insert("WEB_API_TOKEN".to_owned(), token);
+            secrets.insert(WEB_API_TOKEN_KEY.to_owned(), token);
             let webhook_secret = hl_wizard::generate_secret(32);
             prompt.message(&format!(
-                "GITHUB_WEBHOOK_SECRET (shown once, store it now): {webhook_secret}"
+                "{GITHUB_WEBHOOK_SECRET_KEY} (shown once, store it now): {webhook_secret}"
             ))?;
-            secrets.insert("GITHUB_WEBHOOK_SECRET".to_owned(), webhook_secret);
+            secrets.insert(GITHUB_WEBHOOK_SECRET_KEY.to_owned(), webhook_secret);
 
             let repository = loop {
                 let candidate =
@@ -168,9 +170,9 @@ fn verify_prerequisites(prompt: &mut dyn Prompt) -> Result<bool> {
 fn report_missing(prompt: &mut dyn Prompt, status: &HostStatus, with_sudo: bool) -> Result<()> {
     for (label, command) in status.missing() {
         let command = if with_sudo {
-            sudo_command(command)
+            sudo_command(&command)
         } else {
-            command.to_owned()
+            command
         };
         prompt.message(&format!("[MISSING] {label}: {command}"))?;
     }

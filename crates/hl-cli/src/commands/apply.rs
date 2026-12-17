@@ -7,7 +7,7 @@ use hl_docker::{
     ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, invocation_for_stack,
     override_file_path, render_compose_yaml, run_compose, standalone_file_path,
 };
-use hl_ingress::{DriftStatus, check_local_drift, write_dynamic};
+use hl_ingress::{DriftStatus, check_local_drift};
 use hl_secrets::VaultData;
 
 use crate::identity::load_identity;
@@ -74,12 +74,7 @@ pub fn render_runtime(
         stacks.push(name.clone());
     }
 
-    write_dynamic(layout, manifest)?;
-    let tunnel_id = vault
-        .admin_value("CF_TUNNEL_ID")
-        .or_else(|| vault.admin_value("cf_tunnel_id"));
-    hl_ingress::write_core_ingress(layout, manifest, tunnel_id)?;
-    hl_secrets::materialize_cf_dns_token(layout, vault)?;
+    hl_ingress::finalize_core_ingress(layout, manifest, vault)?;
     Ok(ApplyReport {
         stacks,
         env_files,
@@ -91,11 +86,7 @@ pub fn render_runtime(
 pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: bool) -> Result<()> {
     let manifest = read_manifest(layout)?;
     let identity = load_identity(layout)?;
-    let vault = if layout.vault_path().is_file() {
-        hl_secrets::load_vault(layout, &identity)?
-    } else {
-        VaultData::new()
-    };
+    let vault = hl_secrets::load_vault_or_default(layout, &identity)?;
 
     let report = render_runtime(layout, &manifest, &vault)?;
     for warning in &report.warnings {

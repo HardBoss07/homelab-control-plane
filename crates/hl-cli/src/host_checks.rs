@@ -2,7 +2,9 @@ use std::net::Ipv4Addr;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
-use hl_core::{TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN};
+use hl_core::{
+    PROXY_NETWORK, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
+};
 
 /// Snapshot of the host prerequisites required by the control plane.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,7 +30,7 @@ impl HostStatus {
         let root_owned_by_homelab =
             output("stat", &["-c", "%U", "/srv/homelab"]).is_some_and(|owner| owner == "homelab");
         let proxy_net_exists = Command::new("docker")
-            .args(["network", "inspect", "proxy-net"])
+            .args(["network", "inspect", PROXY_NETWORK])
             .output()
             .is_ok_and(|result| result.status.success());
         let tailscale_detected_ip = output("tailscale", &["ip", "-4"]).and_then(|ip| {
@@ -77,37 +79,44 @@ impl HostStatus {
 
     /// Lists missing prerequisites with the exact command that fixes each one.
     #[must_use]
-    pub fn missing(&self) -> Vec<(&'static str, &'static str)> {
+    pub fn missing(&self) -> Vec<(String, String)> {
         let mut missing = Vec::new();
         if !self.docker_ready() {
             missing.push((
-                "Docker Engine >= 24",
-                "curl -fsSL https://get.docker.com | sh",
+                "Docker Engine >= 24".to_owned(),
+                "curl -fsSL https://get.docker.com | sh".to_owned(),
             ));
         }
         if !self.compose_ready() {
             missing.push((
-                "Docker Compose v2",
-                "apt-get install -y docker-compose-plugin",
+                "Docker Compose v2".to_owned(),
+                "apt-get install -y docker-compose-plugin".to_owned(),
             ));
         }
         if !self.homelab_user_exists {
             missing.push((
-                "homelab user",
-                "useradd --system --home-dir /srv/homelab --shell /usr/sbin/nologin homelab",
+                "homelab user".to_owned(),
+                "useradd --system --home-dir /srv/homelab --shell /usr/sbin/nologin homelab"
+                    .to_owned(),
             ));
         }
         if !self.homelab_in_docker_group {
-            missing.push(("docker group membership", "usermod -aG docker homelab"));
+            missing.push((
+                "docker group membership".to_owned(),
+                "usermod -aG docker homelab".to_owned(),
+            ));
         }
         if !self.root_owned_by_homelab {
             missing.push((
-                "/srv/homelab ownership",
-                "mkdir -p /srv/homelab && chown -R homelab:homelab /srv/homelab",
+                "/srv/homelab ownership".to_owned(),
+                "mkdir -p /srv/homelab && chown -R homelab:homelab /srv/homelab".to_owned(),
             ));
         }
         if !self.proxy_net_exists {
-            missing.push(("proxy-net network", "docker network create proxy-net"));
+            missing.push((
+                format!("{PROXY_NETWORK} network"),
+                format!("docker network create {PROXY_NETWORK}"),
+            ));
         }
         missing
     }
@@ -153,7 +162,7 @@ pub fn auto_install(status: &HostStatus) -> Result<()> {
         )?;
     }
     if !status.proxy_net_exists {
-        run("docker", &["network", "create", "proxy-net"])?;
+        run("docker", &["network", "create", PROXY_NETWORK])?;
     }
     Ok(())
 }

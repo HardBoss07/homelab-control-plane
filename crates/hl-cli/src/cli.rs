@@ -59,7 +59,7 @@ pub enum CliCommand {
         #[arg(long, default_value = "172.17.0.1:8787")]
         webhook_addr: String,
         /// Loopback readiness endpoint served by homelab-d.
-        #[arg(long, default_value = "127.0.0.1:8443")]
+        #[arg(long, default_value_t = crate::commands::doctor::checks::default_health_addr())]
         health_addr: String,
     },
     /// Import a recovery bundle into a target root without starting services.

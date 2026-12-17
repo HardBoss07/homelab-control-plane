@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
+use hl_core::{
+    DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY, DEFAULT_CF_TUNNEL_ID_KEY,
+    DEFAULT_CF_ZONE_ID_KEY,
+};
 use hl_ingress::CloudflareClient;
 use hl_wizard::{NodeInitData, WizardEvent};
 use zeroize::Zeroizing;
@@ -15,16 +19,19 @@ pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<Stri
         "Find the Account ID and Zone ID at https://dash.cloudflare.com/ by selecting your domain, then Overview, then the API sidebar.",
     )?;
     loop {
-        let token = prompt.password("CF_API_TOKEN")?;
-        let account = prompt.text("CF_ACCOUNT_ID", None)?;
-        let zone = prompt.text("CF_ZONE_ID", None)?;
+        let token = prompt.password(DEFAULT_CF_API_TOKEN_KEY)?;
+        let account = prompt.text(DEFAULT_CF_ACCOUNT_ID_KEY, None)?;
+        let zone = prompt.text(DEFAULT_CF_ZONE_ID_KEY, None)?;
         let client = CloudflareClient::new(token.as_str(), &account, &zone);
         match client.verify_zone().await {
             Ok(()) => {
                 return Ok(BTreeMap::from([
-                    ("CF_API_TOKEN".to_owned(), token.as_str().to_owned()),
-                    ("CF_ACCOUNT_ID".to_owned(), account),
-                    ("CF_ZONE_ID".to_owned(), zone),
+                    (
+                        DEFAULT_CF_API_TOKEN_KEY.to_owned(),
+                        token.as_str().to_owned(),
+                    ),
+                    (DEFAULT_CF_ACCOUNT_ID_KEY.to_owned(), account),
+                    (DEFAULT_CF_ZONE_ID_KEY.to_owned(), zone),
                 ]));
             }
             Err(error) => {
@@ -78,7 +85,7 @@ pub async fn configure_tunnel(prompt: &mut dyn Prompt, data: &NodeInitData) -> R
             prompt.message(
                 "Create a tunnel at https://one.dash.cloudflare.com/ under Networks, Tunnels, Create a tunnel, Cloudflared.",
             )?;
-            let tunnel_id = prompt.text("CF_TUNNEL_ID (UUID)", None)?;
+            let tunnel_id = prompt.text(&format!("{DEFAULT_CF_TUNNEL_ID_KEY} (UUID)"), None)?;
             let path = prompt.text("Path to credentials.json", None)?;
             Ok(WizardEvent::TunnelConfigured {
                 tunnel_id,
@@ -97,9 +104,9 @@ fn tunnel_client(data: &NodeInitData) -> Result<CloudflareClient> {
             .with_context(|| format!("missing Cloudflare credential {key}"))
     };
     Ok(CloudflareClient::new(
-        value("CF_API_TOKEN")?,
-        value("CF_ACCOUNT_ID")?,
-        value("CF_ZONE_ID")?,
+        value(DEFAULT_CF_API_TOKEN_KEY)?,
+        value(DEFAULT_CF_ACCOUNT_ID_KEY)?,
+        value(DEFAULT_CF_ZONE_ID_KEY)?,
     ))
 }
 

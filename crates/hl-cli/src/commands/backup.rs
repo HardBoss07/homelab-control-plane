@@ -8,7 +8,7 @@ use hl_core::{Manifest, PathLayout};
 use hl_docker::DockerEngine;
 use hl_secrets::{VaultData, VaultIdentity, export_recovery_bundle, import_recovery_bundle};
 
-use crate::identity::{identity_path, load_identity, save_identity};
+use crate::identity::{load_identity, plain_identity_path, save_identity};
 use crate::prompts::Prompt;
 use crate::service_activation;
 use crate::util::{now_unix, read_manifest};
@@ -120,7 +120,7 @@ pub async fn bootstrap(
     for stack in report.boot_order {
         prompt.message(&format!("Booted stack '{stack}'."))?;
     }
-    service_activation::activate(layout, &manifest, &identity_path(layout), prompt)
+    service_activation::activate(layout, &manifest, &plain_identity_path(layout), prompt)
 }
 
 /// Rewrites Traefik, cloudflared, and Cloudflare token files after a restore.
@@ -129,12 +129,7 @@ pub fn restore_core_ingress(
     manifest: &Manifest,
     vault: &VaultData,
 ) -> Result<()> {
-    let tunnel_id = vault
-        .admin_value("CF_TUNNEL_ID")
-        .or_else(|| vault.admin_value("cf_tunnel_id"));
-    hl_ingress::write_core_ingress(layout, manifest, tunnel_id)?;
-    hl_ingress::write_dynamic(layout, manifest)?;
-    hl_secrets::materialize_cf_dns_token(layout, vault)?;
+    hl_ingress::finalize_core_ingress(layout, manifest, vault)?;
     Ok(())
 }
 

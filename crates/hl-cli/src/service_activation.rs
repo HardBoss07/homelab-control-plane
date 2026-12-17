@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
-use hl_core::{Manifest, PathLayout};
+use hl_core::{Manifest, PathLayout, WEB_CONSOLE_PORT};
 
 use crate::host_checks::is_root;
 use crate::prompts::Prompt;
@@ -221,12 +221,12 @@ fn services_ready() -> bool {
 
 fn print_summary(manifest: &Manifest, prompt: &mut dyn Prompt) -> Result<()> {
     prompt.message(&format!(
-        "Tailscale Web Console: http://{}:8443",
+        "Tailscale Web Console: http://{}:{WEB_CONSOLE_PORT}",
         manifest.node.tailscale_ip
     ))?;
     prompt.message(&format!(
-        "Admin webhook URL: https://{}.{}/webhooks/github",
-        manifest.ingress.admin_subdomain, manifest.node.domain
+        "Admin webhook URL: https://{}/webhooks/github",
+        manifest.ingress.admin_hostname(&manifest.node.domain)
     ))?;
     prompt.message("Next step: run `hl-cli add` to onboard a stack.")?;
     Ok(())

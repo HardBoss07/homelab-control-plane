@@ -140,7 +140,7 @@ fn load_vault(layout: &PathLayout) -> Result<VaultData> {
         return Ok(VaultData::new());
     }
     let identity = crate::identity::load_identity(layout)?;
-    Ok(hl_secrets::load_vault(layout, &identity)?)
+    Ok(hl_secrets::load_vault_or_default(layout, &identity)?)
 }
 
 fn stack_plans(
@@ -185,7 +185,7 @@ fn env_changed(
         })
         .collect();
     let expected = hl_secrets::render_env_file(&entries)?;
-    let target = layout.runtime_env_dir().join(format!("{name}.env"));
+    let target = layout.stack_env_file(name);
     Ok(read(&target).as_deref() != Some(expected.as_str()))
 }
 
