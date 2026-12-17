@@ -2,7 +2,9 @@ use std::net::Ipv4Addr;
 use std::str::FromStr;
 
 use hl_core::{
-    TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
+    DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY, DEFAULT_CF_ZONE_ID_KEY,
+    GITHUB_WEBHOOK_SECRET_KEY, TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX,
+    TAILSCALE_SECOND_OCTET_MIN, WEB_API_TOKEN_KEY,
 };
 use hl_secrets::TotpSeed;
 use zeroize::Zeroizing;
@@ -52,7 +54,11 @@ pub fn apply(
                     "Cloudflare credentials must be verified before continuing".into(),
                 ));
             }
-            for key in ["CF_API_TOKEN", "CF_ACCOUNT_ID", "CF_ZONE_ID"] {
+            for key in [
+                DEFAULT_CF_API_TOKEN_KEY,
+                DEFAULT_CF_ACCOUNT_ID_KEY,
+                DEFAULT_CF_ZONE_ID_KEY,
+            ] {
                 if secrets.get(key).is_none_or(|value| value.trim().is_empty()) {
                     return Err(WizardError::Validation(format!(
                         "missing Cloudflare credential {key}"
@@ -123,15 +129,21 @@ pub fn apply(
             },
         ) => {
             let mut secrets = secrets;
-            for key in ["WEB_API_TOKEN", "GITHUB_WEBHOOK_SECRET"] {
+            for key in [WEB_API_TOKEN_KEY, GITHUB_WEBHOOK_SECRET_KEY] {
                 if secrets.get(key).is_none_or(|value| value.trim().is_empty()) {
                     secrets.insert(key.to_owned(), crate::generate_secret(32));
                 }
             }
             data.admin_secrets = wrap_secrets(secrets);
-            data.restic_repository = restic_repository
-                .map(|repository| repository.trim().to_owned())
-                .filter(|repository| !repository.is_empty());
+            data.restic_repository = match restic_repository {
+                Some(repository) if !repository.trim().is_empty() => {
+                    let trimmed = repository.trim().to_owned();
+                    hl_core::validation::validate_restic_repository(&trimmed)
+                        .map_err(|error| WizardError::Validation(error.to_string()))?;
+                    Some(trimmed)
+                }
+                _ => None,
+            };
         }
         (step, event) => {
             return Err(WizardError::InvalidTransition(format!(

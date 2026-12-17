@@ -1,5 +1,9 @@
-use hl_core::{Manifest, PathLayout, atomic_write_secret, atomic_write_str};
-use hl_secrets::{TotpSeed, VaultData, VaultIdentity, encrypt_with_identity, load_vault};
+use hl_core::{
+    DEFAULT_CF_TUNNEL_ID_KEY, Manifest, PathLayout, atomic_write_secret, atomic_write_str,
+};
+use hl_secrets::{
+    TotpSeed, VaultData, VaultIdentity, encrypt_with_identity, load_vault_or_default,
+};
 use zeroize::Zeroizing;
 
 use crate::data::{AddStackData, FlowData, NodeInitData, SecretValues};
@@ -28,7 +32,7 @@ pub fn commit_session(
             apply_admin_secrets(&mut vault, &data.admin_secrets);
             apply_admin_secrets(&mut vault, &data.cloudflare_credentials);
             if let Some(tunnel_id) = data.tunnel_id.as_deref() {
-                vault.set_admin("CF_TUNNEL_ID", tunnel_id);
+                vault.set_admin(DEFAULT_CF_TUNNEL_ID_KEY, tunnel_id);
             }
             if let Some(repository) = data.restic_repository.as_deref() {
                 vault.set_admin("RESTIC_REPOSITORY", repository);
@@ -73,20 +77,11 @@ pub fn commit_session(
 }
 
 fn load_or_new_vault(layout: &PathLayout, identity: &VaultIdentity) -> WizardResult<VaultData> {
-    if layout.vault_path().is_file() {
-        Ok(load_vault(layout, identity)?)
-    } else {
-        Ok(VaultData::new())
-    }
+    Ok(load_vault_or_default(layout, identity)?)
 }
 
 fn load_manifest(layout: &PathLayout) -> WizardResult<Manifest> {
-    let path = layout.manifest_path();
-    let text = std::fs::read_to_string(&path).map_err(|source| WizardError::Io {
-        path: path.clone(),
-        source,
-    })?;
-    Ok(Manifest::from_toml_str(&text)?)
+    Ok(hl_core::load_manifest(layout)?)
 }
 
 fn totp_seed(data: &NodeInitData) -> WizardResult<TotpSeed> {

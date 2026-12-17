@@ -9,6 +9,7 @@ pub mod flows;
 pub mod gates;
 pub mod journal;
 pub mod session;
+pub mod source;
 pub mod steps;
 
 pub use commit::commit_session;
@@ -26,9 +27,8 @@ pub use journal::{
     list_pending_transactions, resume_transaction, save_session,
 };
 pub use session::WizardSession;
+pub use source::{ensure_git_checkout, inspected};
 pub use steps::{ADD_STACK_STEPS, INIT_NODE_STEPS, WizardStep};
 
-/// TOTP issuer label shown in authenticator applications.
-pub const TOTP_ISSUER: &str = "Homelab Control Plane";
-/// TOTP account label shown in authenticator applications.
-pub const TOTP_ACCOUNT: &str = "admin";
+/// Re-exported from `hl-secrets` so every entry point shares one TOTP label.
+pub use hl_secrets::{TOTP_ACCOUNT, TOTP_ISSUER};

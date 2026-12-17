@@ -1,21 +1,21 @@
 use std::collections::BTreeMap;
 
 use hl_core::{
-    BackupConfig, BuildMode, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig, Manifest, NodeConfig,
-    RouteConfig, SourceType, StackBackupConfig, StackConfig, UpdatePolicy,
+    BackupConfig, BuildMode, DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY,
+    DEFAULT_CF_TUNNEL_ID_KEY, DEFAULT_CF_ZONE_ID_KEY, DEFAULT_RECONCILE_INTERVAL_SECS,
+    IngressConfig, Manifest, NodeConfig, PROXY_NETWORK, RouteConfig, SourceType, StackBackupConfig,
+    StackConfig, UpdatePolicy,
 };
 
 use crate::data::{AddStackData, NodeInitData};
 use crate::error::{WizardError, WizardResult};
-
-const DEFAULT_PROXY_NETWORK: &str = "proxy-net";
 
 pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
     let node = NodeConfig {
         name: require(&data.node_name, "node name")?.to_owned(),
         domain: require(&data.root_domain, "root domain")?.to_owned(),
         tailscale_ip: require(&data.tailscale_ip, "Tailscale IP")?.to_owned(),
-        proxy_network: DEFAULT_PROXY_NETWORK.to_owned(),
+        proxy_network: PROXY_NETWORK.to_owned(),
         proxy_cidr: None,
     };
 
@@ -33,10 +33,10 @@ pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
         node,
         ingress: IngressConfig {
             provider: "cloudflare".to_owned(),
-            cf_api_token_key: "CF_API_TOKEN".to_owned(),
-            cf_account_id_key: "CF_ACCOUNT_ID".to_owned(),
-            cf_zone_id_key: "CF_ZONE_ID".to_owned(),
-            cf_tunnel_id_key: "CF_TUNNEL_ID".to_owned(),
+            cf_api_token_key: DEFAULT_CF_API_TOKEN_KEY.to_owned(),
+            cf_account_id_key: DEFAULT_CF_ACCOUNT_ID_KEY.to_owned(),
+            cf_zone_id_key: DEFAULT_CF_ZONE_ID_KEY.to_owned(),
+            cf_tunnel_id_key: DEFAULT_CF_TUNNEL_ID_KEY.to_owned(),
             admin_subdomain: "control".into(),
             reconcile_interval_secs: DEFAULT_RECONCILE_INTERVAL_SECS,
             access_emails: Vec::new(),

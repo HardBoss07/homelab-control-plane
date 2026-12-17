@@ -10,23 +10,12 @@ use crate::gates::{self, exposure_requires_cloudflare};
 
 pub(super) fn require_stack_name(name: &str) -> WizardResult<String> {
     let trimmed = name.trim();
-    let valid = !trimmed.is_empty()
-        && trimmed.chars().all(|character| {
-            character.is_ascii_lowercase()
-                || character.is_ascii_digit()
-                || matches!(character, '-' | '_')
-        })
-        && trimmed
-            .chars()
-            .next()
-            .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit());
-    if valid {
-        Ok(trimmed.to_owned())
-    } else {
-        Err(WizardError::Validation(
+    hl_core::validation::validate_stack_name(trimmed).map_err(|_| {
+        WizardError::Validation(
             "stack name must use lowercase ASCII letters, digits, '-' or '_'".into(),
-        ))
-    }
+        )
+    })?;
+    Ok(trimmed.to_owned())
 }
 
 pub(super) fn require_location(location: &str) -> WizardResult<String> {
@@ -130,11 +119,7 @@ pub(super) fn validate_secrets(secrets: &BTreeMap<String, String>) -> WizardResu
 }
 
 fn is_env_key(key: &str) -> bool {
-    let mut characters = key.chars();
-    let valid_first = characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
-    valid_first && characters.all(|rest| rest.is_ascii_alphanumeric() || rest == '_')
+    hl_core::validation::is_valid_env_key(key)
 }
 
 pub(super) fn validate_volumes(volumes: &[VolumeMapping]) -> WizardResult<()> {

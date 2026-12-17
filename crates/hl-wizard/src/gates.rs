@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use hl_core::Exposure;
+use hl_core::{
+    DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY, DEFAULT_CF_TUNNEL_ID_KEY,
+    DEFAULT_CF_ZONE_ID_KEY, Exposure,
+};
 use hl_secrets::VaultData;
 use rand::RngCore;
 
@@ -8,10 +11,10 @@ use crate::data::SecretValues;
 
 /// Admin vault keys required before public or Zero Trust routes can be compiled.
 pub const REQUIRED_CLOUDFLARE_KEYS: [&str; 4] = [
-    "CF_API_TOKEN",
-    "CF_ACCOUNT_ID",
-    "CF_ZONE_ID",
-    "CF_TUNNEL_ID",
+    DEFAULT_CF_API_TOKEN_KEY,
+    DEFAULT_CF_ACCOUNT_ID_KEY,
+    DEFAULT_CF_ZONE_ID_KEY,
+    DEFAULT_CF_TUNNEL_ID_KEY,
 ];
 
 /// Returns true when the exposure tier requires Cloudflare tunnel credentials.
