@@ -1,7 +1,19 @@
 //! Deterministic dashboard model rendered by the Ratatui interface.
 
-use hl_docker::ContainerMetrics;
+use hl_ipc::OsUpdateStatus;
 use hl_log::LogEntry;
+
+/// Point-in-time health and resource metrics for one container.
+///
+/// Mirrors `hl_docker::ContainerMetrics` so the dashboard avoids depending on `hl-docker`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContainerMetrics {
+    pub name: String,
+    pub status: String,
+    pub health: Option<String>,
+    pub cpu_percent: f64,
+    pub memory_bytes: u64,
+}
 
 /// Aggregated health for one managed stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +115,7 @@ pub struct DaemonView {
     pub last_backup: Option<u64>,
     pub last_verify: Option<u64>,
     pub verified_snapshots: Option<usize>,
-    pub os_updates: homelab_d::OsUpdateStatus,
+    pub os_updates: OsUpdateStatus,
 }
 
 /// Keyboard focus target for the scrollable panes.

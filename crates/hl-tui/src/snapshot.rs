@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result};
 use hl_core::{Exposure, Manifest, PathLayout};
-use hl_docker::ContainerMetrics;
-use homelab_d::DaemonState;
+use hl_ipc::{DaemonState, os_update_status};
 
-use crate::dashboard::{DaemonView, DashboardSnapshot, DeploymentView, RouteView, StackHealth};
+use crate::dashboard::{
+    ContainerMetrics, DaemonView, DashboardSnapshot, DeploymentView, RouteView, StackHealth,
+};
+use crate::error::TuiError;
 
 /// Builds a snapshot from already collected sources.
 #[must_use]
@@ -57,7 +58,7 @@ pub fn snapshot_from_sources(
             last_backup: state.last_backup,
             last_verify: state.last_verify,
             verified_snapshots: state.verified_snapshots,
-            os_updates: homelab_d::os_update_status(),
+            os_updates: os_update_status(),
         },
         stacks,
         routes,
@@ -69,12 +70,14 @@ pub fn snapshot_from_sources(
 }
 
 /// Loads the manifest and daemon state from a `PathLayout`.
-pub fn load_snapshot(layout: &PathLayout) -> Result<DashboardSnapshot> {
+pub fn load_snapshot(layout: &PathLayout) -> Result<DashboardSnapshot, TuiError> {
     let path = layout.manifest_path();
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("failed to read manifest at {}", path.display()))?;
-    let manifest = Manifest::from_toml_str(&text).context("failed to parse homelab.toml")?;
-    let state = DaemonState::load(layout).context("failed to load runtime/state.json")?;
+    let text = std::fs::read_to_string(&path).map_err(|source| TuiError::ManifestRead {
+        path: path.clone(),
+        source,
+    })?;
+    let manifest = Manifest::from_toml_str(&text).map_err(TuiError::ManifestParse)?;
+    let state = DaemonState::load(layout)?;
     Ok(snapshot_from_sources(&manifest, &state, &BTreeMap::new()))
 }
 
