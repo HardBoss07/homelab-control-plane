@@ -166,7 +166,15 @@ pub fn load_totp(layout: &PathLayout, identity: &VaultIdentity) -> SecretsResult
     TotpSeed::from_bytes(plaintext.to_vec())
 }
 
+/// Renders a QR code as dark-on-light half-block terminal output.
+///
+/// The quiet zone extends `BORDER` modules around every side. Each character
+/// packs two vertical modules, so the output spans `size + 2 * BORDER`
+/// columns and `(size + 2 * BORDER).div_ceil(2)` rows.
 pub(crate) fn render_ascii_qr(code: &QrCode) -> String {
+    // Quiet-zone width in QR modules on every side. The QR specification
+    // requires 4; it stays at 2 for compact terminal output until an
+    // authenticator phone scan confirms readability.
     const BORDER: i32 = 2;
     let size = code.size();
     let span = size + 2 * BORDER;

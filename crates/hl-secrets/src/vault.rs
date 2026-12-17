@@ -44,7 +44,7 @@ impl VaultIdentity {
         Zeroizing::new(secret.expose_secret().to_owned())
     }
 
-    /// Renders the secret key as a scannable ASCII QR code for offline backup.
+    /// Renders the secret key as a compact half-block terminal QR code for offline backup.
     pub fn qr_ascii(&self) -> SecretsResult<String> {
         let secret = self.secret_key();
         let code = QrCode::encode_text(&secret, QrCodeEcc::Medium)
