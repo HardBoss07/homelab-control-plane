@@ -184,7 +184,7 @@ fn path_string(path: &Path) -> String {
 
 /// Adds the stack's materialized `.env` values to a pre-hook command.
 fn with_stack_env(mut command: CommandSpec, layout: &PathLayout, stack: &str) -> CommandSpec {
-    let env_path = layout.runtime_env_dir().join(format!("{stack}.env"));
+    let env_path = layout.stack_env_file(stack);
     let Ok(text) = std::fs::read_to_string(env_path) else {
         return command;
     };

@@ -59,11 +59,7 @@ fn parse_reference(body: &str) -> Option<SecretReference> {
 }
 
 fn is_env_key(key: &str) -> bool {
-    let mut characters = key.chars();
-    let valid_first = characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
-    valid_first && characters.all(|rest| rest.is_ascii_alphanumeric() || rest == '_')
+    hl_core::validation::is_valid_env_key(key)
 }
 
 /// Generates a cryptographically random lowercase-hex secret.

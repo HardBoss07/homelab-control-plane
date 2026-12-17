@@ -47,9 +47,10 @@ pub struct ComposeInvocation {
 }
 
 impl ComposeInvocation {
-    /// Builds the argument list passed to the `docker` binary.
+    /// Builds the `docker compose` argument prefix shared by every action and
+    /// by callers that append their own subcommand, such as `ps -q`.
     #[must_use]
-    pub fn args(&self, action: ComposeAction) -> Vec<String> {
+    pub fn args_prefix(&self) -> Vec<String> {
         let mut args = vec![
             "compose".to_owned(),
             "--project-name".to_owned(),
@@ -63,6 +64,13 @@ impl ComposeInvocation {
             args.push("--env-file".to_owned());
             args.push(env_file.display().to_string());
         }
+        args
+    }
+
+    /// Builds the argument list passed to the `docker` binary.
+    #[must_use]
+    pub fn args(&self, action: ComposeAction) -> Vec<String> {
+        let mut args = self.args_prefix();
         args.push(action.command().to_owned());
         args.extend(action.flags().iter().map(|flag| (*flag).to_owned()));
         args

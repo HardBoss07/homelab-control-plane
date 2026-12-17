@@ -2,15 +2,16 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use hl_core::{PathLayout, StackConfig};
+use hl_inspect::find_compose_file;
 use serde_json::{Value, json};
 
 /// Shared external network that Traefik and routed services attach to.
-pub const PROXY_NETWORK: &str = "proxy-net";
+pub const PROXY_NETWORK: &str = hl_core::PROXY_NETWORK;
 
 /// Returns the generated runtime `.env` path for a stack.
 #[must_use]
 pub fn env_file_path(layout: &PathLayout, stack: &str) -> PathBuf {
-    layout.runtime_env_dir().join(format!("{stack}.env"))
+    layout.stack_env_file(stack)
 }
 
 /// Returns the generated override path for a stack.
@@ -88,16 +89,9 @@ pub fn service_env_file(layout: &PathLayout, stack_name: &str) -> Value {
 }
 
 /// Returns the upstream Compose file provided by a source tree, if any.
+/// Precedence follows `hl_inspect::find_compose_file`: `docker-compose.yml`
+/// beats `compose.yml` so onboarding and deployment select the same file.
 #[must_use]
 pub fn source_compose_file(layout: &PathLayout, stack_name: &str) -> Option<PathBuf> {
-    let dir = layout.stack_source_dir(stack_name);
-    [
-        "compose.yml",
-        "compose.yaml",
-        "docker-compose.yml",
-        "docker-compose.yaml",
-    ]
-    .iter()
-    .map(|name| dir.join(name))
-    .find(|path| path.is_file())
+    find_compose_file(&layout.stack_source_dir(stack_name))
 }

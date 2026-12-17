@@ -15,4 +15,5 @@ thiserror.workspace = true
 hl-core.workspace = true
 hl-secrets.workspace = true
 hl-ingress.workspace = true
+hl-inspect.workspace = true
 zeroize.workspace = true

@@ -109,15 +109,7 @@ impl StackBootstrapper for ComposeBootstrapper<'_> {
 
         let mut command = CommandSpec::new("docker").arg("compose").arg("-f");
         if override_path.is_file() {
-            let upstream = [
-                "docker-compose.yml",
-                "docker-compose.yaml",
-                "compose.yml",
-                "compose.yaml",
-            ]
-            .iter()
-            .map(|name| source_dir.join(name))
-            .find(|path| path.is_file());
+            let upstream = hl_inspect::find_compose_file(&source_dir);
             let Some(upstream) = upstream else {
                 return Err(BackupError::CommandFailed {
                     stack: stack.to_owned(),
@@ -149,22 +141,8 @@ impl StackBootstrapper for ComposeBootstrapper<'_> {
 }
 
 fn is_database_stack(stack: &StackConfig) -> bool {
-    stack.image.as_deref().and_then(hl_inspect_engine).is_some()
-}
-
-fn hl_inspect_engine(image: &str) -> Option<()> {
-    let name = image
-        .split('@')
-        .next()
-        .unwrap_or(image)
-        .rsplit('/')
-        .next()
-        .unwrap_or(image)
-        .split(':')
-        .next()
-        .unwrap_or(image);
-    let is_database = ["postgres", "mysql", "mariadb", "redis"]
-        .iter()
-        .any(|engine| name.starts_with(engine));
-    is_database.then_some(())
+    stack
+        .image
+        .as_deref()
+        .is_some_and(|image| hl_inspect::DatabaseEngine::from_image(image).is_some())
 }

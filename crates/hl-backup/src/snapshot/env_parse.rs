@@ -63,26 +63,5 @@ fn parse_value(value: &str) -> String {
 }
 
 fn unescape(value: &str) -> String {
-    let mut result = String::new();
-    let mut characters = value.chars();
-    while let Some(character) = characters.next() {
-        if character != '\\' {
-            result.push(character);
-            continue;
-        }
-        match characters.next() {
-            Some('n') => result.push('\n'),
-            Some('r') => result.push('\r'),
-            Some('t') => result.push('\t'),
-            Some('"') => result.push('"'),
-            Some('\\') => result.push('\\'),
-            Some('$') => result.push('$'),
-            Some(other) => {
-                result.push('\\');
-                result.push(other);
-            }
-            None => result.push('\\'),
-        }
-    }
-    result
+    hl_secrets::unescape_env_value(value)
 }
