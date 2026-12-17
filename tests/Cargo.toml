@@ -24,6 +24,7 @@ hl-docker.workspace = true
 homelab-d.workspace = true
 hl-inspect.workspace = true
 hl-ingress.workspace = true
+hl-ipc.workspace = true
 hl-log.workspace = true
 hl-mcp.workspace = true
 hl-secrets.workspace = true
@@ -40,4 +41,5 @@ serde_json.workspace = true
 tower = { workspace = true, features = ["util"] }
 serde_yaml_ng.workspace = true
 tokio.workspace = true
+toml.workspace = true
 zeroize.workspace = true
