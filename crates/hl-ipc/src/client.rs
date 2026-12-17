@@ -116,6 +116,10 @@ where
 
 fn decode_response(line: &str) -> Result<IpcResponse, IpcError> {
     let response: IpcResponse = serde_json::from_str(line).map_err(|_| IpcError::Frame)?;
+    normalize_response(response)
+}
+
+fn normalize_response(response: IpcResponse) -> Result<IpcResponse, IpcError> {
     match response {
         IpcResponse::Failed { error } => Err(IpcError::Reported { source: error }),
         other => Ok(other),
@@ -158,9 +162,9 @@ impl ControlClient {
         Self::new(Arc::new(SocketSink::from_env()))
     }
 
-    /// Sends one raw wire request through the sink.
+    /// Sends one raw wire request through the sink and normalizes reported failures.
     pub fn exchange(&self, message: &IpcRequest) -> Result<IpcResponse, IpcError> {
-        self.sink.exchange(message)
+        normalize_response(self.sink.exchange(message)?)
     }
 
     /// Fetches the current daemon state snapshot.

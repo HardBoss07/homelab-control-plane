@@ -9,6 +9,8 @@ pub mod audit;
 pub mod client;
 pub mod clock;
 pub mod error;
+pub mod host;
+pub mod rollback;
 pub mod state;
 pub mod wire;
 
@@ -18,6 +20,11 @@ pub use client::connect_unix;
 pub use client::{ControlClient, ControlSink, SocketSink, connect_tcp, request};
 pub use clock::now_unix;
 pub use error::{IpcError, IpcFailure, StorageError, StorageResult};
+pub use host::{
+    OsUpdateStatus, REBOOT_REQUIRED_PATH, UPDATES_AVAILABLE_PATH, os_update_status,
+    read_os_update_status,
+};
+pub use rollback::{normalize_digest, pinned_image};
 pub use state::{
     DaemonState, DeploymentRecord, MAX_DEPLOYMENTS_PER_STACK, ReconcileSummary, TriggerSource,
     UpdateOutcome,
