@@ -64,7 +64,7 @@ Upstream repositories and vendored images are never modified. When onboarding a 
 ### Strategy A: Upstream Repository with `docker-compose.yml`
 
 1. The control plane clones the repository unmodified into `/srv/homelab/sources/<stack>/`.
-2. `hl-inspect` parses `docker-compose.yml` and `.env.example` to extract service names, internal ports, database images (`postgres`, `mysql`, `mariadb`, `redis`), declared volumes, and required variable names.
+2. `hl-inspect` discovers the Compose file through `hl_inspect::find_compose_file`, which prefers `docker-compose.yml` over `compose.yml`, and parses it with `.env.example` to extract service names, internal ports, database engines (`DatabaseEngine::from_image` for `postgres`, `mysql`, `mariadb`, and `redis`), declared volumes, and required variable names.
 3. `hl-docker` generates `/srv/homelab/runtime/stacks/<stack>/compose.override.yml` and materializes the scoped runtime `.env` on `tmpfs` at `/run/homelab-d/env/<stack>.env` (`0600`).
 4. The override file attaches routed services to the external `proxy-net` bridge network, binds declared volumes to `/srv/homelab/data/<stack>/<volume>`, and injects the scoped `.env` file.
 5. Containers are started via:
@@ -125,7 +125,7 @@ Then hl-cli writes the static ingress files, materializes the DNS token, and not
 
 ```
 
-Because `hl-wizard` exposes pure state transitions (`WizardEngine::apply(WizardEvent, Option<&VaultData>) -> StepOutcome`), `hl-cli` renders steps with `inquire` while the future v1.x Web UI can drive the identical state machine over JSON endpoints.
+Because `hl-wizard` exposes pure state transitions (`WizardEngine::apply(WizardEvent, Option<&VaultData>) -> StepOutcome`), `hl-cli` renders steps with `inquire` while the future v1.x Web UI can drive the identical state machine over JSON endpoints. Source inspection and shallow Git checkout are shared through `hl_wizard::source` (`inspected` and `ensure_git_checkout`), so the wizard spawns `git` for source preparation just as it performs its own journal I/O.
 
 ---
 
@@ -153,14 +153,17 @@ JWT_SECRET = "..."
 
 - **Least Privilege Materialization:** When rendering runtime files for `my_web_app`, `hl-secrets` writes only the keys under `[stacks.my_web_app]` into `/run/homelab-d/env/my_web_app.env` (`chmod 0600`) on `tmpfs`. Stacks never receive `[admin]` credentials or another stack's secrets.
 - **No External Cryptographic Dependencies:** Encryption and decryption use pure-Rust `age::x25519` identities and `age::scrypt` passphrases. No external `gpg` daemon or C libraries are required.
-- **Daemon Key Injection:** On systemd hosts, `homelab-d` receives the master `age` identity key via `LoadCredentialEncrypted` (bound to host TPM2 or host key) and holds it in `Zeroizing` memory.
+- **Identity Resolution:** `hl_secrets::identity_path` resolves the master `age` identity, preferring `$CREDENTIALS_DIRECTORY/age-identity` (systemd `LoadCredentialEncrypted` on the daemon) and falling back to `secrets/identity.key`. `homelab-d`, `hl-cli`, and `hl-mcp` all load through `hl_secrets::load_identity`, which wraps the key in `Zeroizing` memory. `hl-cli` writes, seals, and mode-checks the plain `secrets/identity.key` path through `plain_identity_path`, because service activation seals that file into the systemd credential store.
+- **Lazy Vault Loading:** A missing `vault.age` never requires an identity load. `hl-cli add`, `session`, `plan`, and `apply` return an empty vault through `load_vault_or_default` before touching the identity.
 - **Per-Operation Decryption:** The daemon never caches plaintext secrets. Every HMAC verification, Cloudflare call, `.env` materialization, and backup decryption runs inside `hl_secrets::with_vault`, which loads the identity, decrypts `vault.age`, invokes the closure, and drops the `Zeroizing` buffers immediately.
+- **Shared Redaction:** `hl_secrets::redact` owns the unified `Redactor` used by `homelab-d` and `hl-mcp`. It stores registered secrets in `Zeroizing` buffers, replaces them with the `REDACTED` marker, walks JSON values, and exposes opt-in age-pattern and `SENSITIVE` assignment masks.
+- **Paired Env Escaping:** `hl-secrets` writes `.env` values through `escape_env_value`, and `hl-backup` reads them through the shared `unescape_env_value` so the round trip stays aligned.
 
 ### Standard RFC 6238 TOTP Gate (`totp-rs`)
 
 - During `hl-cli init`, the control plane generates a 20-byte cryptographic seed, encodes it as an `otpauth://` URI and terminal QR code using SHA-1 6-digit TOTP (`totp-rs`), and stores the seed in `/srv/homelab/secrets/totp.age`.
 - Any standard authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, Apple Passwords) is supported.
-- Verification uses `TotpGuard`, which rejects a reused code within the active window, locks out after repeated failures, and persists the failure and replay state so a restart cannot reset a lockout.
+- Verification uses `TotpGuard`, which rejects a reused code within the active window, locks out after repeated failures, and persists the failure and replay state so a restart cannot reset a lockout. The daemon, `hl-cli`, and `hl-mcp` load the shared guard state at `runtime/totp_guard.toml` through `TotpGuard::load`. Default enrollment labels come from the single `TOTP_ISSUER` and `TOTP_ACCOUNT` constants in `hl-secrets`.
 - These actions require a valid 6-digit TOTP code:
 - Changing an admin-scope secret with `hl-cli secret set` or `hl-cli secret rotate`. Stack-scope edits stay ungated.
 - Exporting or importing a portable recovery bundle
@@ -189,6 +192,8 @@ Running `hl-cli export-bundle --output recovery.age` bundles `config/homelab.tom
 | `tailscale`   | `Tailscale Client -> tailscale0 -> traefik -> container`               | Traefik (`tailscale` entrypoint, DNS-01 cert) | Tailscale WireGuard ACLs | Optional split-horizon `A` record (`100.x.y.z`) |
 | `internal`    | `Container -> stack_internal_net -> container`                         | None (internal bridge)                        | Docker network isolation | None                                            |
 
+Route inspection through `hl-mcp` derives `traefik_entrypoint` from `hl_ingress::entrypoint_for`. Internal routes report an empty entrypoint because the Traefik static configuration defines only the `websecure` and `tailscale` entrypoints. The admin hostname used by Traefik, Cloudflare, and the `hl-cli` summary output resolves through `IngressConfig::admin_hostname`.
+
 ### Multi-Target Atomic Compilation
 
 `hl-ingress` compiles the manifest into four on-disk or remote targets:
@@ -206,7 +211,7 @@ Running `hl-cli export-bundle --output recovery.age` bundles `config/homelab.tom
 
 3. **Cloudflared Tunnel Config (`/srv/homelab/runtime/cloudflared/config.yml`):**
 
-- Renders the tunnel ID, credential path, and per-hostname ingress rules. Like the static Traefik file, it is rewritten only when its content differs.
+- Renders the tunnel ID, credential path, and per-hostname ingress rules. `hl_ingress::tunnel_id` resolves the ID from the manifest `cf_tunnel_id_key`, then the uppercase spelling, then the legacy lowercase `cf_tunnel_id` fallback. `hl_ingress::finalize_core_ingress` runs the shared static Traefik, dynamic Traefik, and DNS token write sequence for init, apply, and bootstrap. Like the static Traefik file, the cloudflared config is rewritten only when its content differs.
 
 4. **Cloudflare Tunnel and DNS Sync:**
 
@@ -254,7 +259,8 @@ Because `homelab-d` is the sole coordinator of background deployments, drift hea
 1. Before taking a snapshot, `hl-backup` runs each stack's configured `pre_hook` (such as `pg_dump` or `mysqldump`) into `/srv/homelab/staging/<stack>/`.
 2. `restic backup` snapshots `/srv/homelab/data/` and `/srv/homelab/staging/` to the configured S3, B2, SFTP, or local Restic repository using `admin.restic_password`.
 3. Staging dumps are purged immediately after snapshot verification, and retention policies (`keep-daily`, `keep-weekly`) prune old snapshots.
-4. Automated CI tests execute this full lifecycle inside an ephemeral `TestEnv` `PathLayout`, wipe `data/` and `runtime/`, run `bootstrap_restore`, and assert byte-for-byte file parity and Traefik config hashes.
+4. During `bootstrap_restore`, `hl-backup` boots stacks in dependency order, placing database stacks (detected through `hl_inspect::DatabaseEngine::from_image`) before application stacks, and discovers upstream Compose files through `hl_inspect::find_compose_file`.
+5. Automated CI tests execute this full lifecycle inside an ephemeral `TestEnv` `PathLayout`, wipe `data/` and `runtime/`, run `bootstrap_restore`, and assert byte-for-byte file parity and Traefik config hashes.
 
 ---
 
@@ -264,19 +270,20 @@ Because `homelab-d` is the sole coordinator of background deployments, drift hea
 
 | Crate           | Kind       | Responsibility                                                                                                                                |
 | :-------------- | :--------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hl-core`       | Library    | `homelab.toml` schema, `PathLayout`, allowlist validation, atomic file I/O with parent `sync_all`, shared constants, event journal constants. |
-| `hl-inspect`    | Library    | Static parser for upstream `docker-compose.yml`, `Dockerfile`, and `.env.example`, `${VAR}` scanning, and built-in presets.                   |
-| `hl-wizard`     | Library    | Serializable `init` and `add` state machine with `.wizard.tmp` crash recovery and atomic commit.                                              |
-| `hl-secrets`    | Library    | Pure-Rust `age` vault, `TotpSeed` and replay/lockout `TotpGuard`, recovery bundles, and `tmpfs` `.env` writer.                                |
-| `hl-docker`     | Library    | Docker Engine (`bollard`) lifecycle, Compose override and standalone rendering, image digests, and health checks.                             |
-| `hl-ingress`    | Library    | Static and dynamic Traefik YAML, cloudflared config, and Cloudflare Tunnel, DNS, and Access reconciliation.                                   |
-| `hl-backup`     | Library    | Pre-backup database hooks, Restic runner, weekly integrity check, and deterministic restore engine.                                           |
+| `hl-core`       | Library    | `homelab.toml` schema and `load_manifest`, `PathLayout`, shared validation (`is_valid_env_key`, `validate_cron`, `validate_restic_repository`, `validate_stack_name`) and guarded Git revision checks, atomic file I/O, shared constants, and event journal constants. |
+| `hl-inspect`    | Library    | Static parser for upstream `docker-compose.yml` and `compose.yml` discovery, `Dockerfile`, and `.env.example`, `${VAR}` scanning, built-in presets, and `DatabaseEngine::from_image` (`hl-core`). |
+| `hl-wizard`     | Library    | Serializable `init` and `add` state machine with `.wizard.tmp` crash recovery, atomic commit, and shared source inspection and Git checkout (`hl-inspect`, spawns `git`). |
+| `hl-secrets`    | Library    | Pure-Rust `age` vault, `TotpSeed` and replay/lockout `TotpGuard`, recovery bundles, unified redaction, and `tmpfs` `.env` writer (`regex`, `serde_json`). |
+| `hl-docker`     | Library    | Docker Engine (`bollard`) lifecycle, Compose override and standalone rendering with shared `ComposeInvocation::args_prefix`, image digests, and health checks. |
+| `hl-ingress`    | Library    | Static and dynamic Traefik YAML, cloudflared config, core ingress finalize, and Cloudflare Tunnel, DNS, and Access reconciliation (`hl-secrets`). |
+| `hl-backup`     | Library    | Pre-backup database hooks, Restic runner, weekly integrity check, and deterministic restore engine (`hl-inspect` engine detection and Compose discovery). |
+| `hl-ipc`        | Library    | Shared IPC wire contract, durable daemon state, audit journal, wall clock, and control client used by `homelab-d`, `hl-cli`, `hl-tui`, and `hl-mcp`. |
 | `hl-web`        | Library    | Zero-build embedded HTML, CSS, and JS console assets with per-response CSP nonces.                                                            |
 | `homelab-d`     | Binary     | Axum web console, multi-provider webhook receiver, Unix socket IPC, scheduler, drift reconciler, and backup/update coordinator.               |
 | `hl-cli`        | Binary     | Multiple-choice CLI wizard (`init`, `add`), `plan`/`apply`/`status`/`rollback`, secret management, and recovery tooling.                      |
 | `hl-tui`        | Binary     | Ratatui terminal dashboard for health, routes, and container metrics.                                                                         |
 | `hl-log`        | Binary     | Cross-stack structured log tailer with severity, container, time, and regex filters.                                                          |
-| `hl-mcp`        | Binary     | Model Context Protocol JSON-RPC server over `stdin`/`stdout` backed by the daemon IPC executor.                                               |
+| `hl-mcp`        | Binary     | Model Context Protocol JSON-RPC server over `stdin`/`stdout` backed by the daemon IPC executor, with shared redaction, persisted TOTP guard state, and `hl_ingress::entrypoint_for` route metadata. |
 | `xtask`         | Binary     | Workspace automation: `arch` linter, formatter, and `ci` gate.                                                                                |
 | `homelab-tests` | Test crate | Centralized integration and behavior suite under `tests/tests/` using `TestEnv` fixtures.                                                     |
 

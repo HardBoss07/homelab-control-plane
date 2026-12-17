@@ -30,11 +30,12 @@ homelab-control-plane/
 ├── crates/
 │   ├── hl-core/            # Manifest models, PathLayout, state diffing, atomic file I/O
 │   ├── hl-inspect/         # Static parser for upstream docker-compose.yml, Dockerfile, and .env.example
-│   ├── hl-wizard/          # Serializable step-by-step state machine (*.wizard.tmp persistence)
+│   ├── hl-wizard/          # Serializable step-by-step state machine (*.wizard.tmp persistence, source inspection, Git checkout)
 │   ├── hl-secrets/         # Pure-Rust age vault, RFC 6238 TOTP verification, scoped .env writer
 │   ├── hl-docker/          # Docker Engine lifecycle, compose.override.yml generator, container stats
 │   ├── hl-ingress/         # Atomic Traefik dynamic.yml compiler and Cloudflare API reconciler
 │   ├── hl-backup/          # Pre-backup database dump hooks, Restic runner, deterministic restore engine
+│   ├── hl-ipc/             # Shared IPC wire contract, durable daemon state, audit journal, and control client
 │   ├── hl-mcp/             # Model Context Protocol (MCP) tool definitions and read/deploy handlers
 │   ├── homelab-d/          # Binary: Axum REST/MCP server, GitHub webhook listener, drift reconciler
 │   ├── hl-cli/             # Binary: Interactive multiple-choice CLI wizard and recovery tool
@@ -74,7 +75,7 @@ AI coding agents and human contributors must follow these engineering rules stri
 
 4. **Error Handling:**
 
-- Library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-mcp`) must define typed error enums using `thiserror`.
+- Library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-ipc`, `hl-mcp`) must define typed error enums using `thiserror`.
 - Binary crates (`homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, `xtask`) may use `anyhow::Result` at the top-level entrypoint.
 - `.unwrap()`, `.expect()`, and `panic!()` are strictly forbidden in non-test code across all crates. Propagate errors explicitly using `?`.
 
@@ -118,6 +119,7 @@ When building or extending interactive workflows:
 3. **Crash-Safe Transactions (`*.wizard.tmp`):**
 
 - `hl-wizard` must be completely decoupled from terminal I/O (`inquire`) so the same state machine can power `hl-cli`, `hl-tui`, and the future v1.x Web UI.
+- `hl-wizard` spawns `git` only for shared source inspection and shallow checkout through `hl_wizard::source`, consistent with its journal and transaction file I/O.
 - Serialize the state machine to `/srv/homelab/runtime/transactions/<flow>-<id>.wizard.tmp` after every step transition.
 - Do not mutate `homelab.toml` or `vault.age` until the final confirmation step completes.
 - On startup, `hl-cli` must scan `runtime/transactions/*.wizard.tmp` and offer a multiple-choice prompt to **Resume** or **Discard** any interrupted setup.

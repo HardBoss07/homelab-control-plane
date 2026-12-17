@@ -191,7 +191,7 @@ Findings:
 
 The following were inspected and deliberately left unchanged.
 
-1. Secret lifecycle and zeroization: `crates/homelab-d/src/context/secrets.rs`, `crates/homelab-d/src/identity.rs`, `crates/hl-secrets`.
+1. Secret lifecycle and zeroization: `crates/homelab-d/src/context/secrets.rs`, `crates/hl-secrets` (identity loading through `identity_path` and `load_identity`).
    - The daemon still decrypts the vault per operation through `use_ephemeral_secrets` and never caches plaintext.
    - `webhook_secret`, the web bearer token, admin secrets, and TOTP seeds keep `Zeroizing` wrappers.
    - No eager decryption, no plaintext cache, and no change to `.env` modes was introduced.

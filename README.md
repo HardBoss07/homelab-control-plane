@@ -32,11 +32,12 @@ The workspace targets Rust `1.100.0` (2024 edition) and sets the workspace lint 
 | :----------- | :--------------------------------------------------------------------------------------------------------------------------- |
 | `hl-core`    | Declarative `homelab.toml` schema, `PathLayout`, allowlist input validation, atomic file writes, and shared constants.       |
 | `hl-inspect` | Static analyzer for `docker-compose.yml`, `Dockerfile`, `.env.example`, `${VAR}` secret extraction, and built-in presets.    |
-| `hl-wizard`  | Serializable finite-state machine for `init` and `add` flows with `.wizard.tmp` crash recovery.                              |
-| `hl-secrets` | Pure-Rust `age` vault, RFC 6238 TOTP generator/verifier with replay protection, `tmpfs` `.env` writer, and recovery bundles. |
+| `hl-wizard`  | Serializable finite-state machine for `init` and `add` flows with `.wizard.tmp` crash recovery and shared source inspection and Git checkout. |
+| `hl-secrets` | Pure-Rust `age` vault, RFC 6238 TOTP generator/verifier with replay protection, `tmpfs` `.env` writer, unified redaction, and recovery bundles. |
 | `hl-docker`  | Docker Engine (`bollard`) integration, Compose overlay/standalone rendering, and health checks.                              |
-| `hl-ingress` | Traefik static/dynamic YAML compiler and Cloudflare Tunnel, DNS, and Access reconciler.                                      |
-| `hl-backup`  | Pre-backup database dump hooks, Restic snapshot runner, weekly integrity checker, and restore engine.                        |
+| `hl-ingress` | Traefik static/dynamic YAML compiler, core ingress finalize sequence, and Cloudflare Tunnel, DNS, and Access reconciler. |
+| `hl-backup`  | Pre-backup database dump hooks, Restic snapshot runner, weekly integrity checker, and restore engine with `hl-inspect` engine detection. |
+| `hl-ipc`     | Shared IPC wire contract, durable daemon state, audit journal, wall clock, and synchronous control client.                   |
 | `hl-web`     | Zero-build embedded HTML/CSS/JS web console assets served with per-response CSP nonces.                                      |
 | `xtask`      | Workspace architectural linter (`cargo xtask arch`), formatter, and CI runner (`cargo xtask ci`).                            |
 
@@ -171,7 +172,7 @@ See [docs/VERIFY_LIVE.md](docs/VERIFY_LIVE.md) for the full security model, chec
 
 ### Model Context Protocol Server (`hl-mcp`)
 
-`hl-mcp` is optional and runs on demand over `stdin`/`stdout` without keeping a persistent port open. Read-only tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) redact secret values automatically, while mutating tools (`reconcile_stack`, `trigger_backup`) require a valid 6-digit `totp_code` and record every invocation in `logs/events.jsonl`.
+`hl-mcp` is optional and runs on demand over `stdin`/`stdout` without keeping a persistent port open. Read-only tools (`list_stacks`, `inspect_routes`, `get_container_stats`, `tail_logs`) redact secret values automatically, while mutating tools (`reconcile_stack`, `trigger_backup`) require a valid 6-digit `totp_code`, share the persisted TOTP replay and lockout state at `runtime/totp_guard.toml`, and record every invocation in `logs/events.jsonl`. Route inspection reports an empty `traefik_entrypoint` for `internal` routes because Traefik defines only the `websecure` and `tailscale` entrypoints.
 
 ## Development and Verification
 

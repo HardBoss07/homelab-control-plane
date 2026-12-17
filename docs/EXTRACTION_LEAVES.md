@@ -317,9 +317,9 @@
 ## Minor Cleanup Checklist (Non-Extraction)
 
 - [x] Remove dead constant `SIGNATURE_HEADER` at `crates/homelab-d/src/webhook.rs:18` (zero references repo-wide; duplicates `crates/homelab-d/src/webhook/provider.rs:29`). Done as queue item CLEANUP-01.
-- [ ] Revisit `crates/hl-cli/src/commands/plan.rs:76`, which swallows serialization errors via `unwrap_or_default()` into an empty string.
-- [ ] Note parity gap (non-extraction): `crates/hl-mcp/src/server.rs:55` uses in-memory `TotpGuard::default()`, whereas `crates/homelab-d/src/web.rs:88` and `crates/hl-cli/src/commands/secret.rs:98` use persisted `TotpGuard::load`.
-- [ ] Note parity gap (non-extraction): `backup_credentials_now` uses `.ok()` (silent `None`) at `crates/homelab-d/src/context/secrets.rs:136`, while `hl-cli` raises named errors at `crates/hl-cli/src/commands/backup.rs:152,155`.
+- [x] Revisit `crates/hl-cli/src/commands/plan.rs:76`, which swallowed serialization errors via `unwrap_or_default()` into an empty string. Resolved: `plan::render` now returns `Result<String>` and propagates `serde_json` serialization errors; `run` and the `plan_workflow` test call sites propagate `?`. Verified with `cargo check -p hl-cli` and `cargo test -p homelab-tests --test plan_workflow` (4 passed).
+- [x] Parity gap (non-extraction): `crates/hl-mcp/src/server.rs:55` used in-memory `TotpGuard::default()`, whereas `crates/homelab-d/src/web.rs:88` and `crates/hl-cli/src/commands/secret.rs:98` use persisted `TotpGuard::load`. Resolved: `McpServer::new` now calls `TotpGuard::load(&layout)`, sharing `runtime/totp_guard.toml` with the daemon and CLI. New test `observability_mcp::totp::failed_attempts_persist_lockout_across_servers` verifies a restarted server honors the persisted lockout. Verified with `cargo check -p hl-mcp` and `cargo test -p homelab-tests --test observability_mcp` (18 passed).
+- [x] Parity gap (non-extraction): `backup_credentials_now` used `.ok()` (silent `None`) at `crates/homelab-d/src/context/secrets.rs:136`, while `hl-cli` raises named errors at `crates/hl-cli/src/commands/backup.rs:152,155`. Resolved: `backup_credentials_now` returns `None` only when the backup policy is disabled; an enabled policy with a missing or blank vault key returns `DaemonError::Backup(BackupError::MissingCredential(...))` naming the key. New tests in `daemon_workflow::backup_credentials` cover the named error and the disabled-policy `None` contract. Verified with `cargo check -p homelab-d`, `cargo test -p homelab-tests --test daemon_workflow` (36 passed), and `cargo test -p homelab-tests --test disaster_recovery` (3 passed).
 
 ## Resolved Non-Candidates (Unit 20 Cross-Crate Pass)
 
@@ -443,7 +443,7 @@ All 24 Implementation Progress queue items are complete. Final gates passed: `ca
 - `LEAF-008`: Canary log line on a deployed host to confirm the dead `hl-mcp` env-file loader before deleting it.
 - `LEAF-011`: Live-host verification of systemd `CREDENTIALS_DIRECTORY` behavior, including whether `hl-cli` and `hl-mcp` should honor it.
 - `LEAF-005`: Canonical TOTP issuer policy decision; per-caller policies preserved.
-- Minor cleanup notes: revisit the `unwrap_or_default()` at `hl-cli/src/commands/plan.rs:76`, the `hl-mcp` TotpGuard persistence parity gap, and the `backup_credentials_now` error-handling parity gap.
+- Minor cleanup notes: resolved in the post-extraction parity pass below.
 
 ### Verification
 
@@ -451,3 +451,12 @@ All 24 Implementation Progress queue items are complete. Final gates passed: `ca
 - Mid-run gates after `LEAF-008` and `LEAF-024`: `cargo xtask ci` exited 0.
 - Final gate after `CLEANUP-01`: `cargo xtask ci` exited 0 and the `disaster_recovery` suite passed 3 tests.
 - The `proc-macro-error2` future-incompatibility warning is expected and does not fail CI.
+
+### Follow-up Parity Fixes (Post-Extraction)
+
+- `hl-cli` `plan::render` now returns `Result<String>` and propagates `serde_json` serialization errors instead of `unwrap_or_default()`. `plan_workflow` passes (4 tests).
+- `hl-mcp` `McpServer::new` now loads the shared persisted `TotpGuard::load(&layout)` state at `runtime/totp_guard.toml`. New test `observability_mcp::totp::failed_attempts_persist_lockout_across_servers`; `observability_mcp` passes (18 tests).
+- `homelab-d` `backup_credentials_now` now returns a named `BackupError::MissingCredential` error when an enabled backup policy has a missing or blank vault key, and returns `None` only when the policy is disabled. New tests in `daemon_workflow::backup_credentials`; `daemon_workflow` passes (36 tests) and `disaster_recovery` passes (3 tests).
+- `hl-cli` `run_apply` now skips identity loading when `vault.age` is absent through the local `load_vault` guard, matching `add`, `session`, and `plan`. New test `plan_workflow::apply_runs_without_vault_or_identity`; `plan_workflow` passes (4 tests).
+- Living docs (`ARCHITECTURE.md`, `AGENTS.md`, `README.md`, `docs/IDLE_FOOTPRINT_AUDIT.md`, `docs/SECURITY_AUDIT.md`) aligned with the extracted single sources of truth, actual workspace dependency edges, removed files and constants, and extraction behavior changes.
+- Still deferred by scope lock: `LEAF-008` live-host canary for the `hl-mcp` env-file loader, `LEAF-011` live systemd `CREDENTIALS_DIRECTORY` verification, `LEAF-005` canonical TOTP issuer policy, and `LEAF-024` `NodeConfig.proxy_network` renderer wiring.
