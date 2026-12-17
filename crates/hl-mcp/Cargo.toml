@@ -18,6 +18,7 @@ thiserror.workspace = true
 tokio.workspace = true
 zeroize.workspace = true
 hl-core.workspace = true
+hl-ingress.workspace = true
 hl-log.workspace = true
 hl-secrets.workspace = true
 hl-ipc.workspace = true

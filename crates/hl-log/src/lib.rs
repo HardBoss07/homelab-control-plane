@@ -17,6 +17,6 @@ pub use severity::Severity;
 /// Returns the runtime `.env` file for a stack only while it still exists.
 #[must_use]
 pub fn existing_runtime_env(layout: &PathLayout, stack: &str) -> Option<PathBuf> {
-    let path = layout.runtime_env_dir().join(format!("{stack}.env"));
+    let path = layout.stack_env_file(stack);
     path.is_file().then_some(path)
 }

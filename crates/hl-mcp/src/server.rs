@@ -58,10 +58,7 @@ impl McpServer {
 
     /// Loads `homelab.toml` from the standard layout and builds a server.
     pub fn from_layout(layout: PathLayout) -> McpResult<Self> {
-        let path = layout.manifest_path();
-        let text =
-            std::fs::read_to_string(&path).map_err(|source| McpError::Io { path, source })?;
-        let manifest = Manifest::from_toml_str(&text)?;
+        let manifest = hl_core::load_manifest(&layout)?;
         Self::new(layout, manifest)
     }
 

@@ -97,11 +97,7 @@ fn inspect_routes(server: &McpServer) -> McpResult<Value> {
     let mut routes = Vec::new();
     for (name, stack) in &manifest.stacks {
         for route in &stack.routes {
-            let domain = if route.subdomain.trim().is_empty() {
-                manifest.node.domain.clone()
-            } else {
-                format!("{}.{}", route.subdomain, manifest.node.domain)
-            };
+            let domain = route.hostname(&manifest.node.domain);
             routes.push(json!({
                 "stack": name,
                 "subdomain": route.subdomain,
@@ -110,7 +106,7 @@ fn inspect_routes(server: &McpServer) -> McpResult<Value> {
                 "exposure": exposure_name(route.exposure),
                 "service": route.service,
                 "port": route.port,
-                "traefik_entrypoint": entrypoint(route.exposure),
+                "traefik_entrypoint": hl_ingress::entrypoint_for(route.exposure),
                 "cloudflare_managed": matches!(route.exposure, Exposure::Public | Exposure::ZeroTrust)
             }));
         }
@@ -218,14 +214,6 @@ fn exposure_name(exposure: Exposure) -> &'static str {
     match exposure {
         Exposure::Public => "public",
         Exposure::ZeroTrust => "zero-trust",
-        Exposure::Tailscale => "tailscale",
-        Exposure::Internal => "internal",
-    }
-}
-
-fn entrypoint(exposure: Exposure) -> &'static str {
-    match exposure {
-        Exposure::Public | Exposure::ZeroTrust => "websecure",
         Exposure::Tailscale => "tailscale",
         Exposure::Internal => "internal",
     }

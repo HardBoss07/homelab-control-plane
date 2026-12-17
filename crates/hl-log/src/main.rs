@@ -89,10 +89,7 @@ fn main() -> Result<()> {
 }
 
 fn load_manifest(layout: &PathLayout) -> Result<Manifest> {
-    let path = layout.manifest_path();
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("failed to read manifest at {}", path.display()))?;
-    Manifest::from_toml_str(&text).context("failed to parse homelab.toml")
+    hl_core::load_manifest(layout).context("failed to load homelab.toml")
 }
 
 fn run_stack(

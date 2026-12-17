@@ -31,7 +31,7 @@ pub fn snapshot_from_sources(
         .values()
         .flat_map(|stack| stack.routes.iter())
         .map(|route| RouteView {
-            domain: domain_for(manifest, &route.subdomain),
+            domain: route.hostname(&manifest.node.domain),
             service: route.service.clone(),
             exposure: exposure_label(route.exposure).to_owned(),
             path_prefix: route.path_prefix.clone(),
@@ -71,22 +71,12 @@ pub fn snapshot_from_sources(
 
 /// Loads the manifest and daemon state from a `PathLayout`.
 pub fn load_snapshot(layout: &PathLayout) -> Result<DashboardSnapshot, TuiError> {
-    let path = layout.manifest_path();
-    let text = std::fs::read_to_string(&path).map_err(|source| TuiError::ManifestRead {
-        path: path.clone(),
-        source,
+    let manifest = hl_core::load_manifest(layout).map_err(|source| match source {
+        hl_core::CoreError::Io { path, source } => TuiError::ManifestRead { path, source },
+        other => TuiError::ManifestParse(other),
     })?;
-    let manifest = Manifest::from_toml_str(&text).map_err(TuiError::ManifestParse)?;
     let state = DaemonState::load(layout)?;
     Ok(snapshot_from_sources(&manifest, &state, &BTreeMap::new()))
-}
-
-fn domain_for(manifest: &Manifest, subdomain: &str) -> String {
-    if subdomain.trim().is_empty() {
-        manifest.node.domain.clone()
-    } else {
-        format!("{subdomain}.{}", manifest.node.domain)
-    }
 }
 
 /// Returns the short badge label for an exposure tier.

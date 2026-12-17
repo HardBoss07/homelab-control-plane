@@ -2,24 +2,21 @@
 
 use std::path::Path;
 
-use hl_core::{MIN_REDACTABLE_SECRET_LEN, PathLayout};
-use hl_secrets::{VaultIdentity, load_vault};
-use regex::Regex;
-use serde_json::Value;
+use hl_core::PathLayout;
+use hl_secrets::{Redactor as Engine, VaultIdentity, load_vault};
 
-/// Replacement marker used for every detected secret.
-pub const REDACTED: &str = "[REDACTED]";
+pub use hl_secrets::REDACTED;
 
-const ARMORED_AGE: &str =
-    r"(?s)-----BEGIN AGE ENCRYPTED FILE-----.*?-----END AGE ENCRYPTED FILE-----";
-const AGE_SECRET_KEY: &str = r"AGE-SECRET-KEY-[0-9A-Z]+";
-
-/// Collects known secret values and replaces them in arbitrary text.
-#[derive(Debug, Clone, Default)]
+/// Redactor preloaded with every secret material registered on this host.
+#[derive(Debug, Clone)]
 pub struct Redactor {
-    secrets: Vec<String>,
-    armored: Option<Regex>,
-    secret_key: Option<Regex>,
+    engine: Engine,
+}
+
+impl Default for Redactor {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Redactor {
@@ -27,9 +24,7 @@ impl Redactor {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            secrets: Vec::new(),
-            armored: Regex::new(ARMORED_AGE).ok(),
-            secret_key: Regex::new(AGE_SECRET_KEY).ok(),
+            engine: Engine::new().with_age_patterns(),
         }
     }
 
@@ -45,60 +40,24 @@ impl Redactor {
 
     /// Registers one secret value for replacement.
     pub fn add_secret(&mut self, value: impl Into<String>) {
-        let value = value.into();
-        let value = value.trim().to_owned();
-        if value.len() < MIN_REDACTABLE_SECRET_LEN || value == REDACTED {
-            return;
-        }
-        if !self.secrets.contains(&value) {
-            self.secrets.push(value);
-        }
-        self.secrets
-            .sort_by_key(|left| std::cmp::Reverse(left.len()));
+        self.engine.add_secret(value);
     }
 
     /// Returns the number of registered literal secrets.
     #[must_use]
     pub fn secret_count(&self) -> usize {
-        self.secrets.len()
+        self.engine.secret_count()
     }
 
     /// Replaces every known secret and armored age block in `input`.
     #[must_use]
     pub fn redact(&self, input: &str) -> String {
-        let mut output = input.to_owned();
-        for secret in &self.secrets {
-            if output.contains(secret) {
-                output = output.replace(secret, REDACTED);
-            }
-        }
-        if let Some(pattern) = &self.armored {
-            output = pattern.replace_all(&output, REDACTED).into_owned();
-        }
-        if let Some(pattern) = &self.secret_key {
-            output = pattern.replace_all(&output, REDACTED).into_owned();
-        }
-        output
+        self.engine.redact(input)
     }
 
     /// Recursively redacts every string in a JSON value.
-    pub fn redact_value(&self, value: &mut Value) {
-        match value {
-            Value::String(text) => {
-                *text = self.redact(text);
-            }
-            Value::Array(items) => {
-                for item in items {
-                    self.redact_value(item);
-                }
-            }
-            Value::Object(map) => {
-                for item in map.values_mut() {
-                    self.redact_value(item);
-                }
-            }
-            _ => {}
-        }
+    pub fn redact_value(&self, value: &mut serde_json::Value) {
+        self.engine.redact_value(value);
     }
 
     fn load_env_files(&mut self, layout: &PathLayout) {
@@ -137,7 +96,7 @@ impl Redactor {
     }
 
     fn load_identity_and_vault(&mut self, layout: &PathLayout) {
-        let identity_path = layout.secrets_dir().join("identity.key");
+        let identity_path = hl_secrets::identity_path(layout);
         let Ok(text) = std::fs::read_to_string(&identity_path) else {
             return;
         };

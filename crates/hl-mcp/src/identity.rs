@@ -5,8 +5,8 @@ use hl_secrets::{TotpSeed, VaultIdentity, load_totp};
 
 use crate::error::{McpError, McpResult};
 
-/// Authenticator account name used for TOTP enrollment.
-pub const TOTP_ACCOUNT: &str = "admin";
+/// Re-exported from `hl-secrets` so every entry point shares one TOTP account label.
+pub use hl_secrets::TOTP_ACCOUNT;
 
 /// TOTP issuer derived from the manifest node name.
 #[must_use]
@@ -14,11 +14,9 @@ pub fn totp_issuer(manifest: &Manifest) -> String {
     manifest.node.name.clone()
 }
 
-/// Loads the saved age identity from `secrets/identity.key`.
+/// Loads the master age identity, preferring systemd credentials like the daemon.
 pub fn load_identity(layout: &PathLayout) -> McpResult<VaultIdentity> {
-    let path = layout.secrets_dir().join("identity.key");
-    let text = std::fs::read_to_string(&path).map_err(|source| McpError::Io { path, source })?;
-    Ok(VaultIdentity::from_secret_key(&text)?)
+    Ok(hl_secrets::load_identity(layout)?)
 }
 
 /// Loads the encrypted TOTP seed using the master identity.
