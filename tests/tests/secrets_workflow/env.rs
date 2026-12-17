@@ -1,5 +1,7 @@
 use anyhow::Result;
-use hl_secrets::{SecretsError, escape_env_value, materialize_stack_env, render_env_file};
+use hl_secrets::{
+    SecretsError, escape_env_value, materialize_stack_env, render_env_file, unescape_env_value,
+};
 use homelab_tests::TestEnv;
 
 use super::common::sample_vault;
@@ -69,4 +71,42 @@ fn env_values_are_escaped_for_compose_parsing() -> Result<()> {
 
     assert!(render_env_file(&[("BAD-KEY".to_owned(), "x".to_owned())]).is_err());
     Ok(())
+}
+
+#[test]
+fn escape_and_unescape_round_trip_compose_values() {
+    // Mirrors the quote handling in the hl-backup snapshot env parser so the
+    // writer and reader stay coupled through a single tested pair.
+    fn round_trip(value: &str) -> String {
+        let escaped = escape_env_value(value);
+        if escaped.len() >= 2 && escaped.starts_with('\'') && escaped.ends_with('\'') {
+            return escaped[1..escaped.len() - 1].to_owned();
+        }
+        if escaped.len() >= 2 && escaped.starts_with('"') && escaped.ends_with('"') {
+            return unescape_env_value(&escaped[1..escaped.len() - 1]);
+        }
+        escaped
+    }
+
+    for value in [
+        "plain",
+        "",
+        "hello world",
+        "line1\nline2",
+        "isn't",
+        "tab\there'x",
+        "a'b\"c\n$d",
+        "dollar$and\\slash'",
+        "back\\slash",
+    ] {
+        assert_eq!(
+            round_trip(value),
+            value,
+            "round trip must preserve {value:?}"
+        );
+    }
+
+    // Unknown escapes and a trailing backslash are preserved verbatim.
+    assert_eq!(unescape_env_value("keep\\q"), "keep\\q");
+    assert_eq!(unescape_env_value("trailing\\"), "trailing\\");
 }

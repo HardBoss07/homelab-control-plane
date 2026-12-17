@@ -10,6 +10,10 @@ use crate::error::{SecretsError, SecretsResult};
 use crate::vault::{VaultIdentity, decrypt_with_identity, encrypt_with_identity, secrets_io};
 
 pub const TOTP_DIGITS: usize = 6;
+/// Default TOTP issuer label shown in authenticator applications.
+pub const TOTP_ISSUER: &str = "Homelab Control Plane";
+/// Default TOTP account label shown in authenticator applications.
+pub const TOTP_ACCOUNT: &str = "admin";
 const TOTP_SKEW: u8 = 1;
 pub(crate) const TOTP_STEP_SECONDS: u64 = 30;
 const TOTP_SEED_BYTES: usize = 20;

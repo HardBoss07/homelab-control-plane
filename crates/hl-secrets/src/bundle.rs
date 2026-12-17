@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::error::{SecretsError, SecretsResult};
-use crate::totp::{TotpSeed, load_totp};
+use crate::totp::{TOTP_ACCOUNT, TOTP_ISSUER, TotpSeed, load_totp};
 use crate::vault::{
     VaultIdentity, decrypt_with_identity, decrypt_with_passphrase, encrypt_with_passphrase,
     secrets_io,
@@ -18,8 +18,6 @@ use crate::vault::{
 use archive::Archive;
 use collect::collect_entries;
 
-const TOTP_ISSUER: &str = "Homelab Control Plane";
-const TOTP_ACCOUNT: &str = "admin";
 const TOTP_ENTRY_PATH: &str = "secrets/totp.age";
 
 /// Exports `config/` and `secrets/` into a passphrase-encrypted `.age` recovery bundle.

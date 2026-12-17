@@ -134,6 +134,18 @@ pub fn load_vault(layout: &PathLayout, identity: &VaultIdentity) -> SecretsResul
     VaultData::from_toml_str(text)
 }
 
+/// Loads `secrets/vault.age` when it exists, otherwise returns an empty vault.
+pub fn load_vault_or_default(
+    layout: &PathLayout,
+    identity: &VaultIdentity,
+) -> SecretsResult<VaultData> {
+    if layout.vault_path().is_file() {
+        load_vault(layout, identity)
+    } else {
+        Ok(VaultData::new())
+    }
+}
+
 pub(crate) fn secrets_io(error: hl_core::CoreError) -> SecretsError {
     match error {
         hl_core::CoreError::Io { path, source } => SecretsError::Io { path, source },

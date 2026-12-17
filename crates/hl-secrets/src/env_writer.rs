@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 #[cfg(unix)]
 use hl_core::RUNTIME_ENV_DIR_MODE;
-use hl_core::{PathLayout, atomic_write_secret};
+use hl_core::{DEFAULT_CF_API_TOKEN_KEY, PathLayout, atomic_write_secret};
 use zeroize::Zeroizing;
 
 use crate::error::{SecretsError, SecretsResult};
@@ -40,7 +40,7 @@ pub fn materialize_stack_env(
     }
 
     let rendered = Zeroizing::new(render_pairs(&entries)?);
-    let target = layout.runtime_env_dir().join(format!("{stack}.env"));
+    let target = layout.stack_env_file(stack);
     ensure_env_dir(layout)?;
     atomic_write_secret(&target, rendered.as_bytes()).map_err(secrets_io)?;
     Ok(target)
@@ -51,7 +51,7 @@ pub fn materialize_stack_env(
 /// Returns `Ok(false)` when the vault has no non-empty token.
 pub fn materialize_cf_dns_token(layout: &PathLayout, data: &VaultData) -> SecretsResult<bool> {
     let token = data
-        .admin_value("CF_API_TOKEN")
+        .admin_value(DEFAULT_CF_API_TOKEN_KEY)
         .or_else(|| data.admin_value("cf_api_token"));
     let Some(token) = token.filter(|value| !value.is_empty()) else {
         return Ok(false);
@@ -62,7 +62,7 @@ pub fn materialize_cf_dns_token(layout: &PathLayout, data: &VaultData) -> Secret
 
 /// Removes a materialized runtime `.env` file after deployment or stack removal.
 pub fn remove_stack_env(layout: &PathLayout, stack: &str) -> SecretsResult<()> {
-    let target = layout.runtime_env_dir().join(format!("{stack}.env"));
+    let target = layout.stack_env_file(stack);
     match std::fs::remove_file(&target) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -137,13 +137,39 @@ pub fn escape_env_value(value: &str) -> String {
     escaped
 }
 
+/// Inverse of `escape_env_value` for double-quoted content.
+///
+/// Decodes the escape pairs written by `escape_env_value` (`\n`, `\r`, `\t`,
+/// `\\`, `\"`, and `\$`). Unrecognized escapes are preserved verbatim so
+/// unknown content survives the round trip.
+#[must_use]
+pub fn unescape_env_value(value: &str) -> String {
+    let mut result = String::new();
+    let mut characters = value.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            result.push(character);
+            continue;
+        }
+        match characters.next() {
+            Some('n') => result.push('\n'),
+            Some('r') => result.push('\r'),
+            Some('t') => result.push('\t'),
+            Some('"') => result.push('"'),
+            Some('\\') => result.push('\\'),
+            Some('$') => result.push('$'),
+            Some(other) => {
+                result.push('\\');
+                result.push(other);
+            }
+            None => result.push('\\'),
+        }
+    }
+    result
+}
+
 fn validate_env_key(key: &str) -> SecretsResult<()> {
-    let mut characters = key.chars();
-    let valid_first = characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
-    let valid_rest = characters.all(|rest| rest.is_ascii_alphanumeric() || rest == '_');
-    if valid_first && valid_rest {
+    if hl_core::validation::is_valid_env_key(key) {
         Ok(())
     } else {
         Err(SecretsError::InvalidEnvKey(key.to_owned()))
