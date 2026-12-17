@@ -1,5 +1,7 @@
 //! Daemon JSON state, append-only audit log, webhook HMAC, and local IPC behavior.
 
+#[path = "daemon_workflow/backup_credentials.rs"]
+mod backup_credentials;
 #[path = "daemon_workflow/common.rs"]
 mod common;
 #[path = "daemon_workflow/deploy.rs"]

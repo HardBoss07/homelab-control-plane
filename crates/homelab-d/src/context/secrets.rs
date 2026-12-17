@@ -121,6 +121,10 @@ impl DaemonContext {
     }
 
     /// Loads Restic credentials for the duration of one backup operation.
+    ///
+    /// Returns `None` only when backups are disabled. An enabled policy with a
+    /// missing or blank vault key returns a typed backup error instead of
+    /// silently reporting that backups are unconfigured.
     pub async fn backup_credentials_now(&self) -> DaemonResult<Option<BackupCredentials>> {
         if let Some(credentials) = &self.backup_credentials {
             return Ok(Some(credentials.clone()));
@@ -130,10 +134,21 @@ impl DaemonContext {
             return Ok(None);
         };
         self.with_vault_value(|vault| {
-            let repository = vault.admin_value(&policy.repository_key)?;
-            let password = vault.admin_value(&policy.password_key)?;
-            BackupCredentials::new(repository, password).ok()
+            let repository = vault.admin_value(&policy.repository_key).ok_or_else(|| {
+                hl_backup::BackupError::MissingCredential(format!(
+                    "admin vault key '{}' is missing",
+                    policy.repository_key
+                ))
+            })?;
+            let password = vault.admin_value(&policy.password_key).ok_or_else(|| {
+                hl_backup::BackupError::MissingCredential(format!(
+                    "admin vault key '{}' is missing",
+                    policy.password_key
+                ))
+            })?;
+            BackupCredentials::new(repository, password).map(Some)
         })
+        .and_then(|result| result.map_err(crate::error::DaemonError::from))
     }
 
     /// Loads Restic credentials or fails when backups are not configured.
