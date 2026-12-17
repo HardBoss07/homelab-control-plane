@@ -3,7 +3,7 @@
 use hl_core::{PathLayout, StackConfig};
 use hl_docker::{ComposeAction, ComposeInvocation, run_compose, write_stack_compose};
 
-use super::{DeployOutcome, normalize_digest, resolve_invocation};
+use super::{DeployOutcome, normalize_digest, resolve_invocation, unlink_stack_env_after_compose};
 use crate::error::{DaemonError, DaemonResult};
 use crate::git_sync;
 
@@ -23,9 +23,13 @@ pub(super) async fn deploy_local(
     layout.ensure_stack_volume_dirs(stack_name, &stack.volumes)?;
     write_stack_compose(layout, stack_name, stack)?;
     let invocation = resolve_invocation(layout, stack_name, stack);
-    run_compose(&invocation, ComposeAction::Build).await?;
-    run_compose(&invocation, ComposeAction::Up).await?;
-    hl_secrets::remove_stack_env(layout, stack_name)?;
+    let compose: DaemonResult<()> = async {
+        run_compose(&invocation, ComposeAction::Build).await?;
+        run_compose(&invocation, ComposeAction::Up).await?;
+        Ok(())
+    }
+    .await;
+    unlink_stack_env_after_compose(compose, layout, stack_name)?;
     let image = stack.image.clone().unwrap_or_else(|| stack_name.to_owned());
     Ok(DeployOutcome {
         image,

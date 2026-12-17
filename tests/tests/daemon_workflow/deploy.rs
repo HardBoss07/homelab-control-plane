@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use anyhow::{Result, anyhow};
-use hl_secrets::VaultData;
-use homelab_d::{DaemonContext, TriggerSource};
+use hl_secrets::{VaultData, materialize_stack_env};
+use homelab_d::{DaemonContext, DaemonError, DaemonResult, TriggerSource};
 use homelab_tests::TestEnv;
 
 use crate::common::{EnvProbeDeployer, RecordingDeployer, test_manifest};
@@ -85,5 +85,31 @@ async fn deploy_uses_manifest_reloaded_from_disk() -> Result<()> {
         .await?;
     assert_eq!(record.image, "ghcr.io/owner/new:latest");
     assert_eq!(deployer.calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[test]
+fn failed_compose_unlinks_scoped_env_and_keeps_primary_error() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+
+    let vault = VaultData::new();
+    let env_path = materialize_stack_env(layout, "web_app", &vault, &[])?;
+    assert!(
+        env_path.is_file(),
+        "the scoped .env must exist before deploy"
+    );
+
+    let compose: DaemonResult<()> = Err(DaemonError::Ipc("compose up failed".to_owned()));
+    let outcome = homelab_d::deploy::unlink_stack_env_after_compose(compose, layout, "web_app");
+
+    assert!(
+        outcome.is_err(),
+        "the primary compose error must be preserved"
+    );
+    assert!(
+        !env_path.exists(),
+        "a failed compose run must still unlink the scoped .env"
+    );
     Ok(())
 }

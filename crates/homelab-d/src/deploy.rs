@@ -85,9 +85,13 @@ impl StackDeployer for DockerDeployer {
         layout.ensure_stack_volume_dirs(stack_name, &stack.volumes)?;
         write_stack_compose(layout, stack_name, stack)?;
         let invocation = resolve_invocation(layout, stack_name, stack);
-        run_compose(&invocation, ComposeAction::Pull).await?;
-        run_compose(&invocation, ComposeAction::Up).await?;
-        hl_secrets::remove_stack_env(layout, stack_name)?;
+        let compose: DaemonResult<()> = async {
+            run_compose(&invocation, ComposeAction::Pull).await?;
+            run_compose(&invocation, ComposeAction::Up).await?;
+            Ok(())
+        }
+        .await;
+        unlink_stack_env_after_compose(compose, layout, stack_name)?;
 
         let outcome = match stack.image.clone() {
             Some(image) => {
@@ -146,6 +150,25 @@ pub(crate) fn resolve_invocation(
         ComposeStrategy::Standalone
     );
     invocation_for_stack(layout, stack_name, standalone)
+}
+
+/// Unlinks the scoped `.env` file after a compose run, whether the run
+/// succeeded or failed.
+///
+/// Cleanup runs on both paths so a failed deploy does not leave the scoped
+/// secret on `tmpfs`. When the compose run fails and cleanup also fails, the
+/// primary compose error is preserved so the deploy reports the compose
+/// failure rather than a cleanup failure.
+pub fn unlink_stack_env_after_compose(
+    compose: DaemonResult<()>,
+    layout: &PathLayout,
+    stack_name: &str,
+) -> DaemonResult<()> {
+    let cleanup = hl_secrets::remove_stack_env(layout, stack_name);
+    match compose {
+        Ok(()) => cleanup.map_err(DaemonError::Secrets),
+        Err(primary) => Err(primary),
+    }
 }
 
 /// Fails when a stack is not configured for automatic deployment.
