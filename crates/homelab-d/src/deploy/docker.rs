@@ -34,19 +34,7 @@ pub(super) async fn deploy_local(
 }
 
 fn compose_args(invocation: &ComposeInvocation, tail: &[&str]) -> Vec<String> {
-    let mut args = vec![
-        "compose".to_owned(),
-        "--project-name".to_owned(),
-        invocation.project.clone(),
-    ];
-    for file in &invocation.files {
-        args.push("-f".to_owned());
-        args.push(file.display().to_string());
-    }
-    if let Some(env_file) = &invocation.env_file {
-        args.push("--env-file".to_owned());
-        args.push(env_file.display().to_string());
-    }
+    let mut args = invocation.args_prefix();
     args.extend(tail.iter().map(|arg| (*arg).to_owned()));
     args
 }

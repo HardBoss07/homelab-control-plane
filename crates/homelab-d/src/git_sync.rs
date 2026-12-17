@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH};
+use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH, is_object_id, validate_revision};
 
 use crate::error::{DaemonError, DaemonResult};
 
@@ -50,17 +50,7 @@ pub async fn checkout(layout: &PathLayout, stack_name: &str, commit: &str) -> Da
             directory.display()
         )));
     }
-    let commit = commit.trim();
-    if commit.is_empty() {
-        return Err(DaemonError::Git(
-            "local rollback requires a recorded commit".into(),
-        ));
-    }
-    if commit.starts_with('-') || commit.chars().any(char::is_whitespace) {
-        return Err(DaemonError::Git(format!(
-            "recorded commit '{commit}' is not a valid git revision"
-        )));
-    }
+    let commit = validate_revision(commit).map_err(|err| DaemonError::Git(err.to_string()))?;
     let revision = format!("{commit}^{{commit}}");
     let oid = run_git(
         &directory,
@@ -75,10 +65,6 @@ pub async fn checkout(layout: &PathLayout, stack_name: &str, commit: &str) -> Da
     }
     run_git(&directory, &["checkout", "--force", "--detach", oid]).await?;
     Ok(())
-}
-
-fn is_object_id(value: &str) -> bool {
-    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 async fn run_git(directory: &Path, args: &[&str]) -> DaemonResult<String> {

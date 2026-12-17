@@ -1,7 +1,7 @@
 use hl_wizard::{WizardEngine, WizardEvent};
 
 use crate::clock::now_unix;
-use crate::web::{ApiError, WebState, inspect};
+use crate::web::{ApiError, WebState};
 
 use super::StepInput;
 
@@ -57,7 +57,7 @@ impl StepInput {
                     .session()
                     .add_stack_data()
                     .ok_or_else(|| ApiError::bad_request("not an add-stack session"))?;
-                let inspected = inspect::inspect(data, state.layout())?;
+                let inspected = hl_wizard::inspected(data, state.layout())?;
                 WizardEvent::ServicesSelected {
                     inspected,
                     services,

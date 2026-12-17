@@ -1,5 +1,7 @@
 //! Webhook providers, their signature headers, delivery ids, and secret keys.
 
+use hl_core::GITHUB_WEBHOOK_SECRET_KEY;
+
 /// Supported inbound webhook providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -59,7 +61,7 @@ impl Provider {
     #[must_use]
     pub fn secret_keys(self) -> &'static [&'static str] {
         match self {
-            Self::GitHub => &["GITHUB_WEBHOOK_SECRET"],
+            Self::GitHub => &[GITHUB_WEBHOOK_SECRET_KEY],
             Self::Forgejo => &["FORGEJO_WEBHOOK_SECRET", "GITEA_WEBHOOK_SECRET"],
             Self::Registry => &["REGISTRY_WEBHOOK_SECRET"],
             Self::Generic => &["GENERIC_WEBHOOK_SECRET"],

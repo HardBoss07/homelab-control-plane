@@ -14,9 +14,6 @@ pub use provider::Provider;
 pub use replay::{DELIVERY_HEADER, DeliveryCache};
 pub use router::router;
 
-/// Canonical GitHub HMAC signature header.
-pub const SIGNATURE_HEADER: &str = "x-hub-signature-256";
-
 /// Verifies an `X-Hub-Signature-256` header against the raw request body.
 ///
 /// Empty secrets always fail so an unconfigured daemon cannot accept webhooks.

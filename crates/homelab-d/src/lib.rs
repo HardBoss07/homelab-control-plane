@@ -7,7 +7,6 @@ pub mod deploy;
 pub mod error;
 pub mod git_sync;
 pub mod health;
-pub mod identity;
 pub mod ipc;
 pub mod net;
 pub mod notify;

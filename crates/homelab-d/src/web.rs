@@ -2,7 +2,6 @@
 
 mod auth_state;
 mod health;
-mod inspect;
 mod journal;
 mod logs;
 mod redact;
@@ -25,7 +24,7 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use hl_core::PathLayout;
+use hl_core::{PathLayout, WEB_API_TOKEN_KEY};
 use hl_secrets::TotpGuard;
 use serde_json::json;
 use subtle::ConstantTimeEq;
@@ -72,10 +71,9 @@ impl WebState {
             .filter(|value| !value.trim().is_empty())
             .or_else(|| {
                 context
-                    .admin_secret("WEB_API_TOKEN")
+                    .admin_secret(WEB_API_TOKEN_KEY)
                     .ok()
                     .flatten()
-                    .or_else(|| context.admin_secret("web_api_token").ok().flatten())
                     .map(|value| value.as_str().to_owned())
             })
             .unwrap_or_default();
@@ -164,7 +162,8 @@ fn bearer(request: &Request) -> Option<String> {
 /// Verifies an operator TOTP code against the encrypted admin seed.
 pub(crate) async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiError> {
     let layout = state.layout();
-    let identity = crate::identity::load_identity(layout).map_err(ApiError::from)?;
+    let identity = hl_secrets::load_identity(layout)
+        .map_err(|error| ApiError::from(DaemonError::Secrets(error)))?;
     let seed = hl_secrets::load_totp(layout, &identity).map_err(ApiError::from)?;
     let manifest = state.context.manifest_snapshot().await;
     state
@@ -172,7 +171,7 @@ pub(crate) async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiE
         .verify(
             &seed,
             &manifest.node.name,
-            "admin",
+            hl_secrets::TOTP_ACCOUNT,
             code.trim(),
             crate::clock::now_unix(),
         )

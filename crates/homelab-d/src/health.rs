@@ -44,19 +44,7 @@ pub async fn docker_health(
     stack: &StackConfig,
 ) -> DaemonResult<HealthStatus> {
     let invocation = resolve_invocation(layout, stack_name, stack);
-    let mut args = vec![
-        "compose".to_owned(),
-        "--project-name".to_owned(),
-        invocation.project,
-    ];
-    for file in &invocation.files {
-        args.push("-f".to_owned());
-        args.push(file.display().to_string());
-    }
-    if let Some(env_file) = &invocation.env_file {
-        args.push("--env-file".to_owned());
-        args.push(env_file.display().to_string());
-    }
+    let mut args = invocation.args_prefix();
     args.extend(["ps".to_owned(), "-q".to_owned()]);
 
     let output = tokio::process::Command::new("docker")

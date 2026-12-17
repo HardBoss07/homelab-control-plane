@@ -1,7 +1,7 @@
 //! Scoped, per-operation secret access for the daemon context.
 
 use hl_backup::BackupCredentials;
-use hl_core::Manifest;
+use hl_core::{GITHUB_WEBHOOK_SECRET_KEY, Manifest};
 use hl_ingress::CloudflareClient;
 use hl_secrets::VaultData;
 use zeroize::Zeroizing;
@@ -15,14 +15,15 @@ fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<Cloudfla
     let token = lookup_admin(vault, &ingress.cf_api_token_key)?;
     let account = lookup_admin(vault, &ingress.cf_account_id_key)?;
     let zone = lookup_admin(vault, &ingress.cf_zone_id_key)?;
-    let tunnel = lookup_admin(vault, &ingress.cf_tunnel_id_key)?;
+    let tunnel = hl_ingress::tunnel_id(manifest, vault)?;
     Some(CloudflareRuntime {
         client: CloudflareClient::new(token, account, zone),
-        tunnel_id: tunnel.to_owned(),
+        tunnel_id: tunnel,
     })
 }
 
-/// Looks up an admin key in its declared, uppercase, or lowercase spelling.
+/// Single case-tolerant admin key lookup used by every secret accessor in
+/// this module. Tries the declared spelling, then uppercase, then lowercase.
 fn lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str> {
     vault
         .admin_value(key)
@@ -58,7 +59,7 @@ impl DaemonContext {
 
     /// Runs a closure with the webhook secret bytes, loading them for one operation.
     pub fn with_webhook_secret_bytes<R>(&self, access: impl FnOnce(&[u8]) -> R) -> DaemonResult<R> {
-        self.with_secret_bytes(&["GITHUB_WEBHOOK_SECRET", "github_webhook_secret"], access)
+        self.with_secret_bytes(&[GITHUB_WEBHOOK_SECRET_KEY], access)
     }
 
     /// Runs a closure with the secret bytes for one provider, trying keys in order.
@@ -77,18 +78,16 @@ impl DaemonContext {
             return Ok(access(&[]));
         }
         self.with_vault_value(|vault| {
-            let value = key_names.iter().find_map(|key| {
-                vault
-                    .admin_value(key)
-                    .or_else(|| vault.admin_value(&key.to_lowercase()))
-            });
+            let value = key_names.iter().find_map(|key| lookup_admin(vault, key));
             access(value.map_or(&[][..], str::as_bytes))
         })
     }
 
     /// Reads one admin credential for the duration of one operation.
     pub fn admin_secret(&self, key: &str) -> DaemonResult<Option<Zeroizing<String>>> {
-        self.with_vault_value(|vault| vault.admin_value(key).map(|v| Zeroizing::new(v.to_owned())))
+        self.with_vault_value(|vault| {
+            lookup_admin(vault, key).map(|v| Zeroizing::new(v.to_owned()))
+        })
     }
 
     /// Builds Cloudflare credentials per operation and runs a closure with them.

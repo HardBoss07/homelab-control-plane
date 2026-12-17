@@ -4,13 +4,11 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use hl_core::{Manifest, PathLayout};
+use hl_core::{Manifest, PathLayout, WEB_API_TOKEN_KEY, WEB_CONSOLE_PORT};
 use homelab_d::{DaemonContext, DockerDeployer, WebState, ipc, scheduler};
 use tracing_subscriber::EnvFilter;
 
 const DEFAULT_WEBHOOK_ADDR: &str = "127.0.0.1:8787";
-const DEFAULT_WEB_ADDR: &str = "127.0.0.1:8443";
-const WEB_CONSOLE_PORT: u16 = 8443;
 
 // Two worker threads handle the handful of concurrent webhook, IPC, and web
 // requests without reserving one runtime worker per host CPU on an idle box.
@@ -22,14 +20,12 @@ async fn main() -> Result<()> {
     layout
         .ensure_base_dirs()
         .context("failed to initialize the control plane directory tree")?;
-    let manifest_text = std::fs::read_to_string(layout.manifest_path()).with_context(|| {
+    let manifest = hl_core::load_manifest(&layout).with_context(|| {
         format!(
-            "failed to read manifest at {}",
+            "failed to load manifest at {}",
             layout.manifest_path().display()
         )
     })?;
-    let manifest =
-        Manifest::from_toml_str(&manifest_text).context("failed to parse homelab.toml")?;
 
     let context = Arc::new(build_context(layout, manifest)?);
     let scheduler_task = scheduler::spawn(Arc::clone(&context));
@@ -102,7 +98,7 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
     let manifest = context.manifest_snapshot().await;
     let tailscale = manifest.node.tailscale_ip.trim();
     let default = if tailscale.is_empty() {
-        DEFAULT_WEB_ADDR.to_owned()
+        format!("127.0.0.1:{WEB_CONSOLE_PORT}")
     } else {
         format!("{tailscale}:{WEB_CONSOLE_PORT}")
     };
@@ -120,7 +116,7 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
     let state = Arc::new(WebState::new(context));
     if !state.token_configured() {
         tracing::warn!(
-            "HOMELAB_WEB_TOKEN and vault key WEB_API_TOKEN are unset; every web request will be rejected"
+            "HOMELAB_WEB_TOKEN and vault key {WEB_API_TOKEN_KEY} are unset; every web request will be rejected"
         );
     }
 

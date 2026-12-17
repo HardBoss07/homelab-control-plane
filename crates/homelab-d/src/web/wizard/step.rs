@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as RoutePath, State};
-use hl_core::{BuildMode, Exposure, SourceType, VolumeMapping};
+use hl_core::{
+    BuildMode, DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY, DEFAULT_CF_TUNNEL_ID_KEY,
+    DEFAULT_CF_ZONE_ID_KEY, Exposure, SourceType, VolumeMapping,
+};
 use hl_ingress::CloudflareClient;
 use serde::Deserialize;
 use serde_json::Value;
@@ -149,10 +152,10 @@ pub(crate) async fn submit(
 }
 
 async fn verify_cloudflare(secrets: &BTreeMap<String, String>) -> Result<(), ApiError> {
-    let token = required(secrets, "CF_API_TOKEN")?;
-    let account = required(secrets, "CF_ACCOUNT_ID")?;
-    let zone = required(secrets, "CF_ZONE_ID")?;
-    required(secrets, "CF_TUNNEL_ID")?;
+    let token = required(secrets, DEFAULT_CF_API_TOKEN_KEY)?;
+    let account = required(secrets, DEFAULT_CF_ACCOUNT_ID_KEY)?;
+    let zone = required(secrets, DEFAULT_CF_ZONE_ID_KEY)?;
+    required(secrets, DEFAULT_CF_TUNNEL_ID_KEY)?;
     CloudflareClient::new(token, account, zone)
         .verify_zone()
         .await

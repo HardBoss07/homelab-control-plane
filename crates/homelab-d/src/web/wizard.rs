@@ -13,7 +13,7 @@ use hl_wizard::{WizardEngine, WizardStep};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, WebState, inspect};
+use super::{ApiError, WebState};
 use crate::clock::now_unix;
 
 pub(crate) use step::submit;
@@ -79,7 +79,8 @@ pub(super) async fn commit(
         engine.discard()?;
         return Err(init_identity_error());
     }
-    let identity = crate::identity::load_identity(state.layout())?;
+    let identity = hl_secrets::load_identity(state.layout())
+        .map_err(|error| ApiError::from(crate::error::DaemonError::Secrets(error)))?;
     engine.commit(&identity)?;
     state.totp_seeds.lock().await.remove(&id);
     Ok(Json(json!({ "session_id": id, "committed": true })))
@@ -120,15 +121,15 @@ async fn describe(
             let issuer = session
                 .node_data()
                 .and_then(|data| data.node_name.clone())
-                .unwrap_or_else(|| "Homelab Control Plane".to_owned());
-            extra = json!({ "otpauth_uri": enrollment.uri(&issuer, "admin")? });
+                .unwrap_or_else(|| hl_secrets::TOTP_ISSUER.to_owned());
+            extra = json!({ "otpauth_uri": enrollment.uri(&issuer, hl_secrets::TOTP_ACCOUNT)? });
         }
     }
 
     if step == Some(WizardStep::ServiceSelection)
         && let Some(data) = session.add_stack_data()
     {
-        let inspected = inspect::inspect(data, state.layout())?;
+        let inspected = hl_wizard::inspected(data, state.layout())?;
         let port = inspected.all_ports().first().copied().unwrap_or(0);
         event_template = json!({
             "ServicesSelected": {
@@ -192,7 +193,7 @@ fn template(step: Option<WizardStep>) -> Value {
 }
 
 fn init_identity_available(state: &WebState) -> bool {
-    crate::identity::resolve_identity_path(state.layout()).is_file()
+    hl_secrets::identity_path(state.layout()).is_file()
 }
 
 fn init_identity_error() -> ApiError {
