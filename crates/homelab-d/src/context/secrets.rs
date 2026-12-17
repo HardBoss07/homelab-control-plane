@@ -23,7 +23,8 @@ fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<Cloudfla
 }
 
 /// Case-tolerant admin key lookup: tries the declared spelling, then
-/// uppercase, then lowercase. Backup credentials read `admin_value` directly.
+/// uppercase, then lowercase. Every admin credential path uses this helper,
+/// including the backup credential reads in `backup_credentials_now`.
 fn lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str> {
     vault
         .admin_value(key)
@@ -134,13 +135,13 @@ impl DaemonContext {
             return Ok(None);
         };
         self.with_vault_value(|vault| {
-            let repository = vault.admin_value(&policy.repository_key).ok_or_else(|| {
+            let repository = lookup_admin(vault, &policy.repository_key).ok_or_else(|| {
                 hl_backup::BackupError::MissingCredential(format!(
                     "admin vault key '{}' is missing",
                     policy.repository_key
                 ))
             })?;
-            let password = vault.admin_value(&policy.password_key).ok_or_else(|| {
+            let password = lookup_admin(vault, &policy.password_key).ok_or_else(|| {
                 hl_backup::BackupError::MissingCredential(format!(
                     "admin vault key '{}' is missing",
                     policy.password_key

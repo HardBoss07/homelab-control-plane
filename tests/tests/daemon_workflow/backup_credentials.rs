@@ -64,3 +64,22 @@ async fn disabled_backup_policy_returns_none() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn credential_keys_are_matched_case_insensitively() -> Result<()> {
+    let env = TestEnv::new()?;
+    let mut vault = VaultData::new();
+    vault.set_admin("restic_repository", "/srv/homelab/data/restic");
+    vault.set_admin("restic_password", "test-password");
+    let context = context(&env, with_enabled_backup(test_manifest(true)), vault)?;
+
+    let credentials = context
+        .backup_credentials_now()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("enabled backups must return credentials"))?;
+    assert_eq!(
+        credentials.repository, "/srv/homelab/data/restic",
+        "lowercase vault keys must match the uppercase manifest key names"
+    );
+    Ok(())
+}
