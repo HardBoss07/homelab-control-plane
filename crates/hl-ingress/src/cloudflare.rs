@@ -106,7 +106,7 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
             if route.subdomain.trim().is_empty() {
                 continue;
             }
-            let hostname = full_hostname(&manifest.node.domain, &route.subdomain);
+            let hostname = route.hostname(&manifest.node.domain);
             rules.push(TunnelRule::traefik_https(hostname.clone()));
             dns.push(DnsRecord::tunnel_cname(hostname.clone(), tunnel_id));
             if route.exposure == Exposure::ZeroTrust {
@@ -173,13 +173,4 @@ pub fn plan_dns_changes(desired: &[DnsRecord], existing: &[DnsRecord]) -> Vec<Dn
         }
     }
     changes
-}
-
-fn full_hostname(domain: &str, subdomain: &str) -> String {
-    let subdomain = subdomain.trim();
-    if subdomain.contains('.') {
-        subdomain.to_owned()
-    } else {
-        format!("{subdomain}.{}", domain.trim())
-    }
 }

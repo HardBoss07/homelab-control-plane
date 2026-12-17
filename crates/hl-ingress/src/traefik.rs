@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use hl_core::{Exposure, Manifest, PathLayout, RouteConfig, atomic_write_str};
+use hl_core::{Exposure, Manifest, PathLayout, RouteConfig, WEB_CONSOLE_PORT, atomic_write_str};
 
 use crate::error::{IngressError, IngressResult};
 
@@ -23,7 +23,7 @@ pub const CERT_RESOLVER: &str = "cloudflare";
 /// HTTPS port used by Traefik entrypoints and tunnel backends.
 pub const HTTPS_PORT: u16 = 443;
 /// Internal container port for the Tailscale entrypoint.
-pub const TAILSCALE_INTERNAL_PORT: u16 = 8443;
+pub const TAILSCALE_INTERNAL_PORT: u16 = WEB_CONSOLE_PORT;
 /// DNS resolver used for the ACME DNS-01 challenge.
 pub const DNS_RESOLVER: &str = "1.1.1.1:53";
 /// Host gateway backend for the daemon webhook listener.
@@ -181,12 +181,7 @@ fn router_names(stack: &str, index: usize) -> RouterNames {
 }
 
 fn build_rule(manifest: &Manifest, route: &RouteConfig) -> String {
-    let subdomain = route.subdomain.trim();
-    let host = if subdomain.contains('.') {
-        subdomain.to_owned()
-    } else {
-        format!("{subdomain}.{}", manifest.node.domain)
-    };
+    let host = route.hostname(&manifest.node.domain);
     let host_rule = format!("Host(`{host}`)");
     match route.path_prefix.as_deref().map(str::trim) {
         Some(prefix) if !prefix.is_empty() => {

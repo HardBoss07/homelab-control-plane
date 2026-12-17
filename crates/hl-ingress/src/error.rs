@@ -29,6 +29,9 @@ pub enum IngressError {
 
     #[error("core operation failed: {0}")]
     Core(#[from] hl_core::CoreError),
+
+    #[error("secret operation failed: {0}")]
+    Secrets(#[from] hl_secrets::SecretsError),
 }
 
 /// Convenience result alias for `hl-ingress`.

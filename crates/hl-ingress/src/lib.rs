@@ -2,6 +2,7 @@
 
 pub mod cloudflare;
 pub mod error;
+pub mod finalize;
 pub mod reconciler;
 pub mod static_config;
 pub mod traefik;
@@ -13,6 +14,7 @@ pub use cloudflare::{
     TunnelSummary, plan_dns_changes, plan_ingress, reconcile,
 };
 pub use error::{IngressError, IngressResult};
+pub use finalize::{finalize_core_ingress, tunnel_id};
 pub use reconciler::{
     DriftStatus, check_local_drift, check_tunnel_drift, desired_digest, local_digest,
     reconcile_local, tunnel_digest,
