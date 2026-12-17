@@ -53,7 +53,7 @@ Every file managed by the control plane resides under a single root (`PathLayout
 └── staging/                            # Temporary pre-backup SQL dumps (purged post-snapshot)
 ```
 
-Scoped runtime `.env` files never touch `/srv/homelab`. They are materialized on `tmpfs` at `/run/homelab-d/env/<stack>.env` (directory `0700`, file `0600`). The daemon unlinks the file after a successful `docker compose up`, so the scoped secret does not linger on `tmpfs` after a healthy start. A failed compose run leaves the file in place until the next successful deploy or a host reboot.
+Scoped runtime `.env` files never touch `/srv/homelab`. They are materialized on `tmpfs` at `/run/homelab-d/env/<stack>.env` (directory `0700`, file `0600`). The daemon unlinks the file after the compose run finishes, whether the run succeeded or failed, so the scoped secret does not linger on `tmpfs` after a deploy. When the compose run fails, the primary compose error is reported; a cleanup failure is only surfaced when the compose run itself succeeded.
 
 ---
 

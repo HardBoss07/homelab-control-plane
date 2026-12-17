@@ -238,7 +238,7 @@ Impact: the documentation overstates the secret lifetime. The file is still prot
 
 Fix: correct the document, or unlink the file after the containers start and after every operation that needs it.
 
-**Status (2026-12-17): resolved.** Every deploy path now unlinks the scoped `.env` after a successful `docker compose up`: `crates/homelab-d/src/deploy.rs:90` (image and vendored stacks), `crates/homelab-d/src/deploy/docker.rs:28` (local builds), and `crates/hl-backup/src/runtime.rs:131` (post-backup start). The scoped secret no longer lingers on `tmpfs` after start, and `ARCHITECTURE.md` documents this lifecycle. A failed compose run leaves the file in place until the next successful deploy or a host reboot.
+**Status (2026-12-17): resolved.** Every deploy path unlinks the scoped `.env` after the compose run finishes, whether the run succeeded or failed: `crates/homelab-d/src/deploy.rs:94` (image and vendored stacks), `crates/homelab-d/src/deploy/docker.rs:32` (local builds), and `crates/hl-backup/src/runtime.rs:130` (post-backup start). When the compose run fails, the primary compose error is reported and cleanup still runs; a cleanup failure is only surfaced when the compose run succeeded. The scoped secret never lingers on `tmpfs` after a deploy, and `ARCHITECTURE.md` documents this lifecycle. Regression coverage: `tests/tests/backup_env.rs` and `tests/tests/daemon_workflow/deploy.rs`.
 
 ### M-02: The backup cron parser has a partial fallback
 
@@ -345,7 +345,7 @@ The following statements were inaccurate at the audit baseline. This change corr
 | `docs/STARTUP.md` | `hl-cli init` always transfers ownership and starts services. | These actions run only when the command runs as root (`crates/hl-cli/src/commands/init.rs:64-66`, `crates/hl-cli/src/service_activation.rs:140-154`). |
 | `README.md` | The web console is restricted to Tailscale CGNAT or loopback addresses. | The guard also accepts Docker bridge addresses (H-03). |
 | `README.md` | The workspace has `#![forbid(unsafe_code)]`. | The policy is the workspace lint `unsafe_code = "forbid"` (`Cargo.toml:44`). |
-| `ARCHITECTURE.md` | Runtime `.env` files are removed after `docker compose up -d`. | The files remain on `tmpfs` (M-01). Superseded 2026-12-17: every deploy path now unlinks the file after `compose up`. |
+| `ARCHITECTURE.md` | Runtime `.env` files are removed after `docker compose up -d`. | The files remain on `tmpfs` (M-01). Superseded 2026-12-17: every deploy path unlinks the file after the compose run, whether it succeeded or failed. |
 | `ARCHITECTURE.md` | Modifying `[admin]` credentials requires TOTP. | The CLI does not enforce TOTP for admin secrets (H-02). |
 | `docs/AUDIT.md` | The systemd unit sets `User=root`. | The unit sets `User=homelab` and `Group=homelab` (`deploy/homelab-d.service:10-11`). |
 | `docs/SECURITY_AUDIT.md` | Three confirmed issues remain, including `User=root`. | `F-01` through `F-03` are marked resolved, and the unit runs as `homelab`. The detailed text was stale. |
