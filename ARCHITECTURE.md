@@ -66,7 +66,7 @@ Upstream repositories and vendored images are never modified. When onboarding a 
 1. The control plane clones the repository unmodified into `/srv/homelab/sources/<stack>/`.
 2. `hl-inspect` discovers the Compose file through `hl_inspect::find_compose_file`, which prefers `docker-compose.yml` over `compose.yml`, and parses it with `.env.example` to extract service names, internal ports, database engines (`DatabaseEngine::from_image` for `postgres`, `mysql`, `mariadb`, and `redis`), declared volumes, and required variable names.
 3. `hl-docker` generates `/srv/homelab/runtime/stacks/<stack>/compose.override.yml` and materializes the scoped runtime `.env` on `tmpfs` at `/run/homelab-d/env/<stack>.env` (`0600`).
-4. The override file attaches routed services to the external `proxy-net` bridge network, binds declared volumes to `/srv/homelab/data/<stack>/<volume>`, and injects the scoped `.env` file.
+4. The override file attaches routed services to the external proxy bridge network (`node.proxy_network`, default `proxy-net`), binds declared volumes to `/srv/homelab/data/<stack>/<volume>`, and injects the scoped `.env` file.
 5. Containers are started via:
 
 ```bash
@@ -163,7 +163,7 @@ JWT_SECRET = "..."
 
 - During `hl-cli init`, the control plane generates a 20-byte cryptographic seed, encodes it as an `otpauth://` URI and terminal QR code using SHA-1 6-digit TOTP (`totp-rs`), and stores the seed in `/srv/homelab/secrets/totp.age`.
 - Any standard authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, Apple Passwords) is supported.
-- Verification uses `TotpGuard`, which rejects a reused code within the active window, locks out after repeated failures, and persists the failure and replay state so a restart cannot reset a lockout. The daemon, `hl-cli`, and `hl-mcp` load the shared guard state at `runtime/totp_guard.toml` through `TotpGuard::load`. Default enrollment labels come from the single `TOTP_ISSUER` and `TOTP_ACCOUNT` constants in `hl-secrets`.
+- Verification uses `TotpGuard`, which rejects a reused code within the active window, locks out after repeated failures, and persists the failure and replay state so a restart cannot reset a lockout. The daemon, `hl-cli`, and `hl-mcp` load the shared guard state at `runtime/totp_guard.toml` through `TotpGuard::load`. Enrollment labels resolve through `hl_secrets::canonical_totp_issuer`, which uses the trimmed manifest node name when present and falls back to the single `TOTP_ISSUER` constant in `hl-secrets`; `TOTP_ACCOUNT` supplies the account label.
 - These actions require a valid 6-digit TOTP code:
 - Changing an admin-scope secret with `hl-cli secret set` or `hl-cli secret rotate`. Stack-scope edits stay ungated.
 - Exporting or importing a portable recovery bundle
