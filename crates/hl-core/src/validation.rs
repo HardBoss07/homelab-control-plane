@@ -45,6 +45,25 @@ pub fn validate_stack_name(name: &str) -> CoreResult<()> {
     Ok(())
 }
 
+/// Validates a Docker network name.
+pub fn validate_network_name(name: &str) -> CoreResult<()> {
+    if name.is_empty() || name.len() > MAX_HOSTNAME_LEN {
+        return Err(invalid(format!(
+            "network name must be 1-{MAX_HOSTNAME_LEN} characters"
+        )));
+    }
+    let mut characters = name.chars();
+    let valid_first = characters.next().is_some_and(|c| c.is_ascii_alphanumeric());
+    if !valid_first
+        || !characters.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    {
+        return Err(invalid(
+            "network name must start with an ASCII letter or digit and may only contain ASCII letters, digits, '_', '.' or '-'",
+        ));
+    }
+    Ok(())
+}
+
 /// Validates a DNS hostname such as `app.example.com`.
 pub fn validate_hostname(hostname: &str) -> CoreResult<()> {
     let hostname = hostname.trim();

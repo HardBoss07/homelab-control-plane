@@ -71,6 +71,34 @@ fn validates_optional_proxy_cidr() {
 }
 
 #[test]
+fn validates_proxy_network_name() {
+    let mut manifest = manifest_with_volumes(Vec::new());
+    assert!(manifest.validate().is_ok());
+
+    for valid in ["proxy-net", "custom_net.1", "A1"] {
+        manifest.node.proxy_network = valid.to_owned();
+        assert!(manifest.validate().is_ok(), "{valid} must be accepted");
+    }
+
+    for invalid in [
+        "",
+        " proxy-net",
+        "proxy-net ",
+        "proxy net",
+        "-proxy",
+        "proxy/net",
+        "proxy;id",
+        "proxy$(id)",
+    ] {
+        manifest.node.proxy_network = invalid.to_owned();
+        assert!(
+            manifest.validate().is_err(),
+            "{invalid:?} must be rejected as a network name"
+        );
+    }
+}
+
+#[test]
 fn rejects_volume_gid_without_uid() {
     let manifest = manifest_with_volumes(vec![VolumeMapping {
         container_service: "web".to_owned(),

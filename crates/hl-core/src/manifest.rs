@@ -10,7 +10,7 @@ use crate::fs_atomic::sha256_hex;
 use crate::layout::PathLayout;
 use crate::validation::{
     validate_cgnat_ip, validate_cidr, validate_cron, validate_email, validate_hostname,
-    validate_port, validate_stack_name, validate_volume_path,
+    validate_network_name, validate_port, validate_stack_name, validate_volume_path,
 };
 
 use self::route::Exposure;
@@ -133,6 +133,7 @@ impl Manifest {
         }
         validate_hostname(&self.node.domain)?;
         validate_cgnat_ip(&self.node.tailscale_ip)?;
+        validate_network_name(&self.node.proxy_network)?;
         if let Some(cidr) = &self.node.proxy_cidr {
             validate_cidr(cidr)?;
         }
