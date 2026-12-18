@@ -21,3 +21,12 @@ Thumbs.db
 !.vscode/extensions.json
 diff.txt
 setup-test/
+
+/.opencode
+graphify-out/
+/prompts
+graphify-out/manifest.json
+graphify-out/cost.json
+graphify-out/cache/
+run-prompts.ps1
+setup-harness.ps1

@@ -11,3 +11,4 @@
 *.py text eol=lf
 *.age binary
 *.db binary
+graphify-out/graph.json merge=graphify
