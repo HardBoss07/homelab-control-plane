@@ -1,6 +1,6 @@
 use std::fs;
 
-use hl_core::{Manifest, PathLayout, StackConfig};
+use hl_core::{Manifest, PROXY_NETWORK, PathLayout, StackConfig};
 use hl_inspect::{Preset, PresetEnvTemplate};
 use serde_json::{Map, Value};
 
@@ -32,6 +32,22 @@ pub fn manifest_proxy_cidr(layout: &PathLayout) -> String {
         .filter(|cidr| !cidr.is_empty())
         .unwrap_or(DEFAULT_PROXY_CIDR)
         .to_owned()
+}
+
+/// Reads the node proxy network from the manifest on disk, defaulting to `PROXY_NETWORK`.
+pub fn manifest_proxy_network(layout: &PathLayout) -> String {
+    let Some(text) = fs::read_to_string(layout.manifest_path()).ok() else {
+        return PROXY_NETWORK.to_owned();
+    };
+    let Ok(manifest) = Manifest::from_toml_str(&text) else {
+        return PROXY_NETWORK.to_owned();
+    };
+    let network = manifest.node.proxy_network.trim();
+    if network.is_empty() {
+        PROXY_NETWORK.to_owned()
+    } else {
+        network.to_owned()
+    }
 }
 
 /// Injects resolved reverse-proxy environment defaults declared by the stack preset.

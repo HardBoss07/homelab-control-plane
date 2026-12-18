@@ -76,10 +76,10 @@ pub fn service_volumes(
         .collect()
 }
 
-/// Builds the `networks` mapping that marks `proxy-net` as an external network.
+/// Builds the `networks` mapping that marks the proxy network as external.
 #[must_use]
-pub fn proxy_network_mapping() -> Value {
-    json!({ PROXY_NETWORK: { "external": true } })
+pub fn proxy_network_mapping(name: &str) -> Value {
+    json!({ (name): { "external": true } })
 }
 
 /// Builds the per-service `env_file` value.

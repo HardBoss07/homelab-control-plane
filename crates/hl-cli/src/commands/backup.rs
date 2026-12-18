@@ -94,7 +94,9 @@ pub async fn bootstrap(
     restore_core_ingress(layout, &manifest, &vault)?;
     let engine = DockerEngine::connect_local()
         .context("failed to connect to the Docker Engine for bootstrap")?;
-    engine.ensure_default_proxy_network().await?;
+    engine
+        .ensure_proxy_network(&manifest.node.proxy_network)
+        .await?;
 
     let policy = manifest
         .backup

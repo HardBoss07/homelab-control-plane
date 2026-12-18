@@ -3,10 +3,10 @@ use hl_inspect::Preset;
 use serde_json::{Map, Value, json};
 
 use super::init_perms::add_init_services;
-use super::preset_env::{apply_preset_env, manifest_domain};
+use super::preset_env::{apply_preset_env, manifest_domain, manifest_proxy_network};
 use super::yaml::{
-    PROXY_NETWORK, host_path, proxy_network_mapping, referenced_services, routed_services,
-    service_env_file, service_volumes,
+    host_path, proxy_network_mapping, referenced_services, routed_services, service_env_file,
+    service_volumes,
 };
 
 /// Renders a complete `compose.yml` for Dockerfile-only repositories and vendored presets.
@@ -29,6 +29,8 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
     };
 
     let domain = manifest_domain(layout);
+    let proxy_network = manifest_proxy_network(layout);
+    let proxy_network_name = proxy_network.as_str();
     let mut services = Map::new();
     for (index, service) in names.iter().enumerate() {
         let image = service_image(stack, preset.as_ref(), service);
@@ -36,7 +38,7 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
         apply_preset_env(layout, stack, service, domain.as_deref(), &mut body);
         let companion = is_companion(preset.as_ref(), service);
         if !companion && (index == 0 || routed_names.contains(service)) {
-            body.insert("networks".to_owned(), json!([PROXY_NETWORK]));
+            body.insert("networks".to_owned(), json!([proxy_network_name]));
         }
         services.insert(service.clone(), Value::Object(body));
     }
@@ -44,7 +46,7 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
 
     json!({
         "services": Value::Object(services),
-        "networks": proxy_network_mapping(),
+        "networks": proxy_network_mapping(proxy_network_name),
     })
 }
 

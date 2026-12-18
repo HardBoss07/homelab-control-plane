@@ -4,6 +4,8 @@
 mod merge_regressions;
 #[path = "docker_render_zero_touch/preset_env_regressions.rs"]
 mod preset_env_regressions;
+#[path = "docker_render_zero_touch/proxy_network.rs"]
+mod proxy_network;
 
 use anyhow::{Context, Result};
 use hl_core::{BuildMode, Exposure, RouteConfig, SourceType, StackConfig, VolumeMapping};

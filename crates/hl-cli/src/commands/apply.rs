@@ -113,7 +113,9 @@ pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: b
     }
 
     let engine = DockerEngine::connect_local()?;
-    engine.ensure_default_proxy_network().await?;
+    engine
+        .ensure_proxy_network(&manifest.node.proxy_network)
+        .await?;
     for (name, stack) in &manifest.stacks {
         let standalone = matches!(
             choose_strategy(layout, name, stack),

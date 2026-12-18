@@ -2,10 +2,8 @@ use hl_core::{PathLayout, StackConfig};
 use serde_json::{Map, Value, json};
 
 use super::init_perms::add_init_services;
-use super::preset_env::{apply_preset_env, manifest_domain};
-use super::yaml::{
-    PROXY_NETWORK, referenced_services, routed_services, service_env_file, service_volumes,
-};
+use super::preset_env::{apply_preset_env, manifest_domain, manifest_proxy_network};
+use super::yaml::{referenced_services, routed_services, service_env_file, service_volumes};
 
 /// Renders a thin `compose.override.yml` for an upstream Compose repository.
 ///
@@ -15,6 +13,8 @@ use super::yaml::{
 pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfig) -> Value {
     let routed = routed_services(stack);
     let domain = manifest_domain(layout);
+    let proxy_network = manifest_proxy_network(layout);
+    let proxy_network_name = proxy_network.as_str();
     let mut services = Map::new();
 
     for service in referenced_services(stack) {
@@ -35,7 +35,7 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
         if routed.contains(&service) {
             body.insert(
                 "networks".to_owned(),
-                json!({ "default": {}, (PROXY_NETWORK): {} }),
+                json!({ "default": {}, (proxy_network_name): {} }),
             );
         }
 
@@ -49,7 +49,7 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
             stack_name.to_owned(),
             json!({
                 "env_file": service_env_file(layout, stack_name),
-                "networks": { (PROXY_NETWORK): {} },
+                "networks": { (proxy_network_name): {} },
             }),
         );
     }
@@ -58,7 +58,7 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
         "services": Value::Object(services),
         "networks": {
             "default": {},
-            (PROXY_NETWORK): { "external": true },
+            (proxy_network_name): { "external": true },
         },
     })
 }

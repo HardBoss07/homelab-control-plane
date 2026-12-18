@@ -71,7 +71,9 @@ pub async fn run_rollback(
     }
 
     let engine = DockerEngine::connect_local()?;
-    engine.ensure_default_proxy_network().await?;
+    engine
+        .ensure_proxy_network(&manifest.node.proxy_network)
+        .await?;
     let standalone = matches!(
         choose_strategy(layout, stack, &reverted),
         ComposeStrategy::Standalone
