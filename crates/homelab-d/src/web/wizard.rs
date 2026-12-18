@@ -118,11 +118,12 @@ async fn describe(
             "TotpEnrollment": { "seed": seed.as_slice(), "verification_code": "" }
         });
         if let Ok(enrollment) = TotpSeed::from_slice(&seed) {
-            let issuer = session
-                .node_data()
-                .and_then(|data| data.node_name.clone())
-                .unwrap_or_else(|| hl_secrets::TOTP_ISSUER.to_owned());
-            extra = json!({ "otpauth_uri": enrollment.uri(&issuer, hl_secrets::TOTP_ACCOUNT)? });
+            let issuer = hl_secrets::canonical_totp_issuer(
+                session
+                    .node_data()
+                    .and_then(|data| data.node_name.as_deref()),
+            );
+            extra = json!({ "otpauth_uri": enrollment.uri(issuer, hl_secrets::TOTP_ACCOUNT)? });
         }
     }
 

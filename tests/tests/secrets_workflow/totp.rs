@@ -74,6 +74,31 @@ fn totp_seed_generates_uri_qr_and_verifies_time_window() -> Result<()> {
 }
 
 #[test]
+fn canonical_totp_issuer_trims_and_falls_back_with_verification_parity() -> Result<()> {
+    use hl_secrets::{TOTP_ACCOUNT, TOTP_ISSUER, canonical_totp_issuer};
+
+    assert_eq!(canonical_totp_issuer(Some("  node-alpha  ")), "node-alpha");
+    assert_eq!(canonical_totp_issuer(Some("")), TOTP_ISSUER);
+    assert_eq!(canonical_totp_issuer(Some("   ")), TOTP_ISSUER);
+    assert_eq!(canonical_totp_issuer(None), TOTP_ISSUER);
+
+    let seed = TotpSeed::generate();
+    let node_issuer = canonical_totp_issuer(Some(" node-alpha "));
+    let fallback_issuer = canonical_totp_issuer(Some("  "));
+    assert_eq!(fallback_issuer, TOTP_ISSUER);
+
+    let node_code = seed.generate_code(node_issuer, TOTP_ACCOUNT, NOW)?;
+    let fallback_code = seed.generate_code(fallback_issuer, TOTP_ACCOUNT, NOW)?;
+    assert_eq!(
+        node_code, fallback_code,
+        "labels must not change RFC 6238 codes"
+    );
+    seed.verify_code(fallback_issuer, TOTP_ACCOUNT, &node_code, NOW)?;
+    seed.verify_code(node_issuer, TOTP_ACCOUNT, &fallback_code, NOW)?;
+    Ok(())
+}
+
+#[test]
 fn totp_guard_rejects_replays_and_locks_out_after_failures() -> Result<()> {
     let seed = TotpSeed::generate();
     let guard = TotpGuard::default();

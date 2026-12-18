@@ -18,6 +18,18 @@ const TOTP_SKEW: u8 = 1;
 pub(crate) const TOTP_STEP_SECONDS: u64 = 30;
 const TOTP_SEED_BYTES: usize = 20;
 
+/// TOTP issuer policy: trimmed manifest node name when non-empty, else [`TOTP_ISSUER`].
+///
+/// RFC 6238 codes derive from the seed and time counter alone, so unifying labels
+/// preserves verification of existing enrollments. Manifest-less callers keep `TOTP_ISSUER`.
+#[must_use]
+pub fn canonical_totp_issuer(node_name: Option<&str>) -> &str {
+    match node_name.map(str::trim) {
+        Some(name) if !name.is_empty() => name,
+        _ => TOTP_ISSUER,
+    }
+}
+
 mod guard;
 
 pub use guard::{TOTP_LOCKOUT_SECONDS, TOTP_MAX_ATTEMPTS, TotpGuard};

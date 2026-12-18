@@ -8,10 +8,10 @@ use crate::error::{McpError, McpResult};
 /// Re-exported from `hl-secrets` so every entry point shares one TOTP account label.
 pub use hl_secrets::TOTP_ACCOUNT;
 
-/// TOTP issuer derived from the manifest node name.
+/// TOTP issuer derived from the manifest node name via the canonical policy.
 #[must_use]
 pub fn totp_issuer(manifest: &Manifest) -> String {
-    manifest.node.name.clone()
+    hl_secrets::canonical_totp_issuer(Some(&manifest.node.name)).to_owned()
 }
 
 /// Loads the master age identity, preferring systemd credentials like the daemon.

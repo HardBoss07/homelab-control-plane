@@ -170,7 +170,7 @@ pub(crate) async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiE
         .totp_guard
         .verify(
             &seed,
-            &manifest.node.name,
+            hl_secrets::canonical_totp_issuer(Some(&manifest.node.name)),
             hl_secrets::TOTP_ACCOUNT,
             code.trim(),
             crate::clock::now_unix(),

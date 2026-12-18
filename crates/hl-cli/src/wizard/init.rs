@@ -7,7 +7,7 @@ use hl_wizard::{NodeInitData, WizardEvent, WizardStep};
 
 use crate::host_checks::{HostStatus, auto_install, is_root, sudo_command};
 use crate::prompts::Prompt;
-use crate::wizard::{TOTP_ACCOUNT, TOTP_ISSUER};
+use crate::wizard::TOTP_ACCOUNT;
 
 /// Converts the current init step into a wizard event after prompting the user.
 pub async fn next_event(
@@ -58,8 +58,9 @@ pub async fn next_event(
         WizardStep::TunnelSetup => super::tunnel::configure_tunnel(prompt, data).await?,
         WizardStep::TotpEnrollment => {
             let seed = TotpSeed::generate();
-            prompt.message(&seed.qr_ascii(TOTP_ISSUER, TOTP_ACCOUNT)?)?;
-            prompt.message(&seed.uri(TOTP_ISSUER, TOTP_ACCOUNT)?)?;
+            let issuer = hl_secrets::canonical_totp_issuer(data.node_name.as_deref());
+            prompt.message(&seed.qr_ascii(issuer, TOTP_ACCOUNT)?)?;
+            prompt.message(&seed.uri(issuer, TOTP_ACCOUNT)?)?;
             if !prompt
                 .confirm("Yes, I have scanned and saved the TOTP seed in my authenticator app")?
             {
@@ -71,7 +72,7 @@ pub async fn next_event(
                     None,
                 )?;
                 let unix_time = crate::util::now_unix();
-                match seed.verify_code(TOTP_ISSUER, TOTP_ACCOUNT, &code, unix_time) {
+                match seed.verify_code(issuer, TOTP_ACCOUNT, &code, unix_time) {
                     Ok(()) => {
                         return Ok(WizardEvent::TotpEnrollment {
                             seed: seed.secret_bytes().to_vec(),

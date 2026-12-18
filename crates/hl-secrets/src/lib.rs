@@ -19,7 +19,7 @@ pub use redact::{REDACTED, Redactor};
 pub use scoped::{identity_path, load_identity, with_admin_secret, with_stack_secret, with_vault};
 pub use totp::{
     TOTP_ACCOUNT, TOTP_ISSUER, TOTP_LOCKOUT_SECONDS, TOTP_MAX_ATTEMPTS, TotpGuard, TotpSeed,
-    load_totp, store_totp,
+    canonical_totp_issuer, load_totp, store_totp,
 };
 pub use vault::{
     VaultIdentity, decrypt_with_identity, decrypt_with_passphrase, encrypt_with_identity,
