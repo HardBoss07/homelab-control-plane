@@ -6,6 +6,8 @@ mod backup_credentials;
 mod common;
 #[path = "daemon_workflow/deploy.rs"]
 mod deploy;
+#[path = "daemon_workflow/env_guard.rs"]
+mod env_guard;
 #[path = "daemon_workflow/git.rs"]
 mod git;
 #[path = "daemon_workflow/ipc.rs"]

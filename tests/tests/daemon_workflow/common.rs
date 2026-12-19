@@ -40,6 +40,8 @@ impl StackDeployer for RecordingDeployer {
 #[derive(Debug, Default)]
 pub struct EnvProbeDeployer {
     pub observed: Mutex<Option<String>>,
+    #[cfg(unix)]
+    pub observed_mode: Mutex<Option<u32>>,
 }
 
 #[async_trait]
@@ -53,6 +55,15 @@ impl StackDeployer for EnvProbeDeployer {
         let env_path = layout.runtime_env_dir().join(format!("{stack_name}.env"));
         if let Ok(mut observed) = self.observed.lock() {
             *observed = std::fs::read_to_string(env_path).ok();
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(metadata) = std::fs::metadata(&env_path) {
+                if let Ok(mut mode) = self.observed_mode.lock() {
+                    *mode = Some(metadata.permissions().mode() & 0o777);
+                }
+            }
         }
         let image = stack
             .image

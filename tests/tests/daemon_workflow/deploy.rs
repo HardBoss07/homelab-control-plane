@@ -40,16 +40,22 @@ async fn deploy_materializes_scoped_env_from_vault_before_deploying() -> Result<
     assert_eq!(observed, "DATABASE_URL=postgres://user:pass@db/app\n");
 
     let env_path = env.layout().runtime_env_dir().join("web_app.env");
-    assert_eq!(std::fs::read_to_string(env_path)?.as_str(), observed);
+    assert!(
+        !env_path.exists(),
+        "the deploy guard must unlink the scoped .env when deploy_stack returns"
+    );
 
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(env.layout().runtime_env_dir().join("web_app.env"))?
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600);
+        let mode = deployer
+            .observed_mode
+            .lock()
+            .map_err(|_| anyhow!("env mode probe lock was poisoned"))?
+            .ok_or_else(|| anyhow!("deployer did not observe the runtime env mode"))?;
+        assert_eq!(
+            mode, 0o600,
+            "the materialized scoped .env must stay private"
+        );
     }
     Ok(())
 }

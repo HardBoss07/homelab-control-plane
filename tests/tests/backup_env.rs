@@ -128,6 +128,43 @@ fn pre_hook_env_preserves_quoted_values_and_protected_keys() -> Result<()> {
         Some(layout.stack_staging_dir("db").to_string_lossy().as_ref())
     );
     assert_eq!(hook.env_value("COMPOSE_PROJECT_NAME"), Some("db"));
+    assert!(
+        !stack_dir.join("db.env").exists(),
+        "the pre-hook must unlink the scoped .env after reading it"
+    );
+    Ok(())
+}
+
+struct FailingHookRunner;
+
+impl CommandRunner for FailingHookRunner {
+    fn run(&self, command: &CommandSpec) -> BackupResult<CommandOutput> {
+        if command.program == "sh" {
+            return Ok(CommandOutput {
+                status: 1,
+                stdout: Vec::new(),
+                stderr: b"hook failed".to_vec(),
+            });
+        }
+        Ok(CommandOutput::success(Vec::new()))
+    }
+}
+
+#[test]
+fn failed_pre_hook_unlinks_scoped_env() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let stack_dir = layout.runtime_env_dir();
+    std::fs::create_dir_all(&stack_dir)?;
+    std::fs::write(stack_dir.join("db.env"), "DB_PASSWORD=secret\n")?;
+
+    let credentials = BackupCredentials::new("file:///tmp/repo", "password")?;
+    let outcome = run_backup(layout, &manifest(), &credentials, &FailingHookRunner);
+    assert!(outcome.is_err(), "a failed pre-hook must report an error");
+    assert!(
+        !stack_dir.join("db.env").exists(),
+        "a failed pre-hook must still unlink the scoped .env"
+    );
     Ok(())
 }
 
