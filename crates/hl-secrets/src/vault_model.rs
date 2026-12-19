@@ -36,6 +36,17 @@ impl VaultData {
         self.admin.get(key).map(|value| value.as_str())
     }
 
+    /// Borrows an admin credential with declared, uppercase, and lowercase lookup.
+    ///
+    /// This tolerates vault keys saved with a different case from the manifest
+    /// key name while preserving the exact declared spelling as first priority.
+    #[must_use]
+    pub fn admin_value_case_tolerant(&self, key: &str) -> Option<&str> {
+        self.admin_value(key)
+            .or_else(|| self.admin_value(&key.to_ascii_uppercase()))
+            .or_else(|| self.admin_value(&key.to_ascii_lowercase()))
+    }
+
     /// Removes an admin credential and returns it.
     pub fn remove_admin(&mut self, key: &str) -> Option<Zeroizing<String>> {
         self.admin.remove(key)

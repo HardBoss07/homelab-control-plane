@@ -50,10 +50,22 @@ pub fn materialize_stack_env(
 ///
 /// Returns `Ok(false)` when the vault has no non-empty token.
 pub fn materialize_cf_dns_token(layout: &PathLayout, data: &VaultData) -> SecretsResult<bool> {
-    let token = data
-        .admin_value(DEFAULT_CF_API_TOKEN_KEY)
-        .or_else(|| data.admin_value("cf_api_token"));
-    let Some(token) = token.filter(|value| !value.is_empty()) else {
+    materialize_cf_dns_token_for_key(layout, data, DEFAULT_CF_API_TOKEN_KEY)
+}
+
+/// Writes the Cloudflare DNS API token resolved from the manifest key name.
+///
+/// The declared spelling is tried first, then uppercase and lowercase variants,
+/// which preserves the legacy `cf_api_token` fallback for the default key.
+pub fn materialize_cf_dns_token_for_key(
+    layout: &PathLayout,
+    data: &VaultData,
+    key: &str,
+) -> SecretsResult<bool> {
+    let Some(token) = data
+        .admin_value_case_tolerant(key)
+        .filter(|value| !value.is_empty())
+    else {
         return Ok(false);
     };
     atomic_write_secret(&layout.cf_dns_token_path(), token.as_bytes()).map_err(secrets_io)?;
