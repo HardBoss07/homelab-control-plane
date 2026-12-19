@@ -26,10 +26,7 @@ fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<Cloudfla
 /// uppercase, then lowercase. Every admin credential path uses this helper,
 /// including the backup credential reads in `backup_credentials_now`.
 fn lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str> {
-    vault
-        .admin_value(key)
-        .or_else(|| vault.admin_value(&key.to_ascii_uppercase()))
-        .or_else(|| vault.admin_value(&key.to_ascii_lowercase()))
+    vault.admin_value_case_tolerant(key)
 }
 
 impl DaemonContext {

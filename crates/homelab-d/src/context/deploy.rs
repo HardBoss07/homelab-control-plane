@@ -28,8 +28,8 @@ impl DaemonContext {
         let lock = self.stack_lock(stack_name).await;
         let _guard = lock.lock().await;
         let stack = self.load_stack(stack_name).await?;
-        self.with_vault_value(|vault| {
-            env::materialize(&self.layout, stack_name, &stack, Some(vault))
+        let _env_guard = self.with_vault_value(|vault| {
+            env::materialize_guarded(&self.layout, stack_name, &stack, Some(vault))
         })??;
 
         let prior = {
@@ -105,8 +105,8 @@ impl DaemonContext {
             ))
         })?;
 
-        self.with_vault_value(|vault| {
-            env::materialize(&self.layout, stack_name, &stack, Some(vault))
+        let _env_guard = self.with_vault_value(|vault| {
+            env::materialize_guarded(&self.layout, stack_name, &stack, Some(vault))
         })??;
         let record = self.redeploy(stack_name, &stack, &target).await?;
         self.audit.append(
