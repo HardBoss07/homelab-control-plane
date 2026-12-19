@@ -43,9 +43,9 @@ pub(crate) async fn plan(manifest: &Manifest, vault: &VaultData) -> DnsPlan {
 }
 
 fn client(manifest: &Manifest, vault: &VaultData) -> Option<hl_ingress::CloudflareClient> {
-    let token = vault.admin_value(&manifest.ingress.cf_api_token_key)?;
-    let account = vault.admin_value(&manifest.ingress.cf_account_id_key)?;
-    let zone = vault.admin_value(&manifest.ingress.cf_zone_id_key)?;
+    let token = vault.admin_value_case_tolerant(&manifest.ingress.cf_api_token_key)?;
+    let account = vault.admin_value_case_tolerant(&manifest.ingress.cf_account_id_key)?;
+    let zone = vault.admin_value_case_tolerant(&manifest.ingress.cf_zone_id_key)?;
     Some(hl_ingress::CloudflareClient::new(token, account, zone))
 }
 

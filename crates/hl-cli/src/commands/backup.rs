@@ -145,10 +145,10 @@ fn credentials(
     password_key: &str,
 ) -> Result<BackupCredentials> {
     let repository = vault
-        .admin_value(repository_key)
+        .admin_value_case_tolerant(repository_key)
         .with_context(|| format!("admin vault key '{repository_key}' is missing"))?;
     let password = vault
-        .admin_value(password_key)
+        .admin_value_case_tolerant(password_key)
         .with_context(|| format!("admin vault key '{password_key}' is missing"))?;
     Ok(BackupCredentials::new(repository, password)?)
 }

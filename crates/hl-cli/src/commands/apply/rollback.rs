@@ -70,6 +70,17 @@ pub async fn run_rollback(
         return Ok(());
     }
 
+    let vault = super::load_vault(layout)?;
+    let values = vault.stack_values(stack);
+    let keys: Vec<String> = config
+        .secrets
+        .iter()
+        .filter(|key| values.is_some_and(|values| values.contains_key(key.as_str())))
+        .cloned()
+        .collect();
+    hl_secrets::materialize_stack_env(layout, stack, &vault, &keys)?;
+    let _env_guard = hl_secrets::StackEnvGuard::new(layout.clone(), stack.to_owned());
+
     let engine = DockerEngine::connect_local()?;
     engine
         .ensure_proxy_network(&manifest.node.proxy_network)
@@ -80,6 +91,7 @@ pub async fn run_rollback(
     );
     let invocation = invocation_for_stack(layout, stack, standalone);
     run_compose(&invocation, ComposeAction::Up).await?;
+    hl_secrets::remove_stack_env(layout, stack)?;
     prompt.message(&format!("Restarted stack '{stack}'."))?;
 
     let mut state = DaemonState::load(layout).map_err(CliError::from)?;

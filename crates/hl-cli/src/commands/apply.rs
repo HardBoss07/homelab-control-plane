@@ -8,7 +8,7 @@ use hl_docker::{
     override_file_path, render_compose_yaml, run_compose, standalone_file_path,
 };
 use hl_ingress::{DriftStatus, check_local_drift};
-use hl_secrets::VaultData;
+use hl_secrets::{StackEnvGuard, VaultData};
 
 use crate::identity::load_identity;
 use crate::prompts::Prompt;
@@ -40,6 +40,20 @@ fn load_vault(layout: &PathLayout) -> Result<VaultData> {
 
 /// Renders Compose files, scoped `.env` files, and `dynamic.yml` without touching containers.
 pub fn render_runtime(
+    layout: &PathLayout,
+    manifest: &Manifest,
+    vault: &VaultData,
+) -> Result<ApplyReport> {
+    let result = render_runtime_files(layout, manifest, vault);
+    if result.is_err() {
+        for name in manifest.stacks.keys() {
+            let _ = hl_secrets::remove_stack_env(layout, name);
+        }
+    }
+    result
+}
+
+fn render_runtime_files(
     layout: &PathLayout,
     manifest: &Manifest,
     vault: &VaultData,
@@ -100,6 +114,11 @@ pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: b
     let vault = load_vault(layout)?;
 
     let report = render_runtime(layout, &manifest, &vault)?;
+    let _env_guards: Vec<StackEnvGuard> = manifest
+        .stacks
+        .keys()
+        .map(|name| StackEnvGuard::new(layout.clone(), name.clone()))
+        .collect();
     for warning in &report.warnings {
         prompt.message(warning)?;
     }
@@ -123,6 +142,7 @@ pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: b
         );
         let invocation = invocation_for_stack(layout, name, standalone);
         run_compose(&invocation, ComposeAction::Up).await?;
+        hl_secrets::remove_stack_env(layout, name)?;
         prompt.message(&format!("Started stack '{name}'."))?;
     }
     Ok(())
