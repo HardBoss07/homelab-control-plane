@@ -141,14 +141,9 @@ fn staging_token() -> String {
 }
 
 fn restrict_dir(dir: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = fs::Permissions::from_mode(hl_core::SECRETS_DIR_MODE);
-        let _ = fs::set_permissions(dir, perms);
-    }
-    #[cfg(not(unix))]
-    let _ = dir;
+    use std::os::unix::fs::PermissionsExt;
+    let perms = fs::Permissions::from_mode(hl_core::SECRETS_DIR_MODE);
+    let _ = fs::set_permissions(dir, perms);
 }
 
 fn io_error(path: &Path, source: std::io::Error) -> SecretsError {

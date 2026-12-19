@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-#[cfg(unix)]
-use hl_core::RUNTIME_ENV_DIR_MODE;
-use hl_core::{DEFAULT_CF_API_TOKEN_KEY, PathLayout, atomic_write_secret};
+use hl_core::{DEFAULT_CF_API_TOKEN_KEY, PathLayout, RUNTIME_ENV_DIR_MODE, atomic_write_secret};
 use zeroize::Zeroizing;
 
 use crate::error::{SecretsError, SecretsResult};
@@ -91,12 +89,9 @@ fn ensure_env_dir(layout: &PathLayout) -> SecretsResult<()> {
         path: dir.clone(),
         source,
     })?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(RUNTIME_ENV_DIR_MODE))
-            .map_err(|source| SecretsError::Io { path: dir, source })?;
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(RUNTIME_ENV_DIR_MODE))
+        .map_err(|source| SecretsError::Io { path: dir, source })?;
     Ok(())
 }
 
