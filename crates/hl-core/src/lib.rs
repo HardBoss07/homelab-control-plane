@@ -18,7 +18,7 @@ pub use constants::{
     TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
     WEB_API_TOKEN_KEY, WEB_CONSOLE_PORT,
 };
-pub use error::{CoreError, CoreResult};
+pub use error::CoreError;
 pub use fs_atomic::{atomic_write, atomic_write_secret, atomic_write_str, sha256_hex};
 pub use git::{is_object_id, validate_revision};
 pub use host::user_uid_gid;
@@ -27,10 +27,8 @@ pub use manifest::Manifest;
 pub use manifest::load_manifest;
 pub use manifest::route::{Exposure, RouteConfig};
 pub use manifest::stack::{
-    BuildMode, DEFAULT_HEALTH_TIMEOUT_SECS, SourceType, StackBackupConfig, StackConfig, UpdateMode,
-    UpdatePolicy, VolumeMapping,
+    BuildMode, SourceType, StackBackupConfig, StackConfig, UpdateMode, UpdatePolicy, VolumeMapping,
 };
 pub use manifest::{
-    BackupConfig, DEFAULT_ADMIN_SUBDOMAIN, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig,
-    NodeConfig, is_valid_stack_name,
+    BackupConfig, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig, NodeConfig, is_valid_stack_name,
 };

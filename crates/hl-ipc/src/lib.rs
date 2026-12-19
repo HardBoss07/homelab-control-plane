@@ -17,9 +17,9 @@ pub mod wire;
 pub use audit::{AuditEvent, AuditKind, AuditLogger};
 #[cfg(unix)]
 pub use client::connect_unix;
-pub use client::{ControlClient, ControlSink, SocketSink, connect_tcp, request};
+pub use client::{ControlClient, ControlSink, connect_tcp, request};
 pub use clock::now_unix;
-pub use error::{IpcError, IpcFailure, StorageError, StorageResult};
+pub use error::{IpcError, IpcFailure, StorageError};
 pub use host::{
     OsUpdateStatus, REBOOT_REQUIRED_PATH, UPDATES_AVAILABLE_PATH, os_update_status,
     read_os_update_status,

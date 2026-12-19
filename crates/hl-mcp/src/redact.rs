@@ -1,7 +1,5 @@
 //! Strict redaction of secret material from every MCP response and error string.
 
-use std::path::Path;
-
 use hl_core::PathLayout;
 use hl_secrets::{Redactor as Engine, VaultIdentity, load_vault};
 
@@ -124,16 +122,4 @@ impl Redactor {
             }
         }
     }
-}
-
-/// Convenience helper that redacts a single error string.
-#[must_use]
-pub fn redact_error(redactor: &Redactor, error: &dyn std::error::Error) -> String {
-    redactor.redact(&error.to_string())
-}
-
-/// Returns true when the given path exists and is a regular file.
-#[must_use]
-pub fn is_file(path: &Path) -> bool {
-    path.is_file()
 }
