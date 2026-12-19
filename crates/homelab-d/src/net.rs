@@ -31,14 +31,3 @@ fn is_permitted_bind(ip: IpAddr) -> bool {
         IpAddr::V6(_) => ip.is_loopback(),
     }
 }
-
-/// Parses a bind address and requires a loopback IP for unauthenticated IPC.
-pub fn parse_loopback_bind(raw: &str) -> Result<SocketAddr, String> {
-    let address: SocketAddr = raw
-        .parse()
-        .map_err(|_| format!("invalid socket address '{raw}'"))?;
-    if !address.ip().is_loopback() {
-        return Err(format!("address '{raw}' is not loopback"));
-    }
-    Ok(address)
-}

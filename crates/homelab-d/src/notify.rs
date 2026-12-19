@@ -38,7 +38,6 @@ pub async fn watchdog() {
 }
 
 /// Sends one datagram to `NOTIFY_SOCKET`. Returns false when unset or failing.
-#[cfg(unix)]
 #[must_use]
 pub fn notify(payload: &str) -> bool {
     use std::os::unix::net::UnixDatagram;
@@ -50,11 +49,4 @@ pub fn notify(payload: &str) -> bool {
         return false;
     };
     socket.send_to(payload.as_bytes(), socket_path).is_ok()
-}
-
-/// Not under systemd on non-Unix hosts.
-#[cfg(not(unix))]
-#[must_use]
-pub fn notify(_payload: &str) -> bool {
-    false
 }

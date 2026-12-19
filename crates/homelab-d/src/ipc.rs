@@ -1,4 +1,4 @@
-//! Local IPC server transport and platform listeners for the daemon.
+//! Local IPC server transport for the daemon.
 
 mod handler;
 
@@ -7,11 +7,9 @@ use std::sync::Arc;
 use hl_ipc::IpcFailure;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
-#[cfg(unix)]
 pub use hl_ipc::connect_unix;
 pub use hl_ipc::{
-    DEFAULT_IPC_ADDR, DEFAULT_SOCKET_PATH, IPC_SOCKET_MODE, IpcRequest, IpcResponse, WIRE_VERSION,
-    connect_tcp, request,
+    DEFAULT_SOCKET_PATH, IPC_SOCKET_MODE, IpcRequest, IpcResponse, WIRE_VERSION, request,
 };
 
 use crate::context::DaemonContext;
@@ -53,7 +51,6 @@ fn ipc_io(source: std::io::Error) -> DaemonError {
 }
 
 /// Accepts Unix socket connections and serves the IPC protocol concurrently.
-#[cfg(unix)]
 pub async fn serve_unix(
     context: Arc<DaemonContext>,
     path: impl AsRef<std::path::Path>,
@@ -85,31 +82,6 @@ pub async fn serve_unix(
         source,
     })?;
     tracing::info!(socket = %path.display(), "local IPC listening");
-    loop {
-        let (stream, _) = listener.accept().await.map_err(ipc_io)?;
-        let context = Arc::clone(&context);
-        tokio::spawn(async move {
-            if let Err(error) = serve_stream(context, stream).await {
-                tracing::warn!(%error, "IPC connection failed");
-            }
-        });
-    }
-}
-
-/// Accepts TCP loopback connections for platforms without Unix sockets.
-pub async fn serve_tcp(
-    context: Arc<DaemonContext>,
-    address: std::net::SocketAddr,
-) -> DaemonResult<()> {
-    use tokio::net::TcpListener;
-
-    if !address.ip().is_loopback() {
-        return Err(DaemonError::Ipc(format!(
-            "refusing to bind unauthenticated IPC to non-loopback address {address}"
-        )));
-    }
-    let listener = TcpListener::bind(address).await.map_err(ipc_io)?;
-    tracing::info!(%address, "local IPC listening");
     loop {
         let (stream, _) = listener.accept().await.map_err(ipc_io)?;
         let context = Arc::clone(&context);

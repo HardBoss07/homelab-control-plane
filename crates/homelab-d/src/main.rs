@@ -148,24 +148,9 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
 }
 
 async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {
-    #[cfg(unix)]
-    {
-        let path = std::env::var("HOMELAB_D_SOCKET")
-            .unwrap_or_else(|_| ipc::DEFAULT_SOCKET_PATH.to_owned());
-        ipc::serve_unix(context, path)
-            .await
-            .context("failed to serve the local IPC socket")
-    }
-
-    #[cfg(not(unix))]
-    {
-        let raw = std::env::var("HOMELAB_D_IPC_ADDR")
-            .unwrap_or_else(|_| ipc::DEFAULT_IPC_ADDR.to_owned());
-        let address = homelab_d::net::parse_loopback_bind(&raw).map_err(|error| {
-            anyhow::anyhow!("HOMELAB_D_IPC_ADDR {error}; IPC must bind loopback")
-        })?;
-        ipc::serve_tcp(context, address)
-            .await
-            .context("failed to serve the local IPC listener")
-    }
+    let path =
+        std::env::var("HOMELAB_D_SOCKET").unwrap_or_else(|_| ipc::DEFAULT_SOCKET_PATH.to_owned());
+    ipc::serve_unix(context, path)
+        .await
+        .context("failed to serve the local IPC socket")
 }
