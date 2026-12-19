@@ -29,4 +29,5 @@ graphify-out/manifest.json
 graphify-out/cost.json
 graphify-out/cache/
 run-prompts.ps1
+run-prompts.sh
 setup-harness.ps1
