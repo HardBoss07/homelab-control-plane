@@ -16,11 +16,7 @@ use crate::traefik::write_dynamic;
 #[must_use]
 pub fn tunnel_id(manifest: &Manifest, vault: &VaultData) -> Option<String> {
     let key = &manifest.ingress.cf_tunnel_id_key;
-    vault
-        .admin_value(key)
-        .or_else(|| vault.admin_value(&key.to_ascii_uppercase()))
-        .or_else(|| vault.admin_value(&key.to_ascii_lowercase()))
-        .map(str::to_owned)
+    vault.admin_value_case_tolerant(key).map(str::to_owned)
 }
 
 /// Writes the static Traefik config, the dynamic config, and the Cloudflare
@@ -33,6 +29,10 @@ pub fn finalize_core_ingress(
     let tunnel = tunnel_id(manifest, vault);
     write_core_ingress(layout, manifest, tunnel.as_deref())?;
     write_dynamic(layout, manifest)?;
-    hl_secrets::materialize_cf_dns_token(layout, vault)?;
+    hl_secrets::materialize_cf_dns_token_for_key(
+        layout,
+        vault,
+        &manifest.ingress.cf_api_token_key,
+    )?;
     Ok(())
 }

@@ -48,7 +48,7 @@ pub fn map_contains_cloudflare(values: &BTreeMap<String, String>) -> bool {
 pub fn vault_has_cloudflare(vault: &VaultData) -> bool {
     REQUIRED_CLOUDFLARE_KEYS.iter().all(|key| {
         vault
-            .admin_value(key)
+            .admin_value_case_tolerant(key)
             .is_some_and(|value| !value.trim().is_empty())
     })
 }
