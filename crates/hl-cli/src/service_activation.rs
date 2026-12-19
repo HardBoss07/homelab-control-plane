@@ -94,12 +94,9 @@ pub fn activate_root(identity: &Path, paths: &DeployPaths, tailscale_ip: &str) -
     let credstore = Path::new(CREDSTORE_DIR);
     fs::create_dir_all(credstore)
         .with_context(|| format!("failed to create {}", credstore.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(credstore, fs::Permissions::from_mode(0o700))
-            .with_context(|| format!("failed to secure {}", credstore.display()))?;
-    }
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(credstore, fs::Permissions::from_mode(0o700))
+        .with_context(|| format!("failed to secure {}", credstore.display()))?;
 
     run(
         "systemd-creds",

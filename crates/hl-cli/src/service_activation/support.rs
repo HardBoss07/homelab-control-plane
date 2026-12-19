@@ -25,8 +25,8 @@ pub fn install_command() -> String {
 
 /// Resolves the `homelab` user and group ids so cloudflared can read `0700` secrets.
 ///
-/// Falls back to the Compose defaults when the user lookup is unavailable, such
-/// as on a non-Unix host used only for tests.
+/// Falls back to the Compose defaults when the `homelab` user does not exist on
+/// the host, such as in test or CI sandboxes.
 #[must_use]
 pub fn homelab_uid_gid() -> (u32, u32) {
     hl_core::user_uid_gid("homelab").unwrap_or((999, 987))

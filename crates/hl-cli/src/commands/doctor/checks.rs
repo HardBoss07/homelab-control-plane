@@ -94,7 +94,7 @@ pub fn check_root(layout: &PathLayout) -> Check {
     }
 }
 
-/// Checks that `identity.key` is readable and carries mode `0600` where supported.
+/// Checks that `identity.key` is readable and carries mode `0600`.
 #[must_use]
 pub fn check_identity(layout: &PathLayout) -> Check {
     let path = crate::identity::plain_identity_path(layout);
@@ -205,7 +205,6 @@ fn connect(address: &str) -> Result<TcpStream, String> {
     Err(last)
 }
 
-#[cfg(unix)]
 fn check_mode(path: &Path, expected: u32) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
     let mode = fs::metadata(path)
@@ -221,12 +220,4 @@ fn check_mode(path: &Path, expected: u32) -> Result<String, String> {
             path.display()
         ))
     }
-}
-
-#[cfg(not(unix))]
-fn check_mode(path: &Path, _expected: u32) -> Result<String, String> {
-    Ok(format!(
-        "{} is readable (mode check unsupported on this platform)",
-        path.display()
-    ))
 }
