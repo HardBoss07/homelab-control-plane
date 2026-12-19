@@ -102,5 +102,10 @@ async fn credential_keys_are_matched_case_insensitively() -> Result<()> {
         credentials.repository, "/srv/homelab/data/restic",
         "lowercase vault keys must match the uppercase manifest key names"
     );
+    assert_eq!(
+        credentials.password.as_str(),
+        "test-password",
+        "the case-insensitive lookup must also match the password key"
+    );
     Ok(())
 }
