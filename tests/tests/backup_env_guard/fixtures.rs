@@ -53,8 +53,14 @@ fn image_stack(image: &str, secret: &str) -> StackConfig {
 
 pub fn manifest() -> Manifest {
     let mut stacks = BTreeMap::new();
-    stacks.insert("db".to_owned(), image_stack("postgres:16", "POSTGRES_PASSWORD"));
-    stacks.insert("app".to_owned(), image_stack("ghcr.io/example/app:1", "DATABASE_URL"));
+    stacks.insert(
+        "db".to_owned(),
+        image_stack("postgres:16", "POSTGRES_PASSWORD"),
+    );
+    stacks.insert(
+        "app".to_owned(),
+        image_stack("ghcr.io/example/app:1", "DATABASE_URL"),
+    );
     Manifest {
         node: NodeConfig {
             name: "node-01".to_owned(),
