@@ -13,6 +13,10 @@ pub trait StackBootstrapper {
 }
 
 /// Materializes scoped `.env` files and the Traefik dynamic configuration.
+///
+/// Every `.env` file materialized before a failure is unlinked, so a failed
+/// bootstrap cannot leave decrypted secrets on `tmpfs`. The primary error
+/// propagates unchanged and cleanup failures are ignored.
 pub fn materialize_runtime(
     layout: &PathLayout,
     manifest: &Manifest,
@@ -20,16 +24,34 @@ pub fn materialize_runtime(
 ) -> BackupResult<()> {
     layout.ensure_base_dirs()?;
     let empty = Vec::new();
+    let mut materialized: Vec<&str> = Vec::new();
+    let mut outcome: BackupResult<()> = Ok(());
     for (stack_name, stack) in &manifest.stacks {
         let keys = if vault.stack_values(stack_name).is_some() {
             &stack.secrets
         } else {
             &empty
         };
-        hl_secrets::materialize_stack_env(layout, stack_name, vault, keys)?;
+        if let Err(error) = hl_secrets::materialize_stack_env(layout, stack_name, vault, keys) {
+            outcome = Err(BackupError::Secrets(error));
+            break;
+        }
+        materialized.push(stack_name.as_str());
     }
-    write_dynamic(layout, manifest)?;
-    Ok(())
+    if outcome.is_ok() {
+        outcome = write_dynamic(layout, manifest)
+            .map_err(BackupError::Ingress)
+            .map(|_| ());
+    }
+    if outcome.is_err() {
+        // A partial materialize or a failed dynamic config write must not
+        // leave scoped secrets on `tmpfs`. Cleanup failures stay hidden so
+        // the primary error remains the actionable one.
+        for stack_name in materialized {
+            let _ = hl_secrets::remove_stack_env(layout, stack_name);
+        }
+    }
+    outcome
 }
 
 /// Orders stacks so database services boot before application services.
@@ -49,13 +71,32 @@ pub fn dependency_order(manifest: &Manifest) -> Vec<String> {
 }
 
 /// Boots every stack in dependency order and returns the boot order.
+///
+/// When a stack fails to boot, the scoped `.env` files for every stack in the
+/// manifest are unlinked, so a partial boot cannot leave decrypted secrets on
+/// `tmpfs` for the stacks that never booted. The primary boot error propagates
+/// unchanged and cleanup failures are ignored.
 pub fn boot_stacks(
+    layout: &PathLayout,
     manifest: &Manifest,
     bootstrapper: &dyn StackBootstrapper,
 ) -> BackupResult<Vec<String>> {
     let order = dependency_order(manifest);
+    let mut failure: Option<BackupError> = None;
     for stack in &order {
-        bootstrapper.boot(stack)?;
+        if let Err(error) = bootstrapper.boot(stack) {
+            failure = Some(error);
+            break;
+        }
+    }
+    if let Some(error) = failure {
+        // A partial boot must not leave scoped secrets on `tmpfs`. Removal is
+        // idempotent for stacks the bootstrapper already cleaned up and for
+        // stacks whose `.env` was never materialized.
+        for stack_name in manifest.stacks.keys() {
+            let _ = hl_secrets::remove_stack_env(layout, stack_name);
+        }
+        return Err(error);
     }
     Ok(order)
 }

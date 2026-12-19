@@ -1,5 +1,5 @@
 use hl_core::{Manifest, PathLayout};
-use hl_secrets::{VaultData, remove_stack_env};
+use hl_secrets::VaultData;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{BackupError, BackupResult};
@@ -70,22 +70,11 @@ pub fn bootstrap_restore(
     snapshot: Option<&str>,
 ) -> BackupResult<RestoreReport> {
     let snapshot = restore_snapshot(layout, credentials, snapshot, runner)?;
-    let runtime = (|| -> BackupResult<Vec<String>> {
-        materialize_runtime(layout, manifest, vault)?;
-        boot_stacks(manifest, bootstrapper)
-    })();
-    let boot_order = match runtime {
-        Ok(order) => order,
-        Err(error) => {
-            // A partial materialize or a failing boot must not leave scoped
-            // `.env` files on `tmpfs`. Removal is idempotent for stacks that
-            // were never materialized or already cleaned up by the bootstrapper.
-            for stack_name in manifest.stacks.keys() {
-                let _ = remove_stack_env(layout, stack_name);
-            }
-            return Err(error);
-        }
-    };
+    // `materialize_runtime` and `boot_stacks` each unlink the scoped `.env`
+    // files they touched when they fail, so a partial bootstrap cannot leave
+    // decrypted secrets on `tmpfs`.
+    materialize_runtime(layout, manifest, vault)?;
+    let boot_order = boot_stacks(layout, manifest, bootstrapper)?;
     let env_files = manifest
         .stacks
         .keys()
