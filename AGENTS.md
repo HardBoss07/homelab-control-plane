@@ -100,12 +100,12 @@ AI coding agents and human contributors must follow these engineering rules stri
 - Write technical documentation in clear, concise, active-voice English (ASD-STE100 style).
 - Do not use emojis, em dashes, or en dashes in documentation, comments, or CLI output.
 
-9. **Unix-Only Target (No Platform `cfg` Blocks):**
+9. **Linux-Only Target (No Platform `cfg` Blocks):**
 
-- Target Unix (Linux) exclusively. Do not add Windows compatibility code, shims, or fallback branches anywhere in the workspace.
+- This repository targets Linux only. Do not add Windows or other platform compatibility code, shims, or fallback branches anywhere in the workspace.
 - Do not write platform-conditional compilation attributes or macros (including `#[cfg(unix)]`, `#[cfg(not(unix))]`, `#[cfg(windows)]`, `#[cfg(target_os = ...)]`, `#[cfg(target_family = ...)]`, `#[cfg_attr(...)]` for OS/family gating, or `cfg!(...)`).
 - This rule applies equally to all crate source code (`crates/`, `xtask/`) and all tests (`tests/`).
-- Use Unix APIs directly (for example, `std::os::unix::fs::PermissionsExt`) without `cfg` guards.
+- Use Linux APIs directly (for example, `std::os::unix::fs::PermissionsExt`) without `cfg` guards.
 
 ---
 

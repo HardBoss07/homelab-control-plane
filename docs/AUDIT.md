@@ -143,7 +143,7 @@ The hook output is also written to `staging/<stack>/pre_hook.sql` (`snapshot.rs:
 ### LOW
 
 **L1. Atomic writes are not durably atomic across power loss**
-`crates/hl-core/src/fs_atomic.rs:31-88` writes `.tmp`, calls `File::sync_all`, and renames, but never fsyncs the parent directory. On ext4 with `data=writeback`, a crash after rename can lose the directory entry. Permissions are also `0600` on Unix only (`fs_atomic.rs:52-64`); `PathLayout::ensure_base_dirs` sets `0700` on `secrets/` only under `#[cfg(unix)]` (`layout.rs:150-159`). Windows CI cannot verify either mode.
+`crates/hl-core/src/fs_atomic.rs:31-88` writes `.tmp`, calls `File::sync_all`, and renames, but never fsyncs the parent directory. On ext4 with `data=writeback`, a crash after rename can lose the directory entry. Permissions are also `0600` on Unix only (`fs_atomic.rs:52-64`); `PathLayout::ensure_base_dirs` sets `0700` on `secrets/` only under `#[cfg(unix)]` (`layout.rs:150-159`). Windows CI cannot verify either mode. The cross-platform portion of this finding is obsolete: the repository now targets Linux only, the `#[cfg(unix)]` gating has been removed, and file modes are applied unconditionally. The directory fsync concern is resolved: the parent directory is fsynced after every rename in `crates/hl-core/src/fs_atomic.rs` (best effort when the directory cannot be opened). The line citations above are historical: the layout module has been split and `ensure_base_dirs` now lives in `crates/hl-core/src/layout/base_dirs.rs`, and the `fs_atomic.rs` ranges have shifted slightly.
 
 **L2. `image_digest` hides Docker failures**
 `crates/homelab-d/src/deploy.rs:191-213` returns the image reference on any `docker image inspect` failure. The resulting `DeploymentRecord.digest` is not a digest, and rollback logic cannot distinguish "no digest" from "tag".
@@ -235,7 +235,7 @@ These behaviors require a live host and were not exercised:
 - **Tailscale:** whether binding to `node.tailscale_ip:443` succeeds and whether the mesh interface carries the expected traffic.
 - **Restic:** repository initialization, snapshot integrity, retention pruning, and restore against real storage backends.
 - **Browser rendering:** the embedded `hl-web` console has no automated DOM or JavaScript tests; only the HTTP endpoints are covered.
-- **Windows vs Linux semantics:** file modes (`0600`/`0700`), symlink behavior, and Unix socket permissions are not exercised on this Windows host.
+- **Windows vs Linux semantics (obsolete):** file modes (`0600`/`0700`), symlink behavior, and Unix socket permissions were not exercised on the Windows audit host. The repository now targets Linux only, so this comparison no longer applies.
 - **Corrupt or partial state recovery:** `state.json` corruption, interrupted wizard commits, and partial vault writes are not covered by integration tests.
 
 I did not execute a live deployment, contact Cloudflare, or start Docker containers. Findings C1, C2, H1, H2, and H3 are derived from source inspection. Confirm them against a real host before you consider remediation complete.
