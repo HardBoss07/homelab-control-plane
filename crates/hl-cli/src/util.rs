@@ -1,5 +1,5 @@
-use anyhow::{Context, Result};
-use hl_core::{Manifest, PathLayout};
+use anyhow::{Result, anyhow};
+use hl_core::{CoreError, Manifest, PathLayout};
 
 pub use hl_ipc::now_unix;
 
@@ -22,12 +22,20 @@ pub fn valid_restic_repository(repository: &str) -> bool {
 }
 
 /// Reads and validates `config/homelab.toml`.
+///
+/// A missing manifest is reported with the `hl-cli init` hint. Parse and read
+/// failures propagate unchanged so a corrupt manifest is never misreported
+/// as missing.
 pub fn read_manifest(layout: &PathLayout) -> Result<Manifest> {
     let path = layout.manifest_path();
-    hl_core::load_manifest(layout).with_context(|| {
-        format!(
-            "no manifest found at {}. Run `hl-cli init` first",
-            path.display()
-        )
-    })
+    match hl_core::load_manifest(layout) {
+        Ok(manifest) => Ok(manifest),
+        Err(CoreError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            Err(anyhow!(
+                "no manifest found at {}. Run `hl-cli init` first",
+                path.display()
+            ))
+        }
+        Err(source) => Err(source.into()),
+    }
 }

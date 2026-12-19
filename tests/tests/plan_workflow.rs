@@ -127,8 +127,36 @@ async fn plan_propagates_manifest_errors() -> Result<()> {
         .expect_err("plan must fail cleanly on a corrupt manifest");
     let chain = format!("{err:?}");
     assert!(
-        chain.contains("no manifest found at"),
-        "the error must name the unreadable manifest path: {chain}"
+        chain.contains("failed to parse TOML manifest"),
+        "the error must report a corrupt manifest: {chain}"
+    );
+    assert!(
+        !chain.contains("no manifest found"),
+        "a corrupt manifest must not be reported as missing: {chain}"
+    );
+    assert!(
+        !layout.traefik_dynamic_path().exists(),
+        "a failed plan must not write runtime files"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn plan_reports_missing_manifest_with_init_hint() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+
+    let err = plan::run(layout, false, false)
+        .await
+        .expect_err("plan must fail cleanly when the manifest is missing");
+    let chain = format!("{err:?}");
+    assert!(
+        chain.contains("no manifest found"),
+        "the error must report the missing manifest: {chain}"
+    );
+    assert!(
+        chain.contains("hl-cli init"),
+        "the error must point the operator at hl-cli init: {chain}"
     );
     assert!(
         !layout.traefik_dynamic_path().exists(),
