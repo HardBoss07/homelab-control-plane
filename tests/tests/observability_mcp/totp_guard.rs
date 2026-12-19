@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use anyhow::Result;
+use hl_mcp::identity::verify_totp_at;
 use hl_mcp::{TOTP_ACCOUNT, totp_issuer};
 use hl_secrets::TOTP_MAX_ATTEMPTS;
 use homelab_d::clock::now_unix;
@@ -81,5 +82,55 @@ fn corrupted_totp_guard_state_falls_back_to_defaults() -> Result<()> {
         tool_text(&reconciled)
     );
     assert_eq!(actions.reconciles.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+// Regression for the identity helper fix: verify_totp_at must verify through
+// the persisted TotpGuard, so a replayed code is rejected even when every
+// call loads a fresh guard from disk.
+#[test]
+fn verify_totp_helper_rejects_replayed_codes() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    let manifest = manifest();
+    let now = 1_770_000_000_u64;
+    let code = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now)?;
+
+    verify_totp_at(env.layout(), &manifest, &code, now)?;
+
+    let replay = verify_totp_at(env.layout(), &manifest, &code, now)
+        .expect_err("a replayed code must be rejected by the persisted guard");
+    assert!(
+        replay.to_string().contains("code was already used"),
+        "the helper must surface the persisted replay state: {replay}"
+    );
+    Ok(())
+}
+
+// The same fix also routes the failure lockout through the guard: five
+// malformed codes must lock out the next valid code across fresh guard loads.
+#[test]
+fn verify_totp_helper_locks_out_after_repeated_failures() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (_identity, seed) = setup_environment(&env)?;
+    let manifest = manifest();
+    let now = 1_770_000_300_u64;
+
+    for _ in 0..TOTP_MAX_ATTEMPTS {
+        let rejected = verify_totp_at(env.layout(), &manifest, "not-a-code", now)
+            .expect_err("malformed codes must be rejected");
+        assert!(
+            rejected.to_string().contains("exactly 6 digits"),
+            "the guard must report the malformed code: {rejected}"
+        );
+    }
+
+    let valid = seed.generate_code(&totp_issuer(&manifest), TOTP_ACCOUNT, now + 30)?;
+    let locked = verify_totp_at(env.layout(), &manifest, &valid, now + 30)
+        .expect_err("the persisted lockout must survive a fresh guard load");
+    assert!(
+        locked.to_string().contains("too many failed attempts"),
+        "the helper must report the lockout: {locked}"
+    );
     Ok(())
 }

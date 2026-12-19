@@ -1,7 +1,7 @@
 //! Master identity loading and RFC 6238 verification for privileged MCP tools.
 
 use hl_core::{Manifest, PathLayout};
-use hl_secrets::{TotpSeed, VaultIdentity, load_totp};
+use hl_secrets::{TotpGuard, TotpSeed, VaultIdentity, load_totp};
 
 use crate::error::{McpError, McpResult};
 
@@ -25,12 +25,14 @@ pub fn load_seed(layout: &PathLayout) -> McpResult<TotpSeed> {
     Ok(load_totp(layout, &identity)?)
 }
 
-/// Verifies a 6-digit code against the stored seed at the current time.
+/// Verifies a 6-digit code against the stored seed at the current time,
+/// enforcing replay protection and failure lockout.
 pub fn verify_totp(layout: &PathLayout, manifest: &Manifest, code: &str) -> McpResult<()> {
     verify_totp_at(layout, manifest, code, hl_ipc::now_unix())
 }
 
-/// Verifies a 6-digit code at an explicit Unix timestamp.
+/// Verifies a 6-digit code at an explicit Unix timestamp through the
+/// persisted TOTP guard, so replay and lockout state cannot be bypassed.
 pub fn verify_totp_at(
     layout: &PathLayout,
     manifest: &Manifest,
@@ -41,6 +43,13 @@ pub fn verify_totp_at(
         return Err(McpError::TotpRequired);
     }
     let seed = load_seed(layout)?;
-    seed.verify_code(&totp_issuer(manifest), TOTP_ACCOUNT, code.trim(), now)?;
+    let guard = TotpGuard::load(layout);
+    guard.verify(
+        &seed,
+        &totp_issuer(manifest),
+        TOTP_ACCOUNT,
+        code.trim(),
+        now,
+    )?;
     Ok(())
 }
