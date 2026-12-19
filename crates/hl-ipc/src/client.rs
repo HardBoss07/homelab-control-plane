@@ -14,57 +14,28 @@ pub trait ControlSink: Send + Sync + std::fmt::Debug {
     fn exchange(&self, request: &IpcRequest) -> Result<IpcResponse, IpcError>;
 }
 
-#[derive(Debug, Clone)]
-enum SocketEndpoint {
-    #[cfg(unix)]
-    Unix(std::path::PathBuf),
-    #[cfg(not(unix))]
-    Tcp(String),
-}
-
-/// Blocking sink that talks to the daemon socket or loopback endpoint.
+/// Blocking sink that talks to the daemon socket.
 #[derive(Debug, Clone)]
 pub struct SocketSink {
-    endpoint: SocketEndpoint,
+    endpoint: std::path::PathBuf,
 }
 
 impl SocketSink {
-    /// Reads the socket path or loopback address from the daemon environment.
+    /// Reads the daemon socket path from the environment.
     #[must_use]
     pub fn from_env() -> Self {
-        #[cfg(unix)]
-        {
-            let path = std::env::var("HOMELAB_D_SOCKET")
-                .unwrap_or_else(|_| crate::wire::DEFAULT_SOCKET_PATH.to_owned());
-            Self {
-                endpoint: SocketEndpoint::Unix(path.into()),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let address = std::env::var("HOMELAB_D_IPC_ADDR")
-                .unwrap_or_else(|_| crate::wire::DEFAULT_IPC_ADDR.to_owned());
-            Self {
-                endpoint: SocketEndpoint::Tcp(address),
-            }
+        let path = std::env::var("HOMELAB_D_SOCKET")
+            .unwrap_or_else(|_| crate::wire::DEFAULT_SOCKET_PATH.to_owned());
+        Self {
+            endpoint: path.into(),
         }
     }
 
     /// Connects to an explicit Unix socket path.
-    #[cfg(unix)]
     #[must_use]
     pub fn unix(path: impl Into<std::path::PathBuf>) -> Self {
         Self {
-            endpoint: SocketEndpoint::Unix(path.into()),
-        }
-    }
-
-    /// Connects to an explicit loopback TCP endpoint.
-    #[cfg(not(unix))]
-    #[must_use]
-    pub fn tcp(address: impl Into<String>) -> Self {
-        Self {
-            endpoint: SocketEndpoint::Tcp(address.into()),
+            endpoint: path.into(),
         }
     }
 }
@@ -76,19 +47,8 @@ impl ControlSink for SocketSink {
             .build()
             .map_err(|_| IpcError::Runtime)?;
         runtime.block_on(async {
-            #[cfg(unix)]
-            {
-                let SocketEndpoint::Unix(path) = &self.endpoint;
-                let stream = connect_unix(path).await?;
-                request(stream, message).await
-            }
-            #[cfg(not(unix))]
-            {
-                let SocketEndpoint::Tcp(address) = &self.endpoint;
-                let address = address.parse().map_err(|_| IpcError::Connect)?;
-                let stream = connect_tcp(address).await?;
-                request(stream, message).await
-            }
+            let stream = connect_unix(&self.endpoint).await?;
+            request(stream, message).await
         })
     }
 }
@@ -127,18 +87,10 @@ fn normalize_response(response: IpcResponse) -> Result<IpcResponse, IpcError> {
 }
 
 /// Connects to the daemon's Unix socket.
-#[cfg(unix)]
 pub async fn connect_unix(
     path: impl AsRef<std::path::Path>,
 ) -> Result<tokio::net::UnixStream, IpcError> {
     tokio::net::UnixStream::connect(path)
-        .await
-        .map_err(|_| IpcError::Connect)
-}
-
-/// Connects to a loopback TCP IPC endpoint.
-pub async fn connect_tcp(address: std::net::SocketAddr) -> Result<tokio::net::TcpStream, IpcError> {
-    tokio::net::TcpStream::connect(address)
         .await
         .map_err(|_| IpcError::Connect)
 }

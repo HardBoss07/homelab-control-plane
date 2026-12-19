@@ -9,8 +9,6 @@ use crate::state::{DaemonState, DeploymentRecord, ReconcileSummary, UpdateOutcom
 pub const WIRE_VERSION: u32 = 1;
 /// Default Unix domain socket path used by systemd deployments.
 pub const DEFAULT_SOCKET_PATH: &str = "/run/homelab-d/homelab-d.sock";
-/// Default loopback TCP IPC endpoint used on non-Unix hosts.
-pub const DEFAULT_IPC_ADDR: &str = "127.0.0.1:8788";
 /// POSIX mode enforced on the Unix IPC socket.
 pub const IPC_SOCKET_MODE: u32 = 0o600;
 

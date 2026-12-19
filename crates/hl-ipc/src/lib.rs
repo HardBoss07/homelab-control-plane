@@ -16,9 +16,7 @@ pub mod state;
 pub mod wire;
 
 pub use audit::{AuditEvent, AuditKind, AuditLogger};
-#[cfg(unix)]
-pub use client::connect_unix;
-pub use client::{ControlClient, ControlSink, connect_tcp, request};
+pub use client::{ControlClient, ControlSink, connect_unix, request};
 pub use clock::now_unix;
 pub use error::{IpcError, IpcFailure, StorageError};
 pub use host::{
@@ -30,6 +28,4 @@ pub use state::{
     DaemonState, DeploymentRecord, MAX_DEPLOYMENTS_PER_STACK, ReconcileSummary, TriggerSource,
     UpdateOutcome,
 };
-pub use wire::{
-    DEFAULT_IPC_ADDR, DEFAULT_SOCKET_PATH, IPC_SOCKET_MODE, IpcRequest, IpcResponse, WIRE_VERSION,
-};
+pub use wire::{DEFAULT_SOCKET_PATH, IPC_SOCKET_MODE, IpcRequest, IpcResponse, WIRE_VERSION};
