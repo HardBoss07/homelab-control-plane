@@ -122,12 +122,12 @@
 - **Category:** SHARED-DUP
 - **Priority:** P2
 - **Source:**
-  - `crates/hl-mcp/src/redact.rs` (163 lines: literal replacement, age-armored and `AGE-SECRET-KEY` regex masks at lines 13-15, env-file loader at lines 104-121, identity/vault/totp loading at lines 139-167, JSON walker `redact_value` at lines 85-102, plain `Vec<String>` at line 20)
-  - `crates/homelab-d/src/web/redact.rs` (81 lines: vault-only collection with `Vec<Zeroizing<String>>` at lines 22-35, literal replacement at lines 37-49, `mask_assignment` with `SENSITIVE` keyword list at lines 10-19, 68-81)
+  - `crates/hl-mcp/src/redact.rs` (134 lines: thin wrapper over the unified `hl_secrets::Redactor` engine with opt-in age patterns, env-file loader `load_env_files` at lines 61-87 scanning `*.env` files under `layout.runtime_env_dir()`, identity and vault loading at lines 105-125, and secret file loading at lines 127-133)
+  - `crates/homelab-d/src/web/redact.rs` (45 lines: thin wrapper over the unified `hl_secrets::Redactor` engine with sensitive-assignment masking, `from_context` at lines 15-27 collecting vault secrets, and `collect` with `Zeroizing` storage at lines 34-45)
 - **Target:** New module `crates/hl-secrets/src/redact.rs`, re-exported from `crates/hl-secrets/src/lib.rs`.
-- **Evidence:** Both engines duplicate the `[REDACTED]` marker (`hl-mcp/src/redact.rs:11`, `homelab-d/src/web/redact.rs:9`), `MIN_REDACTABLE_SECRET_LEN` filter, dedup, reverse-length sort, and literal replacement loop. Drift has already occurred three ways: (1) `homelab-d` uses `Zeroizing<String>` per `AGENTS.md` rule 7 while `hl-mcp` keeps plain `String`; (2) `hl-mcp`'s `load_env_files` reads `<root>/runtime/stacks/<stack>/.env` (`redact.rs:105,110`), which has no writer in the workspace (real scoped env files live at `/run/homelab-d/env/<stack>.env`), so stack env secrets are never registered for MCP redaction; (3) only `hl-mcp` has age pattern masks and only `homelab-d` has sensitive-assignment masking.
+- **Evidence:** Both engines duplicate the `[REDACTED]` marker (`hl-mcp/src/redact.rs:11`, `homelab-d/src/web/redact.rs:9`), `MIN_REDACTABLE_SECRET_LEN` filter, dedup, reverse-length sort, and literal replacement loop. Drift has already occurred three ways: (1) `homelab-d` uses `Zeroizing<String>` per `AGENTS.md` rule 7 while `hl-mcp` keeps plain `String`; (2) `hl-mcp`'s `load_env_files` read `<root>/runtime/stacks/<stack>/.env`, which had no writer in the workspace (real scoped env files live at `/run/homelab-d/env/<stack>.env`), so stack env secrets were never registered for MCP redaction; a follow-up fix changed the loader to scan `*.env` files under `layout.runtime_env_dir()` (`crates/hl-mcp/src/redact.rs:61-87`); (3) only `hl-mcp` has age pattern masks and only `homelab-d` has sensitive-assignment masking.
 - **Action:** Create `crates/hl-secrets/src/redact.rs` with the unified engine: `REDACTED` constant, `add_secret` with min-length filter/dedup/reverse-length sort/`Zeroizing` storage, literal `redact`, `redact_value` JSON walker, and opt-in constructors for age patterns and `SENSITIVE` assignment masking. Convert `hl-mcp` to use it and either fix its env loader to read `layout.runtime_env_dir()` `*.env` files or remove it if vault + identity/totp cover all secrets. Convert `homelab-d/src/web/redact.rs` to use it while keeping `DaemonContext::with_vault_value` wiring. Run `cargo xtask ci`.
-- **Rule / Risk Check:** Both crates already depend on `hl-secrets`; `hl-secrets` gains only `regex` (already a workspace dep). No cycle. **Open item (`[uncertain]`):** confirm dead-loader runtime behavior on deployed hosts with a canary log line before deleting it.
+- **Rule / Risk Check:** Both crates already depend on `hl-secrets`; `hl-secrets` gains only `regex` (already a workspace dep). No cycle. **Open item (closed at completion):** the loader was fixed rather than deleted; it now scans `*.env` files under `layout.runtime_env_dir()` (`crates/hl-mcp/src/redact.rs:61-87`). Deployed-host confirmation of the fixed loader remains deferred (lead `N-06`).
 
 ### LEAF-009: Replace the local entrypoint mapping in `hl-mcp` with `hl_ingress::entrypoint_for`
 
@@ -351,7 +351,7 @@
 - **By category:** `SHARED-DUP`: 22 | `IN-FILE-REFACTOR`: 1 (`LEAF-025`) | `SUBMODULE`: 0 | `NEW-CRATE`: 0.
 - **By priority:**
   - **P1 (1):** `LEAF-003`
-  - **P2 (10):** `LEAF-001`, `LEAF-002`, `LEAF-005`, `LEAF-008`, `LEAF-009`, `LEAF-011`, `LEAF-012`, `LEAF-014`, `LEAF-021`, `LEAF-022`, `LEAF-023` _(11 total P2 entries)_
+  - **P2 (11):** `LEAF-001`, `LEAF-002`, `LEAF-005`, `LEAF-008`, `LEAF-009`, `LEAF-011`, `LEAF-012`, `LEAF-014`, `LEAF-021`, `LEAF-022`, `LEAF-023` _(11 total P2 entries)_
   - **P3 (11):** `LEAF-004`, `LEAF-006`, `LEAF-007`, `LEAF-010`, `LEAF-013`, `LEAF-015`, `LEAF-016`, `LEAF-017`, `LEAF-019`, `LEAF-024`, `LEAF-025`
 
 ### Recommended Execution Batches
@@ -365,7 +365,7 @@
 
 - `LEAF-003`: RESOLVED. `docker-compose.yml` beats `compose.yml` in `hl-docker` rendering; both discovery paths route through `hl_inspect::find_compose_file`.
 - `LEAF-005`: Canonical TOTP issuer policy (constant `"Homelab Control Plane"` vs `manifest.node.name`).
-- `LEAF-008`: Confirm `hl-mcp` dead env-file loader behavior on deployed hosts with a canary log line before deleting it.
+- `LEAF-008`: The dead env-file loader was fixed, not deleted; it now scans `*.env` files under `runtime_env_dir()`. Remaining check: deployed-host canary confirming stack env secrets redact on the live path (lead `N-06`).
 - `LEAF-010`: RESOLVED. First-character rule (forbid leading `-`/`_`) moved into `validate_stack_name` as the single policy; zero test fixtures used leading `-`/`_` stack names.
 - `LEAF-011` (a): Confirm systemd `CREDENTIALS_DIRECTORY` behavior on a live host before removing local resolvers.
 - `LEAF-011` (b): Decide whether `hl-cli` and `hl-mcp` should honor systemd credentials.
@@ -389,7 +389,7 @@ Run `cargo xtask ci` after every batch per `AGENTS.md` section 5. Changes touchi
 - [x] LEAF-011: Converged identity loading on `hl_secrets::identity_path`/`load_identity` (absorbs LEAF-020): deleted `homelab-d/src/identity.rs`, rewired `web.rs` + `web/wizard.rs`; `hl-cli` delegates loads but keeps plain-path `save_identity`/`identity_exists`; `hl-mcp` identity + redact path delegate. Four suites pass (39+34+17+28). Behavior change: `hl-cli`/`hl-mcp` now honor `$CREDENTIALS_DIRECTORY`; live systemd credential verification deferred.
 - [x] LEAF-005: `TOTP_ISSUER`/`TOTP_ACCOUNT` defined once in `hl-secrets::totp` and re-exported (absorbs LEAF-018); `bundle.rs` private copies deleted; `hl-wizard`, `hl-cli::wizard`, `hl-mcp::identity` now re-export; `homelab-d` web literals replaced. Per-caller issuer policies preserved (`manifest.node.name` / session node name); canonical issuer policy question remains deferred. Five suites pass (19+14+39+28+17).
 - [x] LEAF-013: `load_vault_or_default` added to `hl-secrets::vault` and re-exported; rewired all 6 load-or-default sites (`hl-cli` add/session/secret/apply/plan + `hl-wizard` commit). cli_workflow + wizard_workflow + secrets_workflow + plan_workflow pass (39+2+19+14). Post-review fix: the `hl-cli` add/session/plan helpers restore the pre-identity guard (`if !layout.vault_path().is_file() { return Ok(VaultData::new()); }`) so a missing vault short-circuits to the default vault before any identity load. The original claim that every caller already had the identity in scope was inaccurate: the `secret` command and `hl-wizard` commit genuinely need it unconditionally (TOTP gate and vault re-encryption), `apply` loads it inline for the vault only, and the three guarded helpers no longer require it when the vault is absent. A new plan_workflow test pins the lazy behavior.
-- [x] LEAF-008: Unified redaction engine in `hl-secrets::redact` (`Zeroizing` storage, opt-in age patterns + SENSITIVE assignment masking, `redact_value` JSON walker) with `hl-mcp` and `homelab-d` rewired to thin wrappers preserving their public APIs. `load_env_files` kept as-is; deployed-host canary confirmation of the dead loader is DEFERRED. observability_mcp + web_console + secrets_workflow pass (17+19+28).
+- [x] LEAF-008: Unified redaction engine in `hl-secrets::redact` (`Zeroizing` storage, opt-in age patterns + SENSITIVE assignment masking, `redact_value` JSON walker) with `hl-mcp` and `homelab-d` rewired to thin wrappers preserving their public APIs. `load_env_files` stayed as-is at completion; a later fix replaced its `runtime_stacks_dir()` scan with `*.env` files under `layout.runtime_env_dir()` (`crates/hl-mcp/src/redact.rs:61-87`, covered by `tests/tests/observability_mcp/redaction.rs`); deployed-host canary confirmation remains DEFERRED (lead `N-06`). observability_mcp + web_console + secrets_workflow pass (17+19+28).
 - [x] LEAF-001: `is_valid_env_key` in `hl-core::validation::env_key` + rewire 5 sites (cron block moved to `validation/cron.rs` first to stay under the line cap; `validation.rs` now 168 lines). validation + inspect_workflow + secrets_workflow + wizard_workflow + cli_workflow pass.
 - [x] LEAF-002: `RouteConfig::hostname` in `hl-core` (trim, dot passthrough, empty-subdomain bare-domain fallback for internal routes) + rewire 4 sites; `full_hostname` and `domain_for` deleted. ingress_workflow + ingress_config + observability_mcp pass.
 - [x] LEAF-016: Admin webhook URL via `IngressConfig::admin_hostname` in `hl-cli` `print_summary` (fixes the empty-`admin_subdomain` and untrimmed-domain drift). cli_workflow passes (39).
@@ -442,7 +442,7 @@ All 24 Implementation Progress queue items are complete. Final gates passed: `ca
 
 ### Deferred follow-ups (documented, not queue items)
 
-- `LEAF-008`: Canary log line on a deployed host to confirm the dead `hl-mcp` env-file loader before deleting it.
+- `LEAF-008`: Deployed-host canary confirming the fixed `hl-mcp` env-file loader (`*.env` files under `runtime_env_dir()`) redacts stack env secrets on the live path. The loader was fixed, not deleted (lead `N-06`).
 - `LEAF-011`: Live-host verification of systemd `CREDENTIALS_DIRECTORY` behavior, including whether `hl-cli` and `hl-mcp` should honor it.
 - `LEAF-005`: Canonical TOTP issuer policy decision; per-caller policies preserved.
 - Minor cleanup notes: resolved in the post-extraction parity pass below.
