@@ -179,7 +179,7 @@ pub fn load_totp(layout: &PathLayout, identity: &VaultIdentity) -> SecretsResult
     let path = layout.totp_path();
     let ciphertext = std::fs::read(&path).map_err(|source| SecretsError::Io { path, source })?;
     let plaintext = decrypt_with_identity(identity, &ciphertext)?;
-    TotpSeed::from_bytes(plaintext.to_vec())
+    TotpSeed::from_slice(&plaintext)
 }
 
 /// Renders a QR code as dark-on-light half-block terminal output.

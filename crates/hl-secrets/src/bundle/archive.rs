@@ -39,6 +39,11 @@ impl Archive {
     }
 
     pub(crate) fn to_bytes(&self, key: &[u8]) -> SecretsResult<Vec<u8>> {
+        if self.entries.len() > MAX_ENTRIES {
+            return Err(SecretsError::InvalidBundle(
+                "archive contains too many entries".to_owned(),
+            ));
+        }
         let count = u32::try_from(self.entries.len())
             .map_err(|_| SecretsError::InvalidBundle("too many archive entries".to_owned()))?;
         let mut body = Vec::new();

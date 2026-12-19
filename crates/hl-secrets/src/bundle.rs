@@ -81,5 +81,5 @@ fn extract_totp_seed(identity: &VaultIdentity, archive: &Archive) -> SecretsResu
             SecretsError::InvalidBundle("bundle does not contain secrets/totp.age".to_owned())
         })?;
     let plaintext = decrypt_with_identity(identity, &entry.contents)?;
-    TotpSeed::from_bytes(plaintext.to_vec())
+    TotpSeed::from_slice(&plaintext)
 }

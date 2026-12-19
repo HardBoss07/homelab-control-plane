@@ -32,13 +32,35 @@ pub struct TotpGuard {
 
 impl TotpGuard {
     /// Loads persisted guard state so lockouts survive a daemon restart.
+    ///
+    /// A missing guard file starts with empty state. A corrupt or unreadable
+    /// guard file also starts with empty state to preserve availability, but
+    /// the condition is logged because any prior lockouts are discarded.
     #[must_use]
     pub fn load(layout: &PathLayout) -> Self {
         let path = layout.runtime_dir().join("totp_guard.toml");
-        let state = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default();
+        let state = match std::fs::read_to_string(&path) {
+            Ok(text) => match toml::from_str(&text) {
+                Ok(state) => state,
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        path = %path.display(),
+                        "totp_guard.toml is corrupt; starting with empty guard state"
+                    );
+                    GuardState::default()
+                }
+            },
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => GuardState::default(),
+            Err(source) => {
+                tracing::warn!(
+                    %source,
+                    path = %path.display(),
+                    "totp_guard.toml could not be read; starting with empty guard state"
+                );
+                GuardState::default()
+            }
+        };
         Self {
             state: Mutex::new(state),
             path: Some(path),

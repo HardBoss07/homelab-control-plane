@@ -1,10 +1,12 @@
 use anyhow::{Result, bail};
 use hl_core::{atomic_write_secret, atomic_write_str};
 use hl_secrets::{
-    SecretsError, TotpSeed, VaultIdentity, export_recovery_bundle, import_recovery_bundle,
-    load_totp, load_vault, save_vault, store_totp,
+    SecretsError, TotpSeed, VaultIdentity, encrypt_with_passphrase, export_recovery_bundle,
+    import_recovery_bundle, load_totp, load_vault, save_vault, store_totp,
 };
+use hmac::{Hmac, Mac};
 use homelab_tests::TestEnv;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use super::common::{NOW, mutate_code, sample_vault};
@@ -143,5 +145,68 @@ fn recovery_bundle_rejects_bad_code_and_passphrase() -> Result<()> {
         )
         .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn recovery_bundle_rejects_archive_above_the_entry_limit() -> Result<()> {
+    let target = TestEnv::new()?;
+    let identity = VaultIdentity::generate();
+    let passphrase = Zeroizing::new("boundary-passphrase".to_owned());
+
+    // The archive MAC key is the SHA-256 digest of the passphrase, so a test
+    // can hand-craft an authenticated archive without the crate-private
+    // Archive type.
+    let key = Sha256::digest(passphrase.as_bytes());
+
+    // A header claiming 4097 entries, one past the MAX_ENTRIES=4096 limit.
+    let mut body = Vec::new();
+    body.extend_from_slice(b"HLRECOV2");
+    body.extend_from_slice(&(4096_u32 + 1).to_be_bytes());
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key)?;
+    mac.update(&body);
+    body.extend_from_slice(&mac.finalize().into_bytes());
+
+    let bundle = target.layout().root().join("oversized-recovery.age");
+    atomic_write_secret(&bundle, &encrypt_with_passphrase(&passphrase, &body)?)?;
+
+    let err = import_recovery_bundle(
+        target.layout(),
+        &identity,
+        &bundle,
+        &passphrase,
+        "000000",
+        NOW,
+    )
+    .expect_err("an archive above the entry limit must be rejected");
+    assert!(
+        err.to_string().contains("too many entries"),
+        "the error must name the entry-count limit: {err}"
+    );
+
+    // Exactly at the limit the count gate must pass and parsing must fail
+    // later on the missing entry payloads.
+    let mut body = Vec::new();
+    body.extend_from_slice(b"HLRECOV2");
+    body.extend_from_slice(&4096_u32.to_be_bytes());
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key)?;
+    mac.update(&body);
+    body.extend_from_slice(&mac.finalize().into_bytes());
+    atomic_write_secret(&bundle, &encrypt_with_passphrase(&passphrase, &body)?)?;
+
+    let err = import_recovery_bundle(
+        target.layout(),
+        &identity,
+        &bundle,
+        &passphrase,
+        "000000",
+        NOW,
+    )
+    .expect_err("an archive at the limit without entry data must fail parsing");
+    assert!(
+        !err.to_string().contains("too many entries"),
+        "the limit itself must accept 4096 entries: {err}"
+    );
+    assert!(!target.layout().manifest_path().exists());
     Ok(())
 }
