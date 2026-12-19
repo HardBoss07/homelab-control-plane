@@ -2,6 +2,9 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 
+use crate::constants::{
+    TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
+};
 use crate::error::{CoreError, CoreResult};
 
 mod cidr;
@@ -20,9 +23,8 @@ pub const MAX_HOSTNAME_LEN: usize = 253;
 pub const MAX_LABEL_LEN: usize = 63;
 /// Highest port number.
 pub const MAX_PORT: u16 = 65_535;
-const CGNAT_FIRST_OCTET: u8 = 100;
-const CGNAT_SECOND_OCTET_MIN: u8 = 64;
-const CGNAT_SECOND_OCTET_MAX: u8 = 127;
+/// Longest route path prefix permitted in an ingress rule.
+pub const MAX_PATH_PREFIX_LEN: usize = 256;
 
 /// Validates a stack name that becomes a directory segment.
 pub fn validate_stack_name(name: &str) -> CoreResult<()> {
@@ -100,12 +102,51 @@ pub fn validate_cgnat_ip(raw: &str) -> CoreResult<()> {
         .parse()
         .map_err(|_| invalid("CGNAT address must be an IPv4 literal"))?;
     let octets = address.octets();
-    if octets[0] == CGNAT_FIRST_OCTET
-        && (CGNAT_SECOND_OCTET_MIN..=CGNAT_SECOND_OCTET_MAX).contains(&octets[1])
+    if octets[0] == TAILSCALE_FIRST_OCTET
+        && (TAILSCALE_SECOND_OCTET_MIN..=TAILSCALE_SECOND_OCTET_MAX).contains(&octets[1])
     {
         return Ok(());
     }
     Err(invalid("address must be inside 100.64.0.0/10"))
+}
+
+/// Validates a route path prefix before it is embedded in an ingress rule.
+///
+/// Accepts a leading `/` followed by segments of ASCII letters, digits, `-`,
+/// `_`, or `.`. Backticks, parentheses, quotes, and whitespace are rejected so
+/// the prefix cannot corrupt or inject rule syntax. An empty prefix is treated
+/// as absent and accepted.
+pub fn validate_path_prefix(prefix: &str) -> CoreResult<()> {
+    let prefix = prefix.trim();
+    if prefix.is_empty() {
+        return Ok(());
+    }
+    if prefix.len() > MAX_PATH_PREFIX_LEN {
+        return Err(invalid(format!(
+            "path prefix must be at most {MAX_PATH_PREFIX_LEN} characters"
+        )));
+    }
+    if !prefix.starts_with('/') {
+        return Err(invalid("path prefix must start with '/'"));
+    }
+    let mut segments = prefix.split('/');
+    segments.next();
+    for segment in segments {
+        if segment.is_empty() || segment == ".." {
+            return Err(invalid(
+                "path prefix must not contain empty or parent segments",
+            ));
+        }
+        if !segment
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        {
+            return Err(invalid(
+                "path prefix segments may only contain ASCII letters, digits, '-', '_' or '.'",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Validates a TCP or UDP port.

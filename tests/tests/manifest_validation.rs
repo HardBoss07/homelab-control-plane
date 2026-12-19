@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use hl_core::{
-    BuildMode, IngressConfig, Manifest, NodeConfig, SourceType, StackConfig, UpdatePolicy,
-    VolumeMapping,
+    BackupConfig, BuildMode, Exposure, IngressConfig, Manifest, NodeConfig, RouteConfig,
+    SourceType, StackConfig, UpdatePolicy, VolumeMapping,
 };
 
 fn manifest_with_volumes(volumes: Vec<VolumeMapping>) -> Manifest {
@@ -156,4 +156,75 @@ fn rejects_conflicting_uid_gid_on_same_service() {
         .validate()
         .expect_err("conflicting uid/gid on same service must fail");
     assert!(err.to_string().contains("conflicting uid/gid"));
+}
+
+#[test]
+fn rejects_invalid_backup_schedule_cron() {
+    let mut manifest = manifest_with_volumes(Vec::new());
+    assert!(manifest.validate().is_ok());
+
+    let backup = |schedule: &str| BackupConfig {
+        enabled: true,
+        repository_key: "RESTIC_REPOSITORY".to_owned(),
+        password_key: "RESTIC_PASSWORD".to_owned(),
+        schedule: schedule.to_owned(),
+        keep_daily: 7,
+        keep_weekly: 5,
+        keep_monthly: 12,
+    };
+
+    manifest.backup = Some(backup("0 3 * * *"));
+    assert!(
+        manifest.validate().is_ok(),
+        "a valid cron schedule must pass"
+    );
+
+    manifest.backup = Some(backup("0 3 * *"));
+    assert!(
+        manifest.validate().is_err(),
+        "a four-field backup schedule must be rejected"
+    );
+
+    manifest.backup = Some(backup("0 99 * * *"));
+    assert!(
+        manifest.validate().is_err(),
+        "an out-of-range backup schedule must be rejected"
+    );
+}
+
+#[test]
+fn rejects_route_path_prefix_rule_injection() {
+    let mut manifest = manifest_with_volumes(Vec::new());
+    manifest
+        .stacks
+        .get_mut("app")
+        .expect("helper defines app stack")
+        .routes
+        .push(RouteConfig {
+            subdomain: "app".to_owned(),
+            path_prefix: Some("/api`admin`".to_owned()),
+            priority: None,
+            exposure: Exposure::Public,
+            service: "web".to_owned(),
+            port: 8080,
+        });
+
+    let err = manifest
+        .validate()
+        .expect_err("rule syntax in a path prefix must fail");
+    assert!(
+        err.to_string().contains("path prefix"),
+        "the error must name the path prefix: {err}"
+    );
+
+    manifest
+        .stacks
+        .get_mut("app")
+        .expect("helper defines app stack")
+        .routes[0]
+        .path_prefix = Some("/api/v1".to_owned());
+    assert!(
+        manifest.validate().is_ok(),
+        "a plain path prefix must be accepted"
+    );
 }

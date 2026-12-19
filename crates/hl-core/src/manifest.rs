@@ -10,7 +10,8 @@ use crate::fs_atomic::sha256_hex;
 use crate::layout::PathLayout;
 use crate::validation::{
     validate_cgnat_ip, validate_cidr, validate_cron, validate_email, validate_hostname,
-    validate_network_name, validate_port, validate_stack_name, validate_volume_path,
+    validate_network_name, validate_path_prefix, validate_port, validate_stack_name,
+    validate_volume_path,
 };
 
 use self::route::Exposure;
@@ -145,6 +146,9 @@ impl Manifest {
                 "ingress.reconcile_interval_secs must be greater than zero".into(),
             ));
         }
+        if let Some(backup) = &self.backup {
+            validate_cron(&backup.schedule)?;
+        }
 
         for (name, stack) in &self.stacks {
             validate_stack(name, stack)?;
@@ -209,6 +213,9 @@ fn validate_stack(name: &str, stack: &StackConfig) -> CoreResult<()> {
         }
         if !route.subdomain.trim().is_empty() {
             validate_hostname(&route.subdomain)?;
+        }
+        if let Some(prefix) = &route.path_prefix {
+            validate_path_prefix(prefix)?;
         }
         if route.port == 0 {
             return Err(CoreError::Validation(format!(
