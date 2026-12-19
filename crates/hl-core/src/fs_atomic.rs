@@ -54,7 +54,6 @@ fn write_atomic_inner(target: &Path, contents: &[u8], restrict_perms: bool) -> C
             source,
         })?;
 
-    #[cfg(unix)]
     if restrict_perms {
         use std::os::unix::fs::PermissionsExt;
         let perms = fs::Permissions::from_mode(SECRET_FILE_MODE);
@@ -64,9 +63,6 @@ fn write_atomic_inner(target: &Path, contents: &[u8], restrict_perms: bool) -> C
                 source,
             })?;
     }
-
-    #[cfg(not(unix))]
-    let _ = restrict_perms;
 
     file.write_all(contents).map_err(|source| CoreError::Io {
         path: tmp_path.clone(),
@@ -84,7 +80,6 @@ fn write_atomic_inner(target: &Path, contents: &[u8], restrict_perms: bool) -> C
     })?;
 
     // Persist the rename itself so a crash cannot resurrect the old file.
-    #[cfg(unix)]
     if let Some(parent) = target.parent()
         && !parent.as_os_str().is_empty()
         && let Ok(dir) = fs::File::open(parent)

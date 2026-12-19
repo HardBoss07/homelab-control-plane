@@ -20,13 +20,12 @@ impl PathLayout {
                 path: dir.clone(),
                 source,
             })?;
-            #[cfg(unix)]
-            if volume.uid.is_some() || volume.gid.is_some() {
-                if let Err(source) = std::os::unix::fs::chown(&dir, volume.uid, volume.gid) {
-                    // Unprivileged daemon/CLI runs defer ownership to the init-perms container.
-                    if source.kind() != std::io::ErrorKind::PermissionDenied {
-                        return Err(CoreError::Io { path: dir, source });
-                    }
+            if (volume.uid.is_some() || volume.gid.is_some())
+                && let Err(source) = std::os::unix::fs::chown(&dir, volume.uid, volume.gid)
+            {
+                // Unprivileged daemon/CLI runs defer ownership to the init-perms container.
+                if source.kind() != std::io::ErrorKind::PermissionDenied {
+                    return Err(CoreError::Io { path: dir, source });
                 }
             }
         }
