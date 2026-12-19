@@ -76,15 +76,12 @@ fn identity_check_requires_readable_0600_key() -> Result<()> {
     hl_cli::identity::save_identity(env.layout(), &identity)?;
     assert_eq!(check_identity(env.layout()).status, CheckStatus::Pass);
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let path = hl_cli::identity::identity_path(env.layout());
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
-        let failed = check_identity(env.layout());
-        assert_eq!(failed.status, CheckStatus::Fail);
-        assert!(failed.detail.contains("0600"));
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let path = hl_cli::identity::identity_path(env.layout());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
+    let failed = check_identity(env.layout());
+    assert_eq!(failed.status, CheckStatus::Fail);
+    assert!(failed.detail.contains("0600"));
     Ok(())
 }
 

@@ -137,15 +137,12 @@ fn render_runtime_writes_core_ingress_files_and_dns_token() -> Result<()> {
         "cf-token-value"
     );
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(layout.cf_dns_token_path())?
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600);
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(layout.cf_dns_token_path())?
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600);
     Ok(())
 }
 

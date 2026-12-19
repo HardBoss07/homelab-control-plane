@@ -69,11 +69,8 @@ port = 9000
 fn write_stub(directory: &Path, name: &str, body: &str) -> Result<()> {
     let path = directory.join(name);
     std::fs::write(&path, body).with_context(|| format!("write stub {}", path.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
     Ok(())
 }
 

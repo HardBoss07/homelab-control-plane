@@ -45,18 +45,15 @@ async fn deploy_materializes_scoped_env_from_vault_before_deploying() -> Result<
         "the deploy guard must unlink the scoped .env when deploy_stack returns"
     );
 
-    #[cfg(unix)]
-    {
-        let mode = deployer
-            .observed_mode
-            .lock()
-            .map_err(|_| anyhow!("env mode probe lock was poisoned"))?
-            .ok_or_else(|| anyhow!("deployer did not observe the runtime env mode"))?;
-        assert_eq!(
-            mode, 0o600,
-            "the materialized scoped .env must stay private"
-        );
-    }
+    let mode = deployer
+        .observed_mode
+        .lock()
+        .map_err(|_| anyhow!("env mode probe lock was poisoned"))?
+        .ok_or_else(|| anyhow!("deployer did not observe the runtime env mode"))?;
+    assert_eq!(
+        mode, 0o600,
+        "the materialized scoped .env must stay private"
+    );
     Ok(())
 }
 

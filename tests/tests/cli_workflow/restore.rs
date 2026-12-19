@@ -69,18 +69,15 @@ fn restore_bundle_imports_vault_and_identity_with_secret_modes() -> Result<()> {
     assert!(hl_secrets::load_vault(target.layout(), &restored).is_ok());
     assert!(prompt.messages().contains("restored"));
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        for (path, expected) in [
-            (target.layout().secrets_dir(), 0o700),
-            (hl_cli::identity::identity_path(target.layout()), 0o600),
-            (target.layout().vault_path(), 0o600),
-            (target.layout().totp_path(), 0o600),
-        ] {
-            let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
-            assert_eq!(mode, expected, "{} has mode {mode:04o}", path.display());
-        }
+    use std::os::unix::fs::PermissionsExt;
+    for (path, expected) in [
+        (target.layout().secrets_dir(), 0o700),
+        (hl_cli::identity::identity_path(target.layout()), 0o600),
+        (target.layout().vault_path(), 0o600),
+        (target.layout().totp_path(), 0o600),
+    ] {
+        let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
+        assert_eq!(mode, expected, "{} has mode {mode:04o}", path.display());
     }
     Ok(())
 }

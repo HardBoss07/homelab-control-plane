@@ -21,20 +21,17 @@ fn scoped_env_contains_only_selected_stack_keys() -> Result<()> {
     assert!(!rendered.contains("admin-token"));
     assert!(!rendered.contains("other-value"));
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
-        assert_eq!(
-            mode, 0o600,
-            "scoped .env must be readable only by the owner"
-        );
-        let dir_mode = std::fs::metadata(env.layout().runtime_env_dir())?
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(dir_mode, 0o700, "runtime .env dir must be owner-only");
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
+    assert_eq!(
+        mode, 0o600,
+        "scoped .env must be readable only by the owner"
+    );
+    let dir_mode = std::fs::metadata(env.layout().runtime_env_dir())?
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(dir_mode, 0o700, "runtime .env dir must be owner-only");
 
     let other = materialize_stack_env(env.layout(), "other", &vault, &[])?;
     assert_ne!(path, other, "each stack materializes its own .env file");

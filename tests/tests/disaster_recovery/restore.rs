@@ -174,12 +174,9 @@ fn recovery_bundle_preserves_cloudflared_credentials_with_secret_mode() -> Resul
 
     let restored = layout.cloudflared_credentials_path();
     assert_eq!(std::fs::read(&restored)?, credentials.to_vec());
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&restored)?.permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "restored credentials must stay private");
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&restored)?.permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "restored credentials must stay private");
     Ok(())
 }
 

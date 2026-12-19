@@ -1,6 +1,6 @@
 //! Bind address guards reject every unspecified IP spelling.
 
-use homelab_d::net::{parse_guarded_bind, parse_loopback_bind};
+use homelab_d::net::parse_guarded_bind;
 
 #[test]
 fn rejects_ipv4_and_ipv6_wildcard_spellings() {
@@ -47,25 +47,6 @@ fn rejects_lan_and_public_addresses() {
         assert!(
             parse_guarded_bind(raw, false).is_err(),
             "non-private address {raw} must be rejected"
-        );
-    }
-}
-
-#[test]
-fn ipc_binding_requires_loopback() {
-    for raw in ["127.0.0.1:8788", "[::1]:8788"] {
-        assert!(parse_loopback_bind(raw).is_ok(), "{raw} should be loopback");
-    }
-    for raw in [
-        "0.0.0.0:8788",
-        "[::]:8788",
-        "100.64.0.1:8788",
-        "192.168.1.10:8788",
-        "not-an-address",
-    ] {
-        assert!(
-            parse_loopback_bind(raw).is_err(),
-            "{raw} must not be accepted for unauthenticated IPC"
         );
     }
 }

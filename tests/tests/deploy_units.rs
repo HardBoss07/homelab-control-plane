@@ -97,35 +97,10 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
     Ok(())
 }
 
-fn find_bash_binary() -> Option<std::path::PathBuf> {
-    #[cfg(unix)]
-    {
-        Some(std::path::PathBuf::from("bash"))
-    }
-    #[cfg(not(unix))]
-    {
-        let git_bash = std::path::PathBuf::from(r"C:\Program Files\Git\bin\bash.exe");
-        if git_bash.is_file()
-            && std::process::Command::new(&git_bash)
-                .arg("--version")
-                .output()
-                .is_ok_and(|out| out.status.success())
-        {
-            Some(git_bash)
-        } else {
-            None
-        }
-    }
-}
-
-/// Runs `bash -n` with LF input; a Windows checkout may carry CRLF bytes and
-/// Windows `bash` may resolve to an unconfigured WSL stub.
+/// Runs `bash -n` with LF input, normalizing any CRLF bytes before the check.
 fn assert_bash_syntax(path: &std::path::Path, script: &str) -> Result<()> {
-    let Some(bash) = find_bash_binary() else {
-        return Ok(());
-    };
     let normalized = script.replace("\r\n", "\n");
-    if let Ok(mut child) = std::process::Command::new(bash)
+    if let Ok(mut child) = std::process::Command::new("bash")
         .arg("-n")
         .stdin(std::process::Stdio::piped())
         .spawn()

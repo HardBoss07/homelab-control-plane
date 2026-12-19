@@ -32,14 +32,6 @@ pub fn bash_available() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
-/// Returns true when the active bash binary is a WSL interpreter with /mnt access.
-pub fn wsl_bash() -> bool {
-    Command::new("bash")
-        .args(["-lc", "grep -qi microsoft /proc/version"])
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
 /// Finds a Python interpreter that provides `tomllib`.
 pub fn python_program() -> Option<String> {
     for name in ["python3", "python"] {
@@ -52,22 +44,6 @@ pub fn python_program() -> Option<String> {
         }
     }
     None
-}
-
-/// Converts a Windows path into the equivalent WSL mount path.
-pub fn to_bash_path(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
-    if cfg!(windows) && text.len() > 2 {
-        let bytes = text.as_bytes();
-        if bytes[1] == b':' && bytes[2] == b'/' {
-            return format!("/mnt/{}/{}", text[..1].to_lowercase(), &text[3..]);
-        }
-    }
-    text
-}
-
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 struct Fixture {
@@ -92,11 +68,8 @@ fn setup_fixture(temp: &Path) -> Result<Fixture> {
         &env_file,
         format!("POSTGRES_PASSWORD={FIXTURE_SECRET}\nJWT_SECRET={FIXTURE_SECRET}\n"),
     )?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&env_file, std::fs::Permissions::from_mode(0o600))?;
-    }
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&env_file, std::fs::Permissions::from_mode(0o600))?;
     stubs::write_stubs(&stubs)?;
     Ok(Fixture {
         root,
@@ -127,22 +100,6 @@ fn run_native(fixture: &Fixture) -> Result<Output> {
     command.output().context("run verify-live.sh")
 }
 
-fn run_wsl(fixture: &Fixture) -> Result<Output> {
-    let script = shell_quote(&to_bash_path(&script_path()?));
-    let root = shell_quote(&to_bash_path(&fixture.root));
-    let env_dir = shell_quote(&to_bash_path(&fixture.env_dir));
-    let logs = shell_quote(&to_bash_path(&fixture.logs));
-    let stubs = shell_quote(&to_bash_path(&fixture.stubs));
-    let command = format!(
-        "chmod +x {stubs}/* 2>/dev/null || true; export HOMELAB_ROOT={root}; export HOMELAB_RUNTIME_ENV_DIR={env_dir}; export PATH={stubs}:/usr/local/bin:/usr/bin:/bin; exec bash {script} --log-dir {logs} --json --continue"
-    );
-    Command::new("bash")
-        .arg("-lc")
-        .arg(command)
-        .output()
-        .context("run verify-live.sh through WSL bash")
-}
-
 fn find_one(directory: &Path, extension: &str) -> Result<PathBuf> {
     for entry in std::fs::read_dir(directory)? {
         let path = entry?.path();
@@ -163,11 +120,7 @@ fn find_one(directory: &Path, extension: &str) -> Result<PathBuf> {
 /// Runs the full script against stubbed host commands and returns the log and JSON text.
 pub fn run_live_fixture(temp: &Path) -> Result<(String, String)> {
     let fixture = setup_fixture(temp)?;
-    let output = if cfg!(windows) && wsl_bash() {
-        run_wsl(&fixture)?
-    } else {
-        run_native(&fixture)?
-    };
+    let output = run_native(&fixture)?;
     if !output.status.success() {
         bail!(
             "verify-live.sh failed with {}\nstdout:\n{}\nstderr:\n{}",
