@@ -94,12 +94,12 @@ serde_yaml_ng = "0.10"
 toml = "0.8"
 
 clap = { version = "4.6", features = ["derive", "env"] }
-inquire = "0.7"
-ratatui = "0.29"
-crossterm = "0.28"
+inquire = "0.9"
+ratatui = "0.30"
+crossterm = "0.29"
 regex = "1"
 
-age = { version = "0.11", features = ["armor"] }
+age = { version = "0.13", features = ["armor"] }
 totp-rs = { version = "5.7", features = ["qr", "gen_secret", "serde_support"] }
 zeroize = { version = "1.9", features = ["derive", "serde"] }
 rand = "0.9"

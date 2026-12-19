@@ -2,11 +2,8 @@
 # Run the full gate with `cargo xtask deny` and through `cargo xtask ci`.
 
 [advisories]
-# Track the age release that bumps curve25519-dalek past the affected 4.1.3 range.
-# The default build does not enable the vulnerable AVX-512 backend.
-ignore = [
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 arrives through age; the affected AVX-512 backend is not enabled in the default build. Remove this ignore when age pulls a fixed curve25519-dalek." },
-]
+# RUSTSEC-2026-0620 ignore removed: age 0.13 pulls curve25519-dalek 5.1.0,
+# which is past the affected range. Verified by cargo audit and cargo deny.
 
 [licenses]
 allow = [

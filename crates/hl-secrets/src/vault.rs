@@ -17,7 +17,13 @@ pub struct VaultIdentity {
 
 impl VaultIdentity {
     /// Generates a new random x25519 identity using the operating system RNG.
+    ///
+    /// The classic x25519 scheme is kept because deployed vaults, the
+    /// systemd credential identity, and recovery bundles all use it.
+    /// age 0.13 deprecates generation in favor of post-quantum identities;
+    /// migrating the vault scheme is a separate decision outside B-01.
     #[must_use]
+    #[allow(deprecated)]
     pub fn generate() -> Self {
         Self {
             identity: x25519::Identity::generate(),
