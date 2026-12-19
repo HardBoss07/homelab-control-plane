@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use hl_mcp::{ContainerStat, FileLogProvider, McpServer, REDACTED, StaticStatsProvider};
+use hl_mcp::{ContainerStat, FileLogProvider, McpServer, REDACTED, Redactor, StaticStatsProvider};
 use homelab_tests::TestEnv;
 use serde_json::json;
 
@@ -94,5 +94,100 @@ fn armored_vault_content_and_error_strings_are_redacted() -> Result<()> {
     assert!(text.contains(REDACTED));
     assert!(!text.contains("BEGIN AGE ENCRYPTED FILE"));
     assert!(!text.contains(ADMIN_SECRET));
+    Ok(())
+}
+
+// N-06 regression: the redactor must register secrets from the materialized
+// scoped env files under runtime_env_dir(), even when no vault or identity
+// exists, because that directory is where deploys write <stack>.env.
+#[test]
+fn scoped_env_files_under_runtime_env_dir_register_secrets() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    std::fs::create_dir_all(layout.runtime_env_dir())?;
+    std::fs::write(
+        layout.stack_env_file("media"),
+        "STORAGE_KEY=runtime-only-storage-token\n",
+    )?;
+    // A non-env file in the same directory must not register its contents.
+    std::fs::write(
+        layout.runtime_env_dir().join("notes.txt"),
+        "STORAGE_KEY=plain-file-token\n",
+    )?;
+
+    let redactor = Redactor::load(layout);
+    assert_eq!(
+        redactor.secret_count(),
+        1,
+        "only the *.env file may register a secret"
+    );
+
+    let output = redactor.redact("dump: runtime-only-storage-token");
+    assert!(
+        output.contains(REDACTED),
+        "the scoped env secret must be redacted: {output}"
+    );
+    assert!(!output.contains("runtime-only-storage-token"));
+
+    let kept = redactor.redact("dump: plain-file-token");
+    assert!(
+        kept.contains("plain-file-token"),
+        "non-env files must not register secrets: {kept}"
+    );
+    Ok(())
+}
+
+// Edge cases for the env line parser: quoted values register both the quoted
+// literal and the bare value, while comment lines and empty values register
+// nothing.
+#[test]
+fn quoted_env_values_register_bare_and_quoted_forms() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    std::fs::create_dir_all(layout.runtime_env_dir())?;
+    std::fs::write(
+        layout.stack_env_file("web_app"),
+        "API_TOKEN=\"quoted-runtime-token\"\nBARE_TOKEN=bare-runtime-token\n# comment line\nEMPTY_VALUE=\n",
+    )?;
+
+    let redactor = Redactor::load(layout);
+    assert_eq!(
+        redactor.secret_count(),
+        3,
+        "the quoted value registers both forms and the bare value registers one"
+    );
+
+    let bare = redactor.redact("ctx bare-runtime-token");
+    assert!(
+        !bare.contains("bare-runtime-token"),
+        "the bare value must be masked: {bare}"
+    );
+
+    let quoted = redactor.redact("ctx \"quoted-runtime-token\"");
+    assert!(
+        !quoted.contains("quoted-runtime-token"),
+        "the quoted and bare forms must both be masked: {quoted}"
+    );
+    Ok(())
+}
+
+// A host without any materialized env files must still get a working
+// redactor with pattern based masking.
+#[test]
+fn redactor_tolerates_missing_runtime_env_directory() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    assert!(
+        !layout.runtime_env_dir().exists(),
+        "a fresh TestEnv must not materialize the runtime env directory"
+    );
+
+    let redactor = Redactor::load(layout);
+    assert_eq!(redactor.secret_count(), 0);
+
+    let output = redactor
+        .redact("-----BEGIN AGE ENCRYPTED FILE-----\nciphertext\n-----END AGE ENCRYPTED FILE-----");
+    assert!(output.contains(REDACTED));
+    assert!(!output.contains("ciphertext"));
     Ok(())
 }

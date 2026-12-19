@@ -59,12 +59,21 @@ impl Redactor {
     }
 
     fn load_env_files(&mut self, layout: &PathLayout) {
-        let directory = layout.runtime_stacks_dir();
+        // Materialized scoped env files live at runtime_env_dir()/<stack>.env,
+        // not under the runtime stacks directory.
+        let directory = layout.runtime_env_dir();
         let Ok(entries) = std::fs::read_dir(&directory) else {
             return;
         };
         for entry in entries.flatten() {
-            let env_path = entry.path().join(".env");
+            let env_path = entry.path();
+            let is_env_file = env_path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext == "env");
+            if !is_env_file {
+                continue;
+            }
             let Ok(text) = std::fs::read_to_string(&env_path) else {
                 continue;
             };
