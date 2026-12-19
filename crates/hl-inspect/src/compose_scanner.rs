@@ -1,6 +1,7 @@
 //! Scans Compose YAML for `${VAR}` secret references and generates replacements.
 
 use rand::RngCore;
+use zeroize::Zeroizing;
 
 /// Default number of random bytes in a generated secret.
 pub const DEFAULT_SECRET_BYTES: usize = 32;
@@ -65,10 +66,10 @@ fn is_env_key(key: &str) -> bool {
 /// Generates a cryptographically random lowercase-hex secret.
 #[must_use]
 pub fn generate_secret(byte_len: usize) -> String {
-    let mut bytes = vec![0u8; byte_len];
+    let mut bytes = Zeroizing::new(vec![0u8; byte_len]);
     rand::rng().fill_bytes(&mut bytes);
     let mut secret = String::with_capacity(byte_len * 2);
-    for byte in bytes {
+    for byte in bytes.iter() {
         secret.push_str(&format!("{byte:02x}"));
     }
     secret
