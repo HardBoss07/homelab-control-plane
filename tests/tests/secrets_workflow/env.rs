@@ -1,6 +1,7 @@
 use anyhow::Result;
 use hl_secrets::{
-    SecretsError, escape_env_value, materialize_stack_env, render_env_file, unescape_env_value,
+    SecretsError, VaultData, escape_env_value, materialize_cf_dns_token,
+    materialize_cf_dns_token_for_key, materialize_stack_env, render_env_file, unescape_env_value,
 };
 use homelab_tests::TestEnv;
 
@@ -109,4 +110,35 @@ fn escape_and_unescape_round_trip_compose_values() {
     // Unknown escapes and a trailing backslash are preserved verbatim.
     assert_eq!(unescape_env_value("keep\\q"), "keep\\q");
     assert_eq!(unescape_env_value("trailing\\"), "trailing\\");
+}
+
+#[test]
+fn cf_dns_token_lookup_is_case_tolerant_and_honors_manifest_key() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let mut vault = VaultData::new();
+    vault.set_admin("cf_api_token", "legacy-token");
+    assert!(materialize_cf_dns_token(layout, &vault)?);
+    assert_eq!(
+        std::fs::read_to_string(layout.cf_dns_token_path())?,
+        "legacy-token"
+    );
+
+    let mut custom = VaultData::new();
+    custom.set_admin("my_cf_token", "custom-token");
+    assert!(materialize_cf_dns_token_for_key(
+        layout,
+        &custom,
+        "MY_CF_TOKEN"
+    )?);
+    assert_eq!(
+        std::fs::read_to_string(layout.cf_dns_token_path())?,
+        "custom-token"
+    );
+    assert_eq!(
+        custom.admin_value_case_tolerant("My_Cf_Token"),
+        Some("custom-token"),
+        "declared, uppercase, and lowercase spellings must resolve"
+    );
+    Ok(())
 }

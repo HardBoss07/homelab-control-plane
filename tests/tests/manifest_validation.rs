@@ -99,6 +99,27 @@ fn validates_proxy_network_name() {
 }
 
 #[test]
+fn proxy_network_name_length_bounds() {
+    let mut manifest = manifest_with_volumes(Vec::new());
+    let max = hl_core::validation::MAX_HOSTNAME_LEN;
+
+    manifest.node.proxy_network = "n".repeat(max);
+    assert!(
+        manifest.validate().is_ok(),
+        "a {max} character network name must be accepted"
+    );
+
+    manifest.node.proxy_network = "n".repeat(max + 1);
+    let err = manifest
+        .validate()
+        .expect_err("one character past the limit must be rejected");
+    assert!(
+        err.to_string().contains("1-253"),
+        "the error must state the 1-253 length bound: {err}"
+    );
+}
+
+#[test]
 fn rejects_volume_gid_without_uid() {
     let manifest = manifest_with_volumes(vec![VolumeMapping {
         container_service: "web".to_owned(),

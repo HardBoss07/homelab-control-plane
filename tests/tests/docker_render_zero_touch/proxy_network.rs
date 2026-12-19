@@ -1,7 +1,7 @@
 //! Regression coverage for `node.proxy_network` wiring into Compose rendering.
 
 use anyhow::{Context, Result};
-use hl_core::{BuildMode, SourceType};
+use hl_core::{BuildMode, SourceType, StackConfig};
 use hl_docker::{ComposeStrategy, PROXY_NETWORK, render_compose_yaml, write_stack_compose};
 use homelab_tests::TestEnv;
 use serde_yaml_ng::Value;
@@ -72,5 +72,76 @@ cf_tunnel_id_key = "CF_TUNNEL_ID"
         Value::Bool(true)
     );
     assert!(document["networks"].get(PROXY_NETWORK).is_none());
+    Ok(())
+}
+
+fn standalone_image_stack() -> StackConfig {
+    let mut stack = stack_config(SourceType::Image);
+    stack.build_mode = BuildMode::Image;
+    stack.image = Some("ghcr.io/example/web:1.2.3".to_owned());
+    stack
+}
+
+#[test]
+fn missing_manifest_falls_back_to_default_proxy_network() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    assert!(
+        !layout.manifest_path().exists(),
+        "the fixture must start without a manifest"
+    );
+
+    let (strategy, yaml) =
+        render_compose_yaml(layout, "no_manifest_img", &standalone_image_stack())?;
+    assert_eq!(strategy, ComposeStrategy::Standalone);
+    let document = parse(&yaml)?;
+    assert_eq!(
+        document["services"]["web"]["networks"][0].as_str(),
+        Some(PROXY_NETWORK),
+        "a missing manifest must not block proxy network wiring"
+    );
+    assert_eq!(
+        document["networks"][PROXY_NETWORK]["external"],
+        Value::Bool(true)
+    );
+
+    let mut override_stack = stack_config(SourceType::Git);
+    override_stack.repo = Some("https://example.com/web.git".to_owned());
+    let source_dir = layout.stack_source_dir("no_manifest_git");
+    std::fs::create_dir_all(&source_dir)?;
+    std::fs::write(source_dir.join("docker-compose.yml"), "services: {}\n")?;
+    let artifact = write_stack_compose(layout, "no_manifest_git", &override_stack)?;
+    assert_eq!(artifact.strategy, ComposeStrategy::Override);
+    let document = parse(&artifact.yaml)?;
+    assert!(
+        document["services"]["web"]["networks"][PROXY_NETWORK].is_mapping(),
+        "the override must attach the default proxy network without a manifest"
+    );
+    assert_eq!(
+        document["networks"][PROXY_NETWORK]["external"],
+        Value::Bool(true)
+    );
+    Ok(())
+}
+
+#[test]
+fn unparseable_manifest_falls_back_to_default_proxy_network() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    std::fs::write(layout.manifest_path(), "this is not a valid manifest [[[")?;
+
+    let (strategy, yaml) =
+        render_compose_yaml(layout, "broken_manifest", &standalone_image_stack())?;
+    assert_eq!(strategy, ComposeStrategy::Standalone);
+    let document = parse(&yaml)?;
+    assert_eq!(
+        document["services"]["web"]["networks"][0].as_str(),
+        Some(PROXY_NETWORK),
+        "an unparseable manifest must fall back to the default proxy network"
+    );
+    assert_eq!(
+        document["networks"][PROXY_NETWORK]["external"],
+        Value::Bool(true)
+    );
     Ok(())
 }

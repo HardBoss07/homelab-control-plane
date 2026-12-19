@@ -107,3 +107,15 @@ fn existing_vault_credentials_satisfy_cloudflare_gate() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn lowercase_vault_cloudflare_keys_satisfy_gate() {
+    let mut vault = VaultData::new();
+    for (key, value) in cloudflare_secrets() {
+        vault.set_admin(key.to_ascii_lowercase(), value);
+    }
+    assert!(
+        vault_has_cloudflare(&vault),
+        "lowercase vault Cloudflare keys must satisfy the wizard gate"
+    );
+}

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use hl_ingress::write_core_ingress;
+use hl_ingress::{finalize_core_ingress, write_core_ingress};
+use hl_secrets::VaultData;
 use homelab_tests::TestEnv;
 
 use super::common::make_manifest;
@@ -58,5 +59,27 @@ fn changed_static_ingress_files_are_updated() -> Result<()> {
     );
     let cloudflared = std::fs::read_to_string(layout.cloudflared_config_path())?;
     assert!(cloudflared.contains("tunnel: tunnel-456"));
+    Ok(())
+}
+
+#[test]
+fn finalize_core_ingress_uses_manifest_cloudflare_key_names() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let mut manifest = make_manifest();
+    manifest.ingress.cf_api_token_key = "CUSTOM_CF_TOKEN".to_owned();
+    manifest.ingress.cf_tunnel_id_key = "CUSTOM_TUNNEL".to_owned();
+
+    let mut vault = VaultData::new();
+    vault.set_admin("custom_cf_token", "manifest-token");
+    vault.set_admin("custom_tunnel", "manifest-tunnel");
+    finalize_core_ingress(layout, &manifest, &vault)?;
+
+    let cloudflared = std::fs::read_to_string(layout.cloudflared_config_path())?;
+    assert!(cloudflared.contains("tunnel: manifest-tunnel"));
+    assert_eq!(
+        std::fs::read_to_string(layout.cf_dns_token_path())?,
+        "manifest-token"
+    );
     Ok(())
 }

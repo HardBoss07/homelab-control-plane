@@ -117,6 +117,27 @@ async fn plan_flags_in_place_compose_edits() -> Result<()> {
 }
 
 #[tokio::test]
+async fn plan_propagates_manifest_errors() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    std::fs::write(layout.manifest_path(), "this is not a valid manifest [[[")?;
+
+    let err = plan::run(layout, false, false)
+        .await
+        .expect_err("plan must fail cleanly on a corrupt manifest");
+    let chain = format!("{err:?}");
+    assert!(
+        chain.contains("no manifest found at"),
+        "the error must name the unreadable manifest path: {chain}"
+    );
+    assert!(
+        !layout.traefik_dynamic_path().exists(),
+        "a failed plan must not write runtime files"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn plan_runs_without_vault_or_identity() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();

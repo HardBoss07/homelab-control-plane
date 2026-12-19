@@ -14,5 +14,7 @@ mod recovery;
 mod scoped;
 #[path = "secrets_workflow/totp.rs"]
 mod totp;
+#[path = "secrets_workflow/totp_mcp.rs"]
+mod totp_mcp;
 #[path = "secrets_workflow/vault.rs"]
 mod vault;

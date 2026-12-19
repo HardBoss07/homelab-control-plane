@@ -66,6 +66,27 @@ async fn disabled_backup_policy_returns_none() -> Result<()> {
 }
 
 #[tokio::test]
+async fn exact_spelling_keys_return_repository_and_password() -> Result<()> {
+    let env = TestEnv::new()?;
+    let mut vault = VaultData::new();
+    vault.set_admin("RESTIC_REPOSITORY", "/srv/homelab/data/restic");
+    vault.set_admin("RESTIC_PASSWORD", "s3cr3t-restic-pass");
+    let context = context(&env, with_enabled_backup(test_manifest(true)), vault)?;
+
+    let credentials = context
+        .backup_credentials_now()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("enabled backups must return credentials"))?;
+    assert_eq!(credentials.repository, "/srv/homelab/data/restic");
+    assert_eq!(
+        credentials.password.as_str(),
+        "s3cr3t-restic-pass",
+        "the vault password must flow into the restic credentials"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn credential_keys_are_matched_case_insensitively() -> Result<()> {
     let env = TestEnv::new()?;
     let mut vault = VaultData::new();

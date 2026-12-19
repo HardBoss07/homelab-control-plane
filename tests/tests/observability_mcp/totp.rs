@@ -12,9 +12,9 @@ use serde_json::json;
 use crate::common::{call_tool, manifest, setup_environment, tool_is_error, tool_text};
 
 #[derive(Debug, Default)]
-struct RecordingActions {
-    reconciles: AtomicUsize,
-    backups: AtomicUsize,
+pub(super) struct RecordingActions {
+    pub(super) reconciles: AtomicUsize,
+    pub(super) backups: AtomicUsize,
 }
 
 impl ActionExecutor for RecordingActions {
@@ -29,7 +29,7 @@ impl ActionExecutor for RecordingActions {
     }
 }
 
-fn server(env: &TestEnv, actions: Arc<RecordingActions>) -> Result<McpServer> {
+pub(super) fn server(env: &TestEnv, actions: Arc<RecordingActions>) -> Result<McpServer> {
     Ok(McpServer::new(env.layout().clone(), manifest())?.with_actions(actions))
 }
 

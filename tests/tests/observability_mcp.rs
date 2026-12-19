@@ -10,5 +10,7 @@ mod protocol;
 mod redaction;
 #[path = "observability_mcp/totp.rs"]
 mod totp;
+#[path = "observability_mcp/totp_guard.rs"]
+mod totp_guard;
 #[path = "observability_mcp/tui.rs"]
 mod tui;
