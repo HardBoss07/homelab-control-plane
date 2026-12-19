@@ -94,6 +94,9 @@ impl<'a> ComposeBootstrapper<'a> {
 
 impl StackBootstrapper for ComposeBootstrapper<'_> {
     fn boot(&self, stack: &str) -> BackupResult<()> {
+        // The guard unlinks the scoped `.env` on every return path, including
+        // the early returns below, so a failed boot cannot leave secrets behind.
+        let _env_guard = hl_secrets::StackEnvGuard::new(self.layout.clone(), stack.to_owned());
         if !self.manifest.stacks.contains_key(stack) {
             return Err(BackupError::CommandFailed {
                 stack: stack.to_owned(),

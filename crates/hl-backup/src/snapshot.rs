@@ -72,6 +72,7 @@ pub fn run_backup(
             continue;
         };
 
+        let _env_guard = hl_secrets::StackEnvGuard::new(layout.clone(), stack.clone());
         let staging = layout.stack_staging_dir(stack);
         std::fs::create_dir_all(&staging).map_err(|source| BackupError::Io {
             path: staging.clone(),
@@ -81,7 +82,7 @@ pub fn run_backup(
             .args(["-c", hook])
             .env("STAGING_DIR", path_string(&staging))
             .env("COMPOSE_PROJECT_NAME", stack.clone());
-        let command = with_stack_env(command, layout, stack);
+        let command = with_stack_env(command, layout, stack)?;
         let output = runner.run(&command)?;
         if !output.is_success() {
             return Err(BackupError::PreHookFailed(stack.clone()));
@@ -182,14 +183,20 @@ fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Adds the stack's materialized `.env` values to a pre-hook command.
-fn with_stack_env(mut command: CommandSpec, layout: &PathLayout, stack: &str) -> CommandSpec {
+/// Adds the stack's materialized `.env` values to a pre-hook command and unlinks
+/// the file before the hook runs.
+fn with_stack_env(
+    mut command: CommandSpec,
+    layout: &PathLayout,
+    stack: &str,
+) -> BackupResult<CommandSpec> {
     let env_path = layout.stack_env_file(stack);
     let Ok(text) = std::fs::read_to_string(env_path) else {
-        return command;
+        return Ok(command);
     };
     command.env.extend(env_parse::parse_env(&text));
-    command
+    hl_secrets::remove_stack_env(layout, stack)?;
+    Ok(command)
 }
 
 /// Confirms Restic reports at least one snapshot before staging is purged.
