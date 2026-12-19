@@ -114,8 +114,11 @@ impl DaemonState {
                     Ok(Self::default())
                 }
             },
-            Err(_) => {
-                tracing::error!("no usable state.json.bak; starting with empty daemon state");
+            Err(source) => {
+                tracing::error!(
+                    %source,
+                    "no usable state.json.bak; starting with empty daemon state"
+                );
                 Ok(Self::default())
             }
         }

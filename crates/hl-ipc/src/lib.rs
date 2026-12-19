@@ -1,9 +1,10 @@
 //! Shared IPC contract between `homelab-d`, `hl-cli`, `hl-tui`, and `hl-mcp`.
 //!
 //! This leaf crate owns the wire types, durable daemon state, audit journal,
-//! wall-clock helper, and synchronous control client. It depends only on
-//! `hl-core` so consumers share one contract without compiling the daemon,
-//! Docker, Cloudflare, or secrets stacks.
+//! wall-clock helper, and synchronous control client. It depends on `hl-core`
+//! plus serialization and runtime primitives (`serde`, `serde_json`,
+//! `thiserror`, `tokio`, and `tracing`) so consumers share one contract
+//! without compiling the daemon, Docker, Cloudflare, or secrets stacks.
 
 pub mod audit;
 pub mod client;
