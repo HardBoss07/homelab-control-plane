@@ -17,13 +17,17 @@ pub fn env_file_path(layout: &PathLayout, stack: &str) -> PathBuf {
 /// Returns the generated override path for a stack.
 #[must_use]
 pub fn override_file_path(layout: &PathLayout, stack: &str) -> PathBuf {
-    layout.runtime_stack_dir(stack).join("compose.override.yml")
+    layout
+        .runtime_stack_dir(stack)
+        .join(hl_core::COMPOSE_OVERRIDE_FILE_NAME)
 }
 
 /// Returns the generated standalone compose path for a stack.
 #[must_use]
 pub fn standalone_file_path(layout: &PathLayout, stack: &str) -> PathBuf {
-    layout.runtime_stack_dir(stack).join("compose.yml")
+    layout
+        .runtime_stack_dir(stack)
+        .join(hl_core::COMPOSE_STANDALONE_FILE_NAME)
 }
 
 /// Renders a host path using forward slashes so Compose accepts it on every platform.

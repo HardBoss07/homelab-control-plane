@@ -29,6 +29,13 @@ pub const WEB_API_TOKEN_KEY: &str = "WEB_API_TOKEN";
 /// Name of the shared external Docker network used by the reverse proxy.
 pub const PROXY_NETWORK: &str = "proxy-net";
 
+/// File name of the generated Compose override layered onto the upstream file.
+pub const COMPOSE_OVERRIDE_FILE_NAME: &str = "compose.override.yml";
+/// File name of the generated standalone Compose file.
+pub const COMPOSE_STANDALONE_FILE_NAME: &str = "compose.yml";
+/// Flags appended to `docker compose up` by every boot path.
+pub const COMPOSE_UP_FLAGS: &[&str] = &["-d", "--remove-orphans"];
+
 /// Binary mebibyte size in bytes.
 pub const BYTES_PER_MIB: u64 = 1_048_576;
 /// Binary gibibyte size in bytes.

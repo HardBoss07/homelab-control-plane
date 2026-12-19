@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use hl_core::PathLayout;
 
 use crate::error::{DockerError, DockerResult};
-use crate::render::yaml::{env_file_path, source_compose_file, standalone_file_path};
+use crate::render::yaml::{
+    env_file_path, override_file_path, source_compose_file, standalone_file_path,
+};
 
 /// Docker Compose lifecycle action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +32,7 @@ impl ComposeAction {
     #[must_use]
     pub const fn flags(self) -> &'static [&'static str] {
         match self {
-            Self::Up => &["-d", "--remove-orphans"],
+            Self::Up => hl_core::COMPOSE_UP_FLAGS,
             Self::Down => &["--remove-orphans"],
             Self::Pull | Self::Build => &[],
         }
@@ -91,11 +93,7 @@ pub fn invocation_for_stack(
         if let Some(upstream) = source_compose_file(layout, stack_name) {
             files.push(upstream);
         }
-        files.push(
-            layout
-                .runtime_stack_dir(stack_name)
-                .join("compose.override.yml"),
-        );
+        files.push(override_file_path(layout, stack_name));
     } else {
         files.push(standalone_file_path(layout, stack_name));
     }

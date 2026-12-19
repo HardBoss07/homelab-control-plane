@@ -106,8 +106,8 @@ impl StackBootstrapper for ComposeBootstrapper<'_> {
         }
 
         let runtime_dir = self.layout.runtime_stack_dir(stack);
-        let override_path = runtime_dir.join("compose.override.yml");
-        let standalone_path = runtime_dir.join("compose.yml");
+        let override_path = runtime_dir.join(hl_core::COMPOSE_OVERRIDE_FILE_NAME);
+        let standalone_path = runtime_dir.join(hl_core::COMPOSE_STANDALONE_FILE_NAME);
         let source_dir = self.layout.stack_source_dir(stack);
 
         let mut command = CommandSpec::new("docker").arg("compose").arg("-f");
@@ -127,7 +127,9 @@ impl StackBootstrapper for ComposeBootstrapper<'_> {
         } else {
             command = command.arg(standalone_path.to_string_lossy().into_owned());
         }
-        command = command.args(["up", "-d", "--remove-orphans"]);
+        command = command
+            .arg("up")
+            .args(hl_core::COMPOSE_UP_FLAGS.iter().copied());
 
         let outcome = self.runner.run(&command);
         let cleanup = hl_secrets::remove_stack_env(self.layout, stack);
