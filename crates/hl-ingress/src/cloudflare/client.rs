@@ -12,7 +12,10 @@ use crate::cloudflare::{
 use crate::error::{IngressError, IngressResult};
 
 mod access;
+mod http;
 mod tunnel;
+
+pub use http::CloudflareHttpClient;
 
 /// Newly created Cloudflare Tunnel with its standard credentials document.
 pub struct CreatedTunnel {
@@ -42,15 +45,30 @@ pub struct CloudflareClient {
 }
 
 impl CloudflareClient {
-    /// Builds a client for the public Cloudflare API.
-    #[must_use]
+    /// Builds a client for the public Cloudflare API with bounded timeouts.
     pub fn new(
+        api_token: impl Into<String>,
+        account_id: impl Into<String>,
+        zone_id: impl Into<String>,
+    ) -> IngressResult<Self> {
+        Ok(Self::with_http_client(
+            CloudflareHttpClient::new()?,
+            api_token,
+            account_id,
+            zone_id,
+        ))
+    }
+
+    /// Builds a client around a shared pooled HTTP transport.
+    #[must_use]
+    pub fn with_http_client(
+        http: CloudflareHttpClient,
         api_token: impl Into<String>,
         account_id: impl Into<String>,
         zone_id: impl Into<String>,
     ) -> Self {
         Self {
-            http: Client::new(),
+            http: http.inner,
             api_token: Zeroizing::new(api_token.into()),
             account_id: account_id.into(),
             zone_id: zone_id.into(),

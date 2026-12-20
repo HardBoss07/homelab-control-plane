@@ -22,7 +22,7 @@ pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<Stri
         let token = prompt.password(DEFAULT_CF_API_TOKEN_KEY)?;
         let account = prompt.text(DEFAULT_CF_ACCOUNT_ID_KEY, None)?;
         let zone = prompt.text(DEFAULT_CF_ZONE_ID_KEY, None)?;
-        let client = CloudflareClient::new(token.as_str(), &account, &zone);
+        let client = CloudflareClient::new(token.as_str(), &account, &zone)?;
         match client.verify_zone().await {
             Ok(()) => {
                 return Ok(BTreeMap::from([
@@ -107,7 +107,7 @@ fn tunnel_client(data: &NodeInitData) -> Result<CloudflareClient> {
         value(DEFAULT_CF_API_TOKEN_KEY)?,
         value(DEFAULT_CF_ACCOUNT_ID_KEY)?,
         value(DEFAULT_CF_ZONE_ID_KEY)?,
-    ))
+    )?)
 }
 
 fn read_credentials(path: &str) -> Result<Zeroizing<String>> {

@@ -14,7 +14,7 @@ pub use types::{
     TunnelConfiguration, TunnelRule,
 };
 
-pub use client::{CloudflareClient, CreatedTunnel};
+pub use client::{CloudflareClient, CloudflareHttpClient, CreatedTunnel};
 pub use reconcile::reconcile;
 
 /// Minimal tunnel descriptor returned by the account tunnel list endpoint.

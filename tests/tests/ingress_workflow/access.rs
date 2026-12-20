@@ -48,7 +48,7 @@ async fn bypass_uses_everyone_while_allow_uses_configured_identities() -> Result
     let server = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    let client = CloudflareClient::new("token", "account", "zone")
+    let client = CloudflareClient::new("token", "account", "zone")?
         .with_base_url(format!("http://{address}"));
 
     let mut policy = AccessPolicy {

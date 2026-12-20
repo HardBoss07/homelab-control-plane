@@ -10,5 +10,7 @@ mod compile;
 mod reconcile;
 #[path = "ingress_workflow/static_write.rs"]
 mod static_write;
+#[path = "ingress_workflow/timeouts.rs"]
+mod timeouts;
 #[path = "ingress_workflow/tunnel.rs"]
 mod tunnel;

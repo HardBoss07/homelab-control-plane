@@ -39,7 +39,7 @@ async fn handle(request: axum::extract::Request) -> axum::Json<Value> {
 #[tokio::test]
 async fn create_tunnel_builds_credentials_and_lists_tunnels() -> Result<()> {
     let (base, server) = spawn_api().await?;
-    let client = CloudflareClient::new("token", "account", "zone").with_base_url(base);
+    let client = CloudflareClient::new("token", "account", "zone")?.with_base_url(base);
 
     let created = client.create_tunnel("node-tunnel").await?;
     assert_eq!(created.id, "tunnel-created");
@@ -98,7 +98,7 @@ async fn dns_endpoint(request: axum::extract::Request) -> Json<Value> {
 async fn get_tunnel_config_unwraps_the_nested_result_config() -> Result<()> {
     let app = Router::new().fallback(any(tunnel_config_endpoint));
     let (base, server) = spawn_router(app).await?;
-    let client = CloudflareClient::new("token", "account", "zone").with_base_url(base);
+    let client = CloudflareClient::new("token", "account", "zone")?.with_base_url(base);
 
     let config = client
         .get_tunnel_config("tunnel-123")
@@ -117,7 +117,7 @@ async fn get_tunnel_config_unwraps_the_nested_result_config() -> Result<()> {
 async fn list_dns_records_does_not_filter_by_cname() -> Result<()> {
     let app = Router::new().fallback(any(dns_endpoint));
     let (base, server) = spawn_router(app).await?;
-    let client = CloudflareClient::new("token", "account", "zone").with_base_url(base);
+    let client = CloudflareClient::new("token", "account", "zone")?.with_base_url(base);
 
     let records = client.list_dns_records().await?;
     assert_eq!(records.len(), 1);

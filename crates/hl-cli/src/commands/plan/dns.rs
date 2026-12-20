@@ -26,8 +26,18 @@ pub(crate) async fn plan(manifest: &Manifest, vault: &VaultData) -> DnsPlan {
         return skipped("Cloudflare tunnel id is not configured");
     };
     let desired = plan_ingress(manifest, &tunnel).dns;
-    let Some(client) = client(manifest, vault) else {
+    let Some(token) = vault.admin_value_case_tolerant(&manifest.ingress.cf_api_token_key) else {
         return skipped("Cloudflare API credentials are not configured");
+    };
+    let Some(account) = vault.admin_value_case_tolerant(&manifest.ingress.cf_account_id_key) else {
+        return skipped("Cloudflare API credentials are not configured");
+    };
+    let Some(zone) = vault.admin_value_case_tolerant(&manifest.ingress.cf_zone_id_key) else {
+        return skipped("Cloudflare API credentials are not configured");
+    };
+    let client = match hl_ingress::CloudflareClient::new(token, account, zone) {
+        Ok(client) => client,
+        Err(error) => return skipped(&format!("Cloudflare HTTP client setup failed: {error}")),
     };
     match client.list_dns_records().await {
         Ok(existing) => DnsPlan {
@@ -40,13 +50,6 @@ pub(crate) async fn plan(manifest: &Manifest, vault: &VaultData) -> DnsPlan {
         },
         Err(error) => skipped(&format!("Cloudflare DNS lookup failed: {error}")),
     }
-}
-
-fn client(manifest: &Manifest, vault: &VaultData) -> Option<hl_ingress::CloudflareClient> {
-    let token = vault.admin_value_case_tolerant(&manifest.ingress.cf_api_token_key)?;
-    let account = vault.admin_value_case_tolerant(&manifest.ingress.cf_account_id_key)?;
-    let zone = vault.admin_value_case_tolerant(&manifest.ingress.cf_zone_id_key)?;
-    Some(hl_ingress::CloudflareClient::new(token, account, zone))
 }
 
 fn skipped(reason: &str) -> DnsPlan {

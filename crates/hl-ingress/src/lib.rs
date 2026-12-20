@@ -8,8 +8,8 @@ pub mod static_config;
 pub mod traefik;
 
 pub use cloudflare::{
-    AccessApplication, AccessPolicy, CloudflareClient, DnsChange, DnsRecord, IngressProvider,
-    TunnelConfiguration, TunnelRule, plan_dns_changes, plan_ingress, reconcile,
+    AccessApplication, AccessPolicy, CloudflareClient, CloudflareHttpClient, DnsChange, DnsRecord,
+    IngressProvider, TunnelConfiguration, TunnelRule, plan_dns_changes, plan_ingress, reconcile,
 };
 pub use error::{IngressError, IngressResult};
 pub use finalize::{finalize_core_ingress, tunnel_id};
