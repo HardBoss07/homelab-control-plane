@@ -101,3 +101,22 @@ fn compose_boot_pins_standalone_file_and_up_flags() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn command_spec_debug_masks_env_values() -> Result<()> {
+    let spec = CommandSpec::new("restic")
+        .args(["backup", "--repo", "/srv/repo"])
+        .env("RESTIC_PASSWORD", "dummy-synthetic-secret");
+    let rendered = format!("{spec:?}");
+    assert!(
+        rendered.contains("RESTIC_PASSWORD"),
+        "Debug output should expose env key names"
+    );
+    assert!(
+        !rendered.contains("dummy-synthetic-secret"),
+        "Debug output must not expose env values"
+    );
+    assert!(rendered.contains("restic"), "program must appear");
+    assert!(rendered.contains("--repo"), "args must appear");
+    Ok(())
+}

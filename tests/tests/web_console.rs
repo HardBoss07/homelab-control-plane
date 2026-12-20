@@ -2,12 +2,18 @@
 
 #[path = "web_console/auth_concurrency.rs"]
 mod auth_concurrency;
+#[path = "web_console/auth_persistence.rs"]
+mod auth_persistence;
+#[path = "web_console/auth_persistence_recovery.rs"]
+mod auth_persistence_recovery;
 #[path = "web_console/auth_state.rs"]
 mod auth_state;
 #[path = "web_console/common.rs"]
 mod common;
 #[path = "web_console/journal.rs"]
 mod journal;
+#[path = "web_console/log_hardening.rs"]
+mod log_hardening;
 #[path = "web_console/log_snapshot_perf.rs"]
 mod log_snapshot_perf;
 #[path = "web_console/log_snapshot_utf8.rs"]

@@ -2,14 +2,28 @@
 
 use anyhow::Result;
 use hl_core::validation::{
-    validate_cgnat_ip, validate_cron, validate_email, validate_git_https_url, validate_hostname,
-    validate_port, validate_socket_addr, validate_stack_name, validate_volume_path,
+    MAX_LABEL_LEN, validate_cgnat_ip, validate_cron, validate_email, validate_git_https_url,
+    validate_hostname, validate_port, validate_socket_addr, validate_stack_name,
+    validate_volume_path,
 };
 
 #[test]
 fn stack_names_and_hostnames_follow_the_allowlist() -> Result<()> {
     assert!(validate_stack_name("web_app-1").is_ok());
-    for bad in ["", "Web_App", "web app", "web/app", "../web", "wéb"] {
+    assert!(validate_stack_name(&"a".repeat(MAX_LABEL_LEN)).is_ok());
+    for bad in [
+        "",
+        "Web_App",
+        "web app",
+        "web/app",
+        "../web",
+        "wéb",
+        "a\\b",
+        "..",
+        ".hidden",
+        "web\x00app",
+        &"a".repeat(MAX_LABEL_LEN + 1),
+    ] {
         assert!(validate_stack_name(bad).is_err(), "{bad} must be rejected");
     }
 
