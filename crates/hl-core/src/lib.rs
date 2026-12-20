@@ -7,6 +7,8 @@ pub mod git;
 pub mod host;
 pub mod layout;
 pub mod manifest;
+pub mod rolling_tail;
+pub mod safe_open;
 pub mod validation;
 
 pub use constants::{
@@ -33,3 +35,5 @@ pub use manifest::stack::{
 pub use manifest::{
     BackupConfig, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig, NodeConfig, is_valid_stack_name,
 };
+pub use rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
+pub use safe_open::open_no_follow;
