@@ -6,29 +6,37 @@ use crate::error::DaemonResult;
 impl DaemonContext {
     /// Persists the latest successful reconciliation timestamp.
     pub async fn mark_reconcile(&self, timestamp: u64) -> DaemonResult<()> {
-        let mut state = self.state.lock().await;
-        state.mark_reconcile(timestamp);
-        Ok(state.save(&self.layout)?)
+        self.update_state(|state| {
+            state.mark_reconcile(timestamp);
+            ((), true)
+        })
+        .await
     }
 
     /// Persists the latest successful backup timestamp.
     pub async fn mark_backup(&self, timestamp: u64) -> DaemonResult<()> {
-        let mut state = self.state.lock().await;
-        state.mark_backup(timestamp);
-        Ok(state.save(&self.layout)?)
+        self.update_state(|state| {
+            state.mark_backup(timestamp);
+            ((), true)
+        })
+        .await
     }
 
     /// Persists the latest successful repository integrity check.
     pub async fn mark_verify(&self, timestamp: u64, snapshots: usize) -> DaemonResult<()> {
-        let mut state = self.state.lock().await;
-        state.mark_verify(timestamp, snapshots);
-        Ok(state.save(&self.layout)?)
+        self.update_state(|state| {
+            state.mark_verify(timestamp, snapshots);
+            ((), true)
+        })
+        .await
     }
 
     /// Persists the latest scheduled update attempt for one stack.
     pub async fn mark_update(&self, stack: &str, timestamp: u64) -> DaemonResult<()> {
-        let mut state = self.state.lock().await;
-        state.mark_update(stack, timestamp);
-        Ok(state.save(&self.layout)?)
+        self.update_state(|state| {
+            state.mark_update(stack, timestamp);
+            ((), true)
+        })
+        .await
     }
 }

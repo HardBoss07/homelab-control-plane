@@ -3,6 +3,7 @@
 mod deploy;
 mod env;
 mod marks;
+mod persist;
 mod refresh;
 mod restore;
 mod secrets;
@@ -16,7 +17,7 @@ use std::time::Duration;
 
 use hl_backup::{BackupCredentials, CommandRunner, SystemRunner};
 use hl_core::{Manifest, PathLayout};
-use hl_ingress::CloudflareClient;
+use hl_ingress::{CloudflareClient, CloudflareHttpClient};
 pub use hl_ipc::UpdateOutcome;
 use hl_secrets::VaultData;
 use tokio::sync::{Mutex, RwLock};
@@ -28,8 +29,10 @@ use crate::clock::{Clock, SystemClock};
 use crate::deploy::StackDeployer;
 use crate::error::DaemonResult;
 use crate::state::DaemonState;
-use crate::webhook::DeliveryCache;
-use crate::webhook::payload::{self, GitHubPayload, WebhookEvent};
+use crate::webhook::{
+    DeliveryCache,
+    payload::{self, GitHubPayload, WebhookEvent},
+};
 
 /// Cloudflare credentials required for remote drift reconciliation.
 #[derive(Debug, Clone)]
@@ -44,6 +47,7 @@ pub struct DaemonContext {
     manifest: RwLock<Arc<Manifest>>,
     manifest_stamp: Mutex<Option<ManifestStamp>>,
     state: Mutex<DaemonState>,
+    persistence: persist::Persistence,
     deploy_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     deliveries: Mutex<DeliveryCache>,
     audit: AuditLogger,
@@ -51,6 +55,7 @@ pub struct DaemonContext {
     clock: Arc<dyn Clock>,
     webhook_secret: Zeroizing<String>,
     vault: Option<VaultData>,
+    cloudflare_http: CloudflareHttpClient,
     cloudflare: Option<CloudflareRuntime>,
     backup_credentials: Option<BackupCredentials>,
     backup_runner: Arc<dyn CommandRunner>,
@@ -85,6 +90,7 @@ impl DaemonContext {
             manifest: RwLock::new(Arc::new(manifest)),
             manifest_stamp: Mutex::new(None),
             state: Mutex::new(state),
+            persistence: persist::Persistence::default(),
             deploy_locks: Mutex::new(HashMap::new()),
             deliveries: Mutex::new(DeliveryCache::default()),
             audit,
@@ -92,6 +98,7 @@ impl DaemonContext {
             clock: Arc::new(SystemClock),
             webhook_secret: Zeroizing::new(String::new()),
             vault: None,
+            cloudflare_http: CloudflareHttpClient::new()?,
             cloudflare: None,
             backup_credentials: None,
             backup_runner: Arc::new(SystemRunner),
@@ -223,11 +230,6 @@ impl DaemonContext {
                 .entry(stack.to_owned())
                 .or_insert_with(|| Arc::new(Mutex::new(()))),
         )
-    }
-
-    /// Clones the current daemon state snapshot.
-    pub async fn state_snapshot(&self) -> DaemonState {
-        self.state.lock().await.clone()
     }
 
     /// Returns auto-deploy stacks whose repository matches the webhook payload.

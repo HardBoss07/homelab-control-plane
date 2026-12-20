@@ -16,6 +16,8 @@ mod ipc;
 mod net;
 #[path = "daemon_workflow/os_updates.rs"]
 mod os_updates;
+#[path = "daemon_workflow/persist.rs"]
+mod persist;
 #[path = "daemon_workflow/providers.rs"]
 mod providers;
 #[path = "daemon_workflow/refresh.rs"]
@@ -32,3 +34,5 @@ mod update;
 mod update_schedule;
 #[path = "daemon_workflow/webhook.rs"]
 mod webhook;
+#[path = "daemon_workflow/webhook_ephemeral.rs"]
+mod webhook_ephemeral;

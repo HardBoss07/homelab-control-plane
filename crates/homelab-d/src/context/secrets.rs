@@ -2,7 +2,7 @@
 
 use hl_backup::BackupCredentials;
 use hl_core::{GITHUB_WEBHOOK_SECRET_KEY, Manifest};
-use hl_ingress::CloudflareClient;
+use hl_ingress::{CloudflareClient, CloudflareHttpClient};
 use hl_secrets::VaultData;
 use zeroize::Zeroizing;
 
@@ -10,14 +10,18 @@ use super::{CloudflareRuntime, DaemonContext};
 use crate::error::DaemonResult;
 
 /// Builds a Cloudflare runtime from the manifest's key names and the vault.
-fn cloudflare_runtime(manifest: &Manifest, vault: &VaultData) -> Option<CloudflareRuntime> {
+fn cloudflare_runtime(
+    manifest: &Manifest,
+    vault: &VaultData,
+    http: &CloudflareHttpClient,
+) -> Option<CloudflareRuntime> {
     let ingress = &manifest.ingress;
     let token = lookup_admin(vault, &ingress.cf_api_token_key)?;
     let account = lookup_admin(vault, &ingress.cf_account_id_key)?;
     let zone = lookup_admin(vault, &ingress.cf_zone_id_key)?;
     let tunnel = hl_ingress::tunnel_id(manifest, vault)?;
     Some(CloudflareRuntime {
-        client: CloudflareClient::new(token, account, zone),
+        client: CloudflareClient::with_http_client(http.clone(), token, account, zone),
         tunnel_id: tunnel,
     })
 }
@@ -30,6 +34,22 @@ fn lookup_admin<'a>(vault: &'a VaultData, key: &str) -> Option<&'a str> {
 }
 
 impl DaemonContext {
+    /// Builds a Cloudflare client that reuses the daemon's pooled HTTP transport.
+    #[must_use]
+    pub fn cloudflare_client(
+        &self,
+        api_token: impl Into<String>,
+        account_id: impl Into<String>,
+        zone_id: impl Into<String>,
+    ) -> CloudflareClient {
+        CloudflareClient::with_http_client(
+            self.cloudflare_http.clone(),
+            api_token,
+            account_id,
+            zone_id,
+        )
+    }
+
     /// Enables per-operation vault decryption and drops any injected plaintext.
     ///
     /// Production always uses this so the daemon never caches decrypted secrets.
@@ -100,7 +120,8 @@ impl DaemonContext {
         if !self.ephemeral {
             return Ok(None);
         }
-        let runtime = self.with_vault_value(|vault| cloudflare_runtime(manifest, vault))?;
+        let runtime = self
+            .with_vault_value(|vault| cloudflare_runtime(manifest, vault, &self.cloudflare_http))?;
         Ok(runtime.as_ref().map(access))
     }
 
@@ -115,7 +136,7 @@ impl DaemonContext {
         if !self.ephemeral {
             return Ok(None);
         }
-        self.with_vault_value(|vault| cloudflare_runtime(manifest, vault))
+        self.with_vault_value(|vault| cloudflare_runtime(manifest, vault, &self.cloudflare_http))
     }
 
     /// Loads Restic credentials for the duration of one backup operation.

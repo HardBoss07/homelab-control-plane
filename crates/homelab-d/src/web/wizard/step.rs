@@ -9,13 +9,13 @@ use hl_core::{
     BuildMode, DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY, DEFAULT_CF_TUNNEL_ID_KEY,
     DEFAULT_CF_ZONE_ID_KEY, Exposure, SourceType, VolumeMapping,
 };
-use hl_ingress::CloudflareClient;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::describe;
 mod event;
 use crate::clock::now_unix;
+use crate::context::DaemonContext;
 use crate::web::{ApiError, WebState};
 
 /// Body shared by `POST /api/wizard/init/step` and `/api/wizard/add/step`.
@@ -117,7 +117,7 @@ pub(crate) async fn submit(
         }
     };
     if let StepInput::CloudflareCredentials { secrets } = &request.input {
-        verify_cloudflare(secrets).await?;
+        verify_cloudflare(&state.context, secrets).await?;
     }
     let needs_cloudflare = {
         let mut guard = state.wizards.lock().await;
@@ -151,12 +151,16 @@ pub(crate) async fn submit(
     Ok(Json(value))
 }
 
-async fn verify_cloudflare(secrets: &BTreeMap<String, String>) -> Result<(), ApiError> {
+async fn verify_cloudflare(
+    context: &DaemonContext,
+    secrets: &BTreeMap<String, String>,
+) -> Result<(), ApiError> {
     let token = required(secrets, DEFAULT_CF_API_TOKEN_KEY)?;
     let account = required(secrets, DEFAULT_CF_ACCOUNT_ID_KEY)?;
     let zone = required(secrets, DEFAULT_CF_ZONE_ID_KEY)?;
     required(secrets, DEFAULT_CF_TUNNEL_ID_KEY)?;
-    CloudflareClient::new(token, account, zone)
+    context
+        .cloudflare_client(token, account, zone)
         .verify_zone()
         .await
         .map_err(|error| ApiError::bad_request(format!("Cloudflare check failed: {error}")))

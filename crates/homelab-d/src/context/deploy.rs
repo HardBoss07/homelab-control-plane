@@ -36,10 +36,12 @@ impl DaemonContext {
             let state = self.state.lock().await;
             state.current(stack_name).cloned()
         };
-        if let Some(prior) = &prior {
-            let mut state = self.state.lock().await;
-            state.set_rollback_target(stack_name, prior.clone());
-            state.save(&self.layout)?;
+        if let Some(prior) = prior {
+            self.update_state(|state| {
+                state.set_rollback_target(stack_name, prior);
+                ((), true)
+            })
+            .await?;
         }
 
         let outcome: DeployOutcome = self
@@ -52,19 +54,19 @@ impl DaemonContext {
             timestamp: now_unix(),
             trigger,
         };
-        {
-            let mut state = self.state.lock().await;
+        self.update_state(|state| {
             state.record_deployment(stack_name, record.clone());
-            state.save(&self.layout)?;
-        }
+            ((), true)
+        })
+        .await?;
 
         let health = self.wait_for_health(stack_name, &stack).await?;
         if health.healthy {
-            let mut state = self.state.lock().await;
-            if state.take_rollback_target(stack_name).is_some() {
-                state.save(&self.layout)?;
-            }
-            drop(state);
+            self.update_state(|state| {
+                let changed = state.take_rollback_target(stack_name).is_some();
+                ((), changed)
+            })
+            .await?;
             self.audit.append(&AuditEvent::new(
                 audit_kind(trigger),
                 Some(stack_name.to_owned()),
@@ -73,12 +75,12 @@ impl DaemonContext {
             return Ok(record);
         }
 
-        let target = {
-            let mut state = self.state.lock().await;
-            let target = state.take_rollback_target(stack_name);
-            state.save(&self.layout)?;
-            target
-        };
+        let target = self
+            .update_state(|state| {
+                let target = state.take_rollback_target(stack_name);
+                (target, true)
+            })
+            .await?;
         self.revert_after_failure(stack_name, &stack, target, &health)
             .await
     }
@@ -210,10 +212,12 @@ impl DaemonContext {
             timestamp: now_unix(),
             trigger: TriggerSource::Rollback,
         };
-        let mut state = self.state.lock().await;
-        state.record_deployment(stack_name, record.clone());
-        state.take_rollback_target(stack_name);
-        state.save(&self.layout)?;
+        self.update_state(|state| {
+            state.record_deployment(stack_name, record.clone());
+            state.take_rollback_target(stack_name);
+            ((), true)
+        })
+        .await?;
         Ok(record)
     }
 

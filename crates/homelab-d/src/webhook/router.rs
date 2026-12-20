@@ -33,11 +33,31 @@ async fn handle(
         return error_response(StatusCode::NOT_FOUND, "unknown webhook provider");
     };
     let signature = header(&headers, provider.signature_header()).unwrap_or_default();
-    let authorized = match context.with_secret_bytes(provider.secret_keys(), |secret| {
-        verify_hmac(secret, &body, &signature, provider.signature_has_prefix())
-    }) {
-        Ok(authorized) => authorized,
-        Err(error) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+    let verify_context = Arc::clone(&context);
+    let verify_body = body.clone();
+    let verification = tokio::task::spawn_blocking(move || {
+        verify_context.with_secret_bytes(provider.secret_keys(), |secret| {
+            verify_hmac(
+                secret,
+                &verify_body,
+                &signature,
+                provider.signature_has_prefix(),
+            )
+        })
+    })
+    .await;
+    let authorized = match verification {
+        Ok(Ok(authorized)) => authorized,
+        Ok(Err(error)) => {
+            return error_response(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string());
+        }
+        Err(error) => {
+            tracing::error!(%error, "webhook signature verification task failed");
+            return error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "signature verification task failed",
+            );
+        }
     };
     if !authorized {
         return error_response(StatusCode::UNAUTHORIZED, "invalid signature");

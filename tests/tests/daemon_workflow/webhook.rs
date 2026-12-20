@@ -10,13 +10,17 @@ use tower::ServiceExt;
 
 use crate::common::{RecordingDeployer, signature, test_manifest};
 
-fn push_request(body: &[u8], event: Option<&str>, secret: &str) -> Result<Request<Body>> {
+pub(super) fn push_request(
+    body: &[u8],
+    event: Option<&str>,
+    secret: &str,
+) -> Result<Request<Body>> {
     static DELIVERIES: AtomicUsize = AtomicUsize::new(0);
     let id = format!("delivery-{}", DELIVERIES.fetch_add(1, Ordering::SeqCst));
     push_request_with_id(body, event, secret, &id)
 }
 
-fn push_request_with_id(
+pub(super) fn push_request_with_id(
     body: &[u8],
     event: Option<&str>,
     secret: &str,
