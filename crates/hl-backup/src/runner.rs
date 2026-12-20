@@ -1,14 +1,14 @@
 use std::fmt;
-use std::io::{self, Read};
+use std::io;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+
+use hl_core::rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
 
 use crate::error::{BackupError, BackupResult};
 
 /// Maximum bytes retained for stdout or stderr by bounded command execution.
-pub const OUTPUT_TAIL_LIMIT_BYTES: usize = 64 * 1024;
-/// Fixed stack buffer size used while draining bounded command output.
-const OUTPUT_READ_CHUNK_BYTES: usize = 8 * 1024;
+pub const OUTPUT_TAIL_LIMIT_BYTES: usize = ROLLING_TAIL_LIMIT_BYTES;
 
 /// External command to execute with an explicit environment.
 #[derive(Clone, PartialEq, Eq)]
@@ -203,33 +203,4 @@ fn backup_io(command: &CommandSpec, source: io::Error) -> BackupError {
 fn stop_child(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
-}
-
-fn read_bounded_tail<R: Read>(mut reader: R, cap: usize) -> io::Result<Vec<u8>> {
-    let mut tail = Vec::with_capacity(cap);
-    let mut chunk = [0_u8; OUTPUT_READ_CHUNK_BYTES];
-    loop {
-        let read = reader.read(&mut chunk)?;
-        if read == 0 {
-            return Ok(tail);
-        }
-        append_tail(&mut tail, cap, &chunk[..read]);
-    }
-}
-
-fn append_tail(tail: &mut Vec<u8>, cap: usize, chunk: &[u8]) {
-    if cap == 0 {
-        tail.clear();
-        return;
-    }
-    if chunk.len() >= cap {
-        tail.clear();
-        tail.extend_from_slice(&chunk[chunk.len() - cap..]);
-        return;
-    }
-    let overflow = (tail.len() + chunk.len()).saturating_sub(cap);
-    if overflow > 0 {
-        tail.drain(..overflow);
-    }
-    tail.extend_from_slice(chunk);
 }

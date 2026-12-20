@@ -5,11 +5,13 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
 
+use hl_core::rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
+
 use crate::error::{LogError, LogResult};
 use crate::filter::{LogFilter, format_entry, parse_log_line};
 
 /// Maximum number of stderr bytes retained for error context.
-pub const STDERR_TAIL_LIMIT: usize = 64 * 1024;
+pub const STDERR_TAIL_LIMIT: usize = ROLLING_TAIL_LIMIT_BYTES;
 
 /// Streams one log command through `filter`, writing complete lines to `output`.
 ///
@@ -53,7 +55,7 @@ where
         });
     };
 
-    let stderr_thread = thread::spawn(move || read_stderr_tail(stderr));
+    let stderr_thread = thread::spawn(move || read_bounded_tail(stderr, STDERR_TAIL_LIMIT));
 
     let streamed = stream_lines(stdout, stack, filter, color, follow, output);
     if streamed.is_err() {
@@ -201,27 +203,4 @@ where
         .map_err(|_| LogError::Poisoned)?
         .flush()
         .map_err(LogError::Output)
-}
-
-fn read_stderr_tail(mut reader: impl Read) -> std::io::Result<Vec<u8>> {
-    const CHUNK_SIZE: usize = 8192;
-    let mut tail = Vec::with_capacity(STDERR_TAIL_LIMIT);
-    let mut buffer = [0u8; CHUNK_SIZE];
-    loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(tail);
-        }
-        let chunk = &buffer[..read];
-        if chunk.len() >= STDERR_TAIL_LIMIT {
-            tail.clear();
-            tail.extend_from_slice(&chunk[chunk.len() - STDERR_TAIL_LIMIT..]);
-        } else {
-            let required = tail.len() + chunk.len();
-            if required > STDERR_TAIL_LIMIT {
-                tail.drain(..required - STDERR_TAIL_LIMIT);
-            }
-            tail.extend_from_slice(chunk);
-        }
-    }
 }
