@@ -1,8 +1,9 @@
 use anyhow::Result;
+use hl_core::rolling_tail::ROLLING_TAIL_LIMIT_BYTES;
 use hl_log::{LogFilter, Severity, color_code, format_entry, parse_log_line, validate_since};
 use hl_mcp::{
-    ComposeLogProvider, DockerStatsProvider, LogProvider, StatsProvider, parse_cpu_percent,
-    parse_memory_bytes,
+    ComposeLogProvider, DockerStatsProvider, FileLogProvider, LogProvider, StatsProvider,
+    parse_cpu_percent, parse_memory_bytes,
 };
 use homelab_tests::TestEnv;
 
@@ -128,6 +129,81 @@ fn live_providers_report_missing_docker_instead_of_empty_success() -> Result<()>
     assert!(
         logs.recent(Some("web_app"), 10).is_err(),
         "a missing Docker executable must be an explicit error"
+    );
+    Ok(())
+}
+
+#[test]
+fn file_log_provider_refuses_symlinked_stack_logs() -> Result<()> {
+    let env = TestEnv::new()?;
+    let logs = env.layout().runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+    let outside = logs
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("logs dir has no parent"))?
+        .join("outside.txt");
+    std::fs::write(&outside, "OUTSIDE-SECRET must never leak\n")?;
+    std::os::unix::fs::symlink(outside, logs.join("web_app.log"))?;
+
+    let provider = FileLogProvider::for_layout(env.layout());
+    // A planted symlink fails the open safely: either an explicit error or,
+    // in the worst case, no readable lines. Either way no target content.
+    if let Ok(lines) = provider.recent(Some("web_app"), 10) {
+        for (_, line) in lines {
+            assert!(
+                !line.contains("OUTSIDE-SECRET"),
+                "a symlinked log file must not be followed"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn file_log_provider_reads_bounded_tail_of_oversized_log() -> Result<()> {
+    let env = TestEnv::new()?;
+    let logs = env.layout().runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+    // A 70 KiB head line pushes the 64 KiB rolling-tail window into its
+    // middle. The partial fragment at the cut must be dropped and the
+    // complete trailing lines preserved.
+    let mut content = String::from("HEAD-PARTIAL ");
+    content.push_str(&"h".repeat(70_000));
+    content.push('\n');
+    content.push_str("TAIL-FIRST trailing line\n");
+    content.push_str("TAIL-SECOND trailing line\n");
+    std::fs::write(logs.join("web_app.log"), &content)?;
+
+    let provider = FileLogProvider::for_layout(env.layout());
+    let lines = provider.recent(Some("web_app"), 10)?;
+    assert_eq!(
+        lines
+            .iter()
+            .map(|(_, line)| line.as_str())
+            .collect::<Vec<_>>(),
+        vec!["TAIL-FIRST trailing line", "TAIL-SECOND trailing line"],
+        "the partial head fragment must be dropped and trailing lines kept"
+    );
+    Ok(())
+}
+
+#[test]
+fn file_log_provider_keeps_first_line_at_exact_tail_limit() -> Result<()> {
+    let env = TestEnv::new()?;
+    let logs = env.layout().runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+    let mut content = String::from("FIRST-LINE intact\n");
+    let padding = ROLLING_TAIL_LIMIT_BYTES - content.len();
+    content.push_str(&"x".repeat(padding));
+    assert_eq!(content.len(), ROLLING_TAIL_LIMIT_BYTES);
+    std::fs::write(logs.join("web_app.log"), &content)?;
+
+    let provider = FileLogProvider::for_layout(env.layout());
+    let lines = provider.recent(Some("web_app"), 10)?;
+    assert_eq!(
+        lines.first().map(|(_, line)| line.as_str()),
+        Some("FIRST-LINE intact"),
+        "a file at exactly the tail limit must not be treated as truncated"
     );
     Ok(())
 }

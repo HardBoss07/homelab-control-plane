@@ -1,8 +1,10 @@
 //! Injectable data sources and action sinks used by the MCP server.
 
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 use hl_core::PathLayout;
+use hl_core::rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
 use serde::Serialize;
 
 use crate::error::{McpError, McpResult};
@@ -11,6 +13,20 @@ mod docker;
 mod ipc;
 pub use docker::{ComposeLogProvider, DockerStatsProvider, parse_cpu_percent, parse_memory_bytes};
 pub use ipc::IpcActionExecutor;
+
+#[derive(Debug)]
+struct CountingReader<R> {
+    inner: R,
+    bytes_read: u64,
+}
+
+impl<R: Read> Read for CountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        self.bytes_read += read as u64;
+        Ok(read)
+    }
+}
 
 /// Normalized container health and resource usage.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -94,10 +110,38 @@ impl FileLogProvider {
             )));
         }
         let path = self.directory.join(format!("{stack}.log"));
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
+        // O_NOFOLLOW refuses a planted symlink; a missing log stays empty.
+        // The read keeps only the rolling tail so a huge log never loads into
+        // memory (docs/OPERATIONS.md section 6.1).
+        let opened = hl_core::open_no_follow(&path).and_then(|mut file| {
+            let len = file.metadata()?.len();
+            let start = len.saturating_sub(ROLLING_TAIL_LIMIT_BYTES as u64);
+            if start > 0 {
+                file.seek(SeekFrom::Start(start))?;
+            }
+            let mut reader = CountingReader {
+                inner: &mut file,
+                bytes_read: 0,
+            };
+            let tail = read_bounded_tail(&mut reader, ROLLING_TAIL_LIMIT_BYTES)?;
+            let truncated = start > 0 || reader.bytes_read > ROLLING_TAIL_LIMIT_BYTES as u64;
+            Ok((truncated, tail))
+        });
+        let (truncated, bytes) = match opened {
+            Ok(read) => read,
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(source) => return Err(McpError::Io { path, source }),
+        };
+        let decoded = String::from_utf8_lossy(&bytes);
+        let text: &str = if truncated {
+            // The cap cut the oldest line in half: drop the partial fragment
+            // through its newline so callers never get a broken half-line.
+            match decoded.find('\n') {
+                Some(index) => &decoded[index + 1..],
+                None => "",
+            }
+        } else {
+            &decoded
         };
         let mut collected: Vec<String> = text.lines().map(str::to_owned).collect();
         let keep = lines.min(collected.len());
