@@ -36,6 +36,10 @@ pub(super) async fn handle(
     let manifest = state.context.manifest_snapshot().await;
     let state_ready = crate::state::DaemonState::load(state.layout()).is_ok();
     let manifest_ready = !manifest.node.name.trim().is_empty();
+    // Additive field: auth persistence freshness. lagging flips true while the
+    // persisted web-auth.json revision trails memory or the last write failed,
+    // and clears automatically once persistence catches up.
+    let auth_persistence = state.auth_failures.persistence_status().await;
     if !manifest_ready || !state_ready {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -55,6 +59,12 @@ pub(super) async fn handle(
             "stacks": manifest.stacks.len(),
             "manifest": true,
             "state": true,
+            "auth_persistence": {
+                "lagging": auth_persistence.lagging,
+                "last_write_failed": auth_persistence.last_write_failed,
+                "current_revision": auth_persistence.current_revision,
+                "persisted_revision": auth_persistence.persisted_revision,
+            },
         })),
     )
         .into_response()
