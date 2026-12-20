@@ -33,7 +33,7 @@ use zeroize::Zeroizing;
 
 use crate::context::DaemonContext;
 use crate::error::DaemonError;
-use auth_state::AuthFailures;
+use auth_state::{AuthDecision, AuthFailureStore};
 
 /// Failed bearer attempts allowed before a temporary cooldown.
 pub const AUTH_MAX_FAILURES: u32 = 5;
@@ -49,7 +49,7 @@ pub struct WebState {
     pub(crate) wizards: Mutex<sessions::WizardSessions>,
     pub(crate) totp_seeds: Mutex<sessions::TotpSeeds>,
     pub(crate) totp_guard: TotpGuard,
-    auth_failures: Mutex<AuthFailures>,
+    auth_failures: AuthFailureStore,
 }
 
 impl std::fmt::Debug for WebState {
@@ -84,14 +84,14 @@ impl WebState {
     #[must_use]
     pub fn with_token(context: Arc<DaemonContext>, token: impl Into<String>) -> Self {
         let totp_guard = TotpGuard::load(context.layout());
-        let auth_failures = AuthFailures::load(context.layout());
+        let auth_failures = AuthFailureStore::load(context.layout());
         Self {
             context,
             token: Zeroizing::new(token.into()),
             wizards: Mutex::new(sessions::WizardSessions::default()),
             totp_seeds: Mutex::new(sessions::TotpSeeds::default()),
             totp_guard,
-            auth_failures: Mutex::new(auth_failures),
+            auth_failures,
         }
     }
 
@@ -113,40 +113,28 @@ async fn os_updates() -> Json<crate::health::OsUpdateStatus> {
 
 async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: Next) -> Response {
     let now = crate::clock::now_unix();
-    if now < state.auth_failures.lock().await.locked_until {
-        return ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many failed authentication attempts; retry later",
-        )
-        .into_response();
-    }
-
     let expected = state.token.as_bytes();
     let provided = bearer(&request);
     let allowed = match provided {
         Some(value) if !expected.is_empty() => value.as_bytes().ct_eq(expected).into(),
         _ => false,
     };
-    let mut failures = state.auth_failures.lock().await;
-    if allowed {
-        if failures.failures != 0 || failures.locked_until != 0 {
-            failures.failures = 0;
-            failures.locked_until = 0;
-            failures.save(state.layout());
+    match state
+        .auth_failures
+        .record_attempt(allowed, now, state.layout())
+        .await
+    {
+        AuthDecision::Allowed => next.run(request).await,
+        AuthDecision::TooManyRequests => ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many failed authentication attempts; retry later",
+        )
+        .into_response(),
+        AuthDecision::Unauthorized => {
+            // Pace every failure so a missing state file still slows a brute-force attempt.
+            tokio::time::sleep(std::time::Duration::from_millis(AUTH_FAILURE_DELAY_MS)).await;
+            ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
         }
-        drop(failures);
-        next.run(request).await
-    } else {
-        failures.failures = failures.failures.saturating_add(1);
-        if failures.failures >= AUTH_MAX_FAILURES {
-            failures.failures = 0;
-            failures.locked_until = now.saturating_add(AUTH_COOLDOWN_SECS);
-        }
-        failures.save(state.layout());
-        drop(failures);
-        // Pace every failure so a missing state file still slows a brute-force attempt.
-        tokio::time::sleep(std::time::Duration::from_millis(AUTH_FAILURE_DELAY_MS)).await;
-        ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
     }
 }
 

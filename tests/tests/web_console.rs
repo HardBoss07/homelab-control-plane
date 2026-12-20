@@ -1,11 +1,19 @@
 //! Operator console JSON endpoints: wizard sessions, logs, and TOTP rollback.
 
+#[path = "web_console/auth_concurrency.rs"]
+mod auth_concurrency;
 #[path = "web_console/auth_state.rs"]
 mod auth_state;
 #[path = "web_console/common.rs"]
 mod common;
 #[path = "web_console/journal.rs"]
 mod journal;
+#[path = "web_console/log_snapshot_perf.rs"]
+mod log_snapshot_perf;
+#[path = "web_console/log_snapshot_utf8.rs"]
+mod log_snapshot_utf8;
+#[path = "web_console/log_stream_perf.rs"]
+mod log_stream_perf;
 #[path = "web_console/logs.rs"]
 mod logs;
 #[path = "web_console/restore.rs"]
