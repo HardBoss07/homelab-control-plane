@@ -11,16 +11,20 @@ use std::time::Duration;
 use axum::extract::{Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::stream::{self, Stream};
+use hl_core::open_no_follow;
 use hl_log::{LogFilter, parse_log_line};
 
 use super::super::redact::Redactor;
 use super::super::{ApiError, WebState};
 use super::{LogQuery, filter};
+use crate::error::DaemonError;
 
 /// Maximum bytes read from the log file in one SSE poll tick.
 const MAX_SSE_READ_BYTES: u64 = 64 * 1024;
 /// Reused buffer capacity above which the buffer shrinks back to the read cap.
 const SSE_BUFFER_SHRINK_THRESHOLD: usize = 128 * 1024;
+/// Largest newline-free run retained before it is dropped.
+const MAX_SSE_LINE_BYTES: usize = 256 * 1024;
 
 pub(crate) async fn stream(
     State(state): State<Arc<WebState>>,
@@ -31,7 +35,12 @@ pub(crate) async fn stream(
         .clone()
         .ok_or_else(|| ApiError::bad_request("streaming requires a stack name"))?;
     let filter = filter(&query)?;
-    let redactor = Redactor::from_context(&state.context);
+    // Build the redactor once per stream, off the async executor, so every
+    // request does not re-read and re-decrypt the vault on the handler thread.
+    let context = state.context.clone();
+    let redactor = tokio::task::spawn_blocking(move || Redactor::from_context(&context))
+        .await
+        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?;
     let path = state
         .layout()
         .runtime_dir()
@@ -102,10 +111,16 @@ struct TailReader {
     identity: Option<(u64, u64)>,
     offset: u64,
     buffer: Vec<u8>,
+    carry: Vec<u8>,
+    overflowed: bool,
 }
 
 impl TailReader {
     /// Reads one bounded chunk and reports whether unread bytes likely remain.
+    ///
+    /// Only complete newline-terminated lines are returned. A newline-free run
+    /// is carried across ticks up to `MAX_SSE_LINE_BYTES`, then dropped, so
+    /// fragments of one logical line never bypass whole-line redaction.
     fn poll(mut self, path: &Path) -> (Self, String, bool) {
         let Ok(meta) = std::fs::metadata(path) else {
             return (self, String::new(), false);
@@ -113,7 +128,7 @@ impl TailReader {
         let identity = (meta.dev(), meta.ino());
         let mut len = meta.len();
         if self.identity != Some(identity) || self.file.is_none() {
-            let Ok(file) = File::open(path) else {
+            let Ok(file) = open_no_follow(path) else {
                 return (self, String::new(), false);
             };
             let Ok(opened) = file.metadata() else {
@@ -124,9 +139,14 @@ impl TailReader {
             self.file = Some(file);
             self.offset = 0;
             self.buffer.clear();
+            self.carry.clear();
+            self.overflowed = false;
         }
         if len < self.offset {
+            // The file was truncated or rotated underneath the reader.
             self.offset = 0;
+            self.carry.clear();
+            self.overflowed = false;
         }
         if len <= self.offset {
             return (self, String::new(), false);
@@ -147,63 +167,70 @@ impl TailReader {
         if self.buffer.capacity() > SSE_BUFFER_SHRINK_THRESHOLD {
             self.buffer.shrink_to(MAX_SSE_READ_BYTES as usize);
         }
-        let (end, text) = complete_chunk(&self.buffer);
-        if end == 0 {
-            return (self, String::new(), false);
+        self.offset = self.offset.saturating_add(self.buffer.len() as u64);
+        let mut output = String::new();
+        let mut cursor = 0;
+        if self.overflowed {
+            match self.buffer.iter().position(|byte| *byte == b'\n') {
+                Some(index) => {
+                    // The oversized run ended; bytes after it start a new line.
+                    self.overflowed = false;
+                    cursor = index + 1;
+                }
+                None => {
+                    let more = hit_cap || self.offset < len;
+                    return (self, String::new(), more);
+                }
+            }
         }
-        self.offset = self.offset.saturating_add(end as u64);
+        while cursor < self.buffer.len() {
+            match self.buffer[cursor..].iter().position(|byte| *byte == b'\n') {
+                Some(relative) => {
+                    let end = cursor + relative;
+                    // Count the newline byte at `end`: the emitted line is the
+                    // carried fragment plus every buffered byte through `end`.
+                    let line_len = self.carry.len() + (end - cursor) + 1;
+                    if line_len > MAX_SSE_LINE_BYTES {
+                        // Drop the whole oversized line and resume after its
+                        // newline; the carry must not leak into the next line.
+                        self.carry.clear();
+                        cursor = end + 1;
+                        continue;
+                    }
+                    let mut line = std::mem::take(&mut self.carry);
+                    // The slice already ends with the newline byte.
+                    line.extend_from_slice(&self.buffer[cursor..=end]);
+                    output.push_str(&String::from_utf8_lossy(&line));
+                    cursor = end + 1;
+                }
+                None => {
+                    self.carry.extend_from_slice(&self.buffer[cursor..]);
+                    break;
+                }
+            }
+        }
+        if self.carry.len() > MAX_SSE_LINE_BYTES {
+            self.carry.clear();
+            self.overflowed = true;
+        }
         let more = hit_cap || self.offset < len;
-        (self, text, more)
+        (self, output, more)
     }
-}
-
-/// Returns the complete newline-terminated bytes to emit and advances by them.
-///
-/// A line longer than the read cap advances by its complete UTF-8 prefix so the
-/// stream makes progress; only an incomplete trailing character stays unread.
-/// Interior invalid bytes pass through for lossy decoding.
-fn complete_chunk(bytes: &[u8]) -> (usize, String) {
-    let end = match bytes.iter().rposition(|byte| *byte == b'\n') {
-        Some(index) => index + 1,
-        None if bytes.len() as u64 >= MAX_SSE_READ_BYTES => utf8_complete_prefix(bytes),
-        None => 0,
-    };
-    if end == 0 {
-        return (0, String::new());
-    }
-    (end, String::from_utf8_lossy(&bytes[..end]).into_owned())
-}
-
-/// Splits off only an incomplete 1 to 3 byte UTF-8 sequence at the buffer end.
-///
-/// A trailing suffix that fails decoding with no error length is an incomplete
-/// sequence, so it is deferred to the next tick. Any other suffix, including an
-/// interior invalid byte or a complete multi-byte character, is kept so the
-/// buffer always advances even when it contains only invalid bytes.
-fn utf8_complete_prefix(bytes: &[u8]) -> usize {
-    let len = bytes.len();
-    for trim in 1..=3.min(len) {
-        let split = len - trim;
-        match std::str::from_utf8(&bytes[split..]) {
-            Ok(_) => return len,
-            Err(error) if error.valid_up_to() == 0 && error.error_len().is_none() => return split,
-            Err(_) => {}
-        }
-    }
-    len
 }
 
 fn parse_block(stack: &str, text: &str, filter: &LogFilter, redactor: &Redactor) -> Vec<String> {
     let mut lines: Vec<String> = text
         .lines()
-        .map(|line| parse_log_line(stack, line))
+        // Redact the whole line before parsing so container and timestamp
+        // fields, which are derived from raw content, are masked too.
+        .map(|line| parse_log_line(stack, &redactor.redact(line)))
         .filter(|entry| filter.matches(entry))
         .map(|entry| {
             format!(
                 "{} [{}] {}",
                 entry.timestamp.as_deref().unwrap_or("-"),
                 entry.severity.label(),
-                redactor.redact(&entry.message)
+                entry.message
             )
         })
         .collect();

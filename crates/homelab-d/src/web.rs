@@ -149,10 +149,16 @@ fn bearer(request: &Request) -> Option<String> {
 
 /// Verifies an operator TOTP code against the encrypted admin seed.
 pub(crate) async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiError> {
-    let layout = state.layout();
-    let identity = hl_secrets::load_identity(layout)
-        .map_err(|error| ApiError::from(DaemonError::Secrets(error)))?;
-    let seed = hl_secrets::load_totp(layout, &identity).map_err(ApiError::from)?;
+    // Identity and seed loads do file reads plus age decryption, so they run
+    // on a blocking pool instead of the async executor.
+    let layout = state.layout().clone();
+    let seed = tokio::task::spawn_blocking(move || {
+        let identity = hl_secrets::load_identity(&layout)?;
+        hl_secrets::load_totp(&layout, &identity)
+    })
+    .await
+    .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+    .map_err(|error| ApiError::from(DaemonError::Secrets(error)))?;
     let manifest = state.context.manifest_snapshot().await;
     state
         .totp_guard

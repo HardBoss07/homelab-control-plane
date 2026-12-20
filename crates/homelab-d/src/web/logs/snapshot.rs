@@ -1,14 +1,13 @@
 //! Tail-first log snapshot collection with bounded memory.
 
 use std::collections::VecDeque;
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Query, State};
-use hl_core::{DEFAULT_LOG_LINES, MAX_LOG_LINES};
+use hl_core::{DEFAULT_LOG_LINES, MAX_LOG_LINES, open_no_follow};
 use hl_log::{LogEntry, LogFilter, parse_log_line};
 use serde_json::{Value, json};
 
@@ -27,11 +26,13 @@ pub(crate) async fn snapshot(
     Query(query): Query<LogQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let log_filter = filter(&query)?;
-    let redactor = Redactor::from_context(&state.context);
     let keep = query.lines.unwrap_or(DEFAULT_LOG_LINES).min(MAX_LOG_LINES);
     let directory = state.layout().runtime_dir().join("logs");
     let stack = query.stack;
+    // Vault reads and decryption stay off the async executor.
+    let context = state.context.clone();
     let entries = tokio::task::spawn_blocking(move || {
+        let redactor = Redactor::from_context(&context);
         collect(&directory, stack.as_deref(), &log_filter, &redactor, keep)
     })
     .await
@@ -107,7 +108,7 @@ fn tail_lines(
     keep: usize,
     entries: &mut VecDeque<Value>,
 ) {
-    let Ok(mut file) = File::open(path) else {
+    let Ok(mut file) = open_no_follow(path) else {
         return;
     };
     let Ok(len) = file.metadata().map(|meta| meta.len()) else {
@@ -217,25 +218,33 @@ impl Scanner<'_> {
 
     fn process_line(&self, raw: &[u8], entries: &mut VecDeque<Value>) {
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
-        let raw = if raw.len() > MAX_SNAPSHOT_LINE_BYTES {
-            &raw[raw.len() - MAX_SNAPSHOT_LINE_BYTES..]
+        // Redact the full line before any truncation so a secret straddling
+        // the retention boundary cannot leak a partial fragment. Parsing the
+        // redacted text also keeps container and timestamp fields safe.
+        let decoded = String::from_utf8_lossy(raw);
+        let redacted = self.redactor.redact(&decoded);
+        let bounded = if redacted.len() > MAX_SNAPSHOT_LINE_BYTES {
+            let mut start = redacted.len() - MAX_SNAPSHOT_LINE_BYTES;
+            while !redacted.is_char_boundary(start) {
+                start += 1;
+            }
+            &redacted[start..]
         } else {
-            raw
+            &redacted
         };
-        let line = String::from_utf8_lossy(raw);
-        let entry = parse_log_line(self.stack, &line);
+        let entry = parse_log_line(self.stack, bounded);
         if self.filter.matches(&entry) && entries.len() < self.keep {
-            entries.push_front(value(&entry, self.redactor));
+            entries.push_front(value(&entry));
         }
     }
 }
 
-fn value(entry: &LogEntry, redactor: &Redactor) -> Value {
+fn value(entry: &LogEntry) -> Value {
     json!({
         "timestamp": entry.timestamp,
         "stack": entry.stack,
         "container": entry.container,
         "severity": entry.severity.label(),
-        "message": redactor.redact(&entry.message),
+        "message": entry.message,
     })
 }
