@@ -23,6 +23,46 @@ pub enum LogError {
         #[source]
         source: std::io::Error,
     },
+
+    #[error("failed to start docker compose logs for stack '{stack}': {source}")]
+    Spawn {
+        stack: String,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("docker compose logs for stack '{stack}' did not expose {stream}")]
+    Pipe { stack: String, stream: &'static str },
+
+    #[error("failed to read docker compose logs for stack '{stack}': {source}")]
+    Read {
+        stack: String,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("failed to wait for docker compose logs for stack '{stack}': {source}")]
+    Wait {
+        stack: String,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("docker compose logs for stack '{stack}' failed with {status}: {stderr}")]
+    Exit {
+        stack: String,
+        status: std::process::ExitStatus,
+        stderr: String,
+    },
+
+    #[error("failed to write log output: {0}")]
+    Output(#[source] std::io::Error),
+
+    #[error("log output lock was poisoned")]
+    Poisoned,
+
+    #[error("log stream thread for stack '{stack}' panicked")]
+    ThreadPanic { stack: String },
 }
 
 /// Convenience result alias for `hl-log`.

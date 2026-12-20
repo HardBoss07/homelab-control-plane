@@ -8,6 +8,8 @@ mod logs;
 mod protocol;
 #[path = "observability_mcp/redaction.rs"]
 mod redaction;
+#[path = "observability_mcp/stream.rs"]
+mod stream;
 #[path = "observability_mcp/totp.rs"]
 mod totp;
 #[path = "observability_mcp/totp_guard.rs"]

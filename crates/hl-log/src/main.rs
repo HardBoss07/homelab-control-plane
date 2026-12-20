@@ -1,10 +1,12 @@
+use std::io::{BufWriter, Stdout, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use hl_core::{DEFAULT_LOG_LINES, Manifest, PathLayout};
-use hl_log::{LogFilter, SearchMode, Severity, format_entry, parse_log_line, validate_since};
+use hl_log::{LogFilter, SearchMode, Severity, validate_since};
 
 /// Multiplex color-coded container logs across homelab stacks.
 #[derive(Debug, Parser)]
@@ -82,10 +84,23 @@ fn main() -> Result<()> {
     };
 
     let color = !cli.no_color && std::env::var_os("NO_COLOR").is_none();
-    for stack in selected {
-        run_stack(&layout, &stack, &cli, &filter, color)?;
+    let output = Mutex::new(BufWriter::new(std::io::stdout()));
+    if cli.follow && selected.len() > 1 {
+        let commands = selected
+            .into_iter()
+            .map(|stack| {
+                let command = build_command(&layout, &stack, &cli);
+                (stack, command)
+            })
+            .collect();
+        hl_log::stream_follow(commands, &filter, color, &output)
+            .context("failed to follow docker compose logs")?;
+    } else {
+        for stack in selected {
+            run_stack(&layout, &stack, &cli, &filter, color, &output)?;
+        }
     }
-    Ok(())
+    flush_output(&output)
 }
 
 fn load_manifest(layout: &PathLayout) -> Result<Manifest> {
@@ -98,36 +113,19 @@ fn run_stack(
     cli: &Cli,
     filter: &LogFilter,
     color: bool,
+    output: &Mutex<BufWriter<Stdout>>,
 ) -> Result<()> {
-    let output = build_command(layout, stack, cli)
-        .output()
-        .with_context(|| format!("failed to run docker compose logs for stack '{stack}'"))?;
+    let mut command = build_command(layout, stack, cli);
+    hl_log::stream_command(&mut command, stack, filter, color, cli.follow, output)
+        .with_context(|| format!("failed to stream docker compose logs for stack '{stack}'"))
+}
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!(
-            "docker compose logs for '{stack}' failed: {}",
-            stderr.trim()
-        );
-    }
-
-    let text = String::from_utf8_lossy(&output.stdout);
-    for line in text.lines() {
-        let entry = parse_log_line(stack, line);
-        if filter.matches(&entry) {
-            println!("{}", format_entry(&entry, color));
-        }
-    }
-    if !output.stderr.is_empty() {
-        let text = String::from_utf8_lossy(&output.stderr);
-        for line in text.lines() {
-            let entry = parse_log_line(stack, line);
-            if filter.matches(&entry) {
-                println!("{}", format_entry(&entry, color));
-            }
-        }
-    }
-    Ok(())
+fn flush_output(output: &Mutex<BufWriter<Stdout>>) -> Result<()> {
+    output
+        .lock()
+        .map_err(|_| anyhow::anyhow!("log output lock was poisoned"))?
+        .flush()
+        .context("failed to flush log output")
 }
 
 fn build_command(layout: &PathLayout, stack: &str, cli: &Cli) -> Command {
