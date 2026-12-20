@@ -12,7 +12,9 @@ pub use restore::{
     RestoreReport, SAFETY_TAG, SnapshotInfo, bootstrap_restore, list_snapshots, restore_snapshot,
     restore_stack, safety_snapshot,
 };
-pub use runner::{CommandOutput, CommandRunner, CommandSpec, SystemRunner};
+pub use runner::{
+    CommandOutput, CommandRunner, CommandSpec, OUTPUT_TAIL_LIMIT_BYTES, SystemRunner,
+};
 pub use runtime::{
     ComposeBootstrapper, StackBootstrapper, boot_stacks, dependency_order, materialize_runtime,
 };

@@ -167,7 +167,7 @@ pub(crate) fn run_checked(
     command: &CommandSpec,
     stack: &str,
 ) -> BackupResult<()> {
-    let output = runner.run(command)?;
+    let output = runner.run_bounded(command)?;
     if output.is_success() {
         Ok(())
     } else {

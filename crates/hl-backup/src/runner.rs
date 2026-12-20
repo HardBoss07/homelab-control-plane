@@ -1,7 +1,14 @@
 use std::fmt;
-use std::process::Command;
+use std::io::{self, Read};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 
 use crate::error::{BackupError, BackupResult};
+
+/// Maximum bytes retained for stdout or stderr by bounded command execution.
+pub const OUTPUT_TAIL_LIMIT_BYTES: usize = 64 * 1024;
+/// Fixed stack buffer size used while draining bounded command output.
+const OUTPUT_READ_CHUNK_BYTES: usize = 8 * 1024;
 
 /// External command to execute with an explicit environment.
 #[derive(Clone, PartialEq, Eq)]
@@ -98,6 +105,11 @@ impl CommandOutput {
 /// Executes external commands. Tests substitute a deterministic in-memory runner.
 pub trait CommandRunner: Send + Sync {
     fn run(&self, command: &CommandSpec) -> BackupResult<CommandOutput>;
+
+    /// Runs a long-running command while retaining only bounded output tails.
+    fn run_bounded(&self, command: &CommandSpec) -> BackupResult<CommandOutput> {
+        self.run(command)
+    }
 }
 
 /// Runs commands through the operating system process table.
@@ -112,7 +124,7 @@ impl CommandRunner for SystemRunner {
             process.env(key, value);
         }
         let output = process.output().map_err(|source| BackupError::Io {
-            path: std::path::PathBuf::from(&command.program),
+            path: PathBuf::from(&command.program),
             source,
         })?;
         Ok(CommandOutput {
@@ -121,4 +133,103 @@ impl CommandRunner for SystemRunner {
             stderr: output.stderr,
         })
     }
+
+    fn run_bounded(&self, command: &CommandSpec) -> BackupResult<CommandOutput> {
+        let mut process = Command::new(&command.program);
+        process.args(&command.args);
+        for (key, value) in &command.env {
+            process.env(key, value);
+        }
+        process.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = process
+            .spawn()
+            .map_err(|source| backup_io(command, source))?;
+        let Some(stdout) = child.stdout.take() else {
+            stop_child(&mut child);
+            return Err(backup_io(
+                command,
+                io::Error::other("child stdout pipe is unavailable"),
+            ));
+        };
+        let Some(stderr) = child.stderr.take() else {
+            stop_child(&mut child);
+            return Err(backup_io(
+                command,
+                io::Error::other("child stderr pipe is unavailable"),
+            ));
+        };
+        let stderr_handle = match std::thread::Builder::new()
+            .name("hl-backup-stderr".to_owned())
+            .spawn(move || read_bounded_tail(stderr, OUTPUT_TAIL_LIMIT_BYTES))
+        {
+            Ok(handle) => handle,
+            Err(source) => {
+                stop_child(&mut child);
+                return Err(backup_io(command, source));
+            }
+        };
+        let stdout_result = read_bounded_tail(stdout, OUTPUT_TAIL_LIMIT_BYTES);
+        if stdout_result.is_err() {
+            let _ = child.kill();
+        }
+        let stderr_join = stderr_handle.join();
+        let status_result = child.wait();
+        let status = status_result.map_err(|source| backup_io(command, source))?;
+        let stdout = stdout_result.map_err(|source| backup_io(command, source))?;
+        let stderr = match stderr_join {
+            Ok(result) => result.map_err(|source| backup_io(command, source))?,
+            Err(_) => {
+                return Err(backup_io(
+                    command,
+                    io::Error::other("stderr reader thread panicked"),
+                ));
+            }
+        };
+        Ok(CommandOutput {
+            status: status.code().unwrap_or(-1),
+            stdout,
+            stderr,
+        })
+    }
+}
+
+fn backup_io(command: &CommandSpec, source: io::Error) -> BackupError {
+    BackupError::Io {
+        path: PathBuf::from(&command.program),
+        source,
+    }
+}
+
+fn stop_child(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn read_bounded_tail<R: Read>(mut reader: R, cap: usize) -> io::Result<Vec<u8>> {
+    let mut tail = Vec::with_capacity(cap);
+    let mut chunk = [0_u8; OUTPUT_READ_CHUNK_BYTES];
+    loop {
+        let read = reader.read(&mut chunk)?;
+        if read == 0 {
+            return Ok(tail);
+        }
+        append_tail(&mut tail, cap, &chunk[..read]);
+    }
+}
+
+fn append_tail(tail: &mut Vec<u8>, cap: usize, chunk: &[u8]) {
+    if cap == 0 {
+        tail.clear();
+        return;
+    }
+    if chunk.len() >= cap {
+        tail.clear();
+        tail.extend_from_slice(&chunk[chunk.len() - cap..]);
+        return;
+    }
+    let overflow = (tail.len() + chunk.len()).saturating_sub(cap);
+    if overflow > 0 {
+        tail.drain(..overflow);
+    }
+    tail.extend_from_slice(chunk);
 }

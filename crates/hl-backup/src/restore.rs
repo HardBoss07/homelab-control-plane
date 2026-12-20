@@ -48,7 +48,7 @@ pub fn restore_snapshot(
         .arg("--target")
         .arg(layout.root().to_string_lossy().into_owned());
 
-    let output = runner.run(&command)?;
+    let output = runner.run_bounded(&command)?;
     if !output.is_success() {
         return Err(BackupError::CommandFailed {
             stack: "<restore>".into(),
