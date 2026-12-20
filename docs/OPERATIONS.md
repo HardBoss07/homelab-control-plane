@@ -276,3 +276,32 @@ sudo scripts/restore-drill.sh \
 ```
 
 The script restores an `HLRECOV2` recovery bundle into an empty target root, checks the secret file modes, and runs `hl-cli doctor --webhook-test` against a running daemon. Add `--start-daemon` to start `homelab-d` on the restored target (use this in a disposable container). It exits non-zero on any failed check. See `docs/DEPLOYMENT_READINESS_AUDIT.md` for the latest local Docker evidence.
+
+## 6. Runtime Bounds and Hardening
+
+This section records the operational bounds the daemon and its tools enforce. It is the canonical reference for log bounds, outbound timeouts, path sanitization, and auth persistence.
+
+### 6.1 Bounded Log Reads
+
+Every log read path keeps a bounded rolling tail and never loads a whole file or an unbounded command output into memory:
+
+- The shared cap is `hl_core::rolling_tail::ROLLING_TAIL_LIMIT_BYTES` (`64 * 1024` bytes, 64 KiB), applied through `hl_core::rolling_tail::read_bounded_tail`.
+- `hl-backup` keeps the trailing 64 KiB of each command stream it runs. The compatibility alias is `hl_backup::OUTPUT_TAIL_LIMIT_BYTES`.
+- `hl-log` keeps the trailing 64 KiB of the followed process stderr. The compatibility alias is `hl_log::STDERR_TAIL_LIMIT`.
+- The web endpoints `/api/logs` and `/api/logs/stream` scan backward in 64 KiB chunks (`SNAPSHOT_CHUNK_BYTES`) and cap each line at 64 KiB after redaction (`MAX_SNAPSHOT_LINE_BYTES`). The stream reader caps each poll read at 64 KiB (`MAX_SSE_READ_BYTES`). A newline-free run longer than 256 KiB (`MAX_SSE_LINE_BYTES`) is dropped instead of emitted.
+
+### 6.2 Stack Name and Log Path Sanitization
+
+A stack name must pass `hl_core::is_valid_stack_name` before any path join: 1 to 63 characters (`MAX_LABEL_LEN = 63`), first character `[a-z0-9]`, remainder `[a-z0-9_-]`. Traversal sequences (`/`, `\`, `..`), NUL bytes, empty names, overlong names, and dot-prefixed names are rejected. Log files open read-only through `hl_core::open_no_follow` (Linux `O_NOFOLLOW`), so a symlinked final component fails with `ELOOP` instead of being followed.
+
+### 6.3 Redaction Behavior
+
+Lines served by `/api/logs` and `/api/logs/stream` are redacted before parsing and before truncation, so a secret that straddles a cut boundary cannot leak as a fragment. Redaction is literal substring matching against vault-registered secrets, so a secret obfuscated with interleaved control characters is not matched.
+
+### 6.4 Cloudflare API Timeouts
+
+The `hl-ingress` Cloudflare HTTP client sets explicit timeouts: `CF_CONNECT_TIMEOUT` 10 seconds, `CF_REQUEST_TIMEOUT` 30 seconds, and `CF_POOL_IDLE_TIMEOUT` 90 seconds (`crates/hl-ingress/src/cloudflare/client/http.rs`). These are distinct from the post-deploy health-gate `health_timeout_secs = 60` in `example.homelab.toml`. No subprocess timeout constants exist yet; one-shot child processes currently have no timeout.
+
+### 6.5 Auth Failure Persistence
+
+The web console auth failure store persists to `runtime/web-auth.json` through an atomic write (temp sibling, fsync, rename, parent-directory fsync) at mode `0600`. A revision guard prevents an older revision from overwriting a newer one, and a failed write is retried on the next event. The loopback `/healthz` probe reports persistence freshness as an additive `auth_persistence` object with `lagging`, `last_write_failed`, `current_revision`, and `persisted_revision`. `lagging` is true while the persisted revision trails memory or the last write failed, and clears automatically once persistence catches up. Cooldown lockouts (5 failures, 60 second cooldown, `AUTH_MAX_FAILURES` and `AUTH_COOLDOWN_SECS`) are decided on a monotonic clock, while the persisted `locked_until` stays in unix seconds.
