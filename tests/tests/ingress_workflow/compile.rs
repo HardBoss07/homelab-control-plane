@@ -80,6 +80,10 @@ fn core_ingress_writes_acme_state_and_uses_distinct_internal_ports() -> Result<(
         dynamic_yaml.contains("http://host.docker.internal:8787"),
         "webhooks must reach the host daemon through the gateway alias:\n{dynamic_yaml}"
     );
+    assert!(
+        dynamic_yaml.contains("http://host.docker.internal:8443"),
+        "the console must reach the internal listener through the gateway alias:\n{dynamic_yaml}"
+    );
 
     let compose_path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/core-ingress/compose.yml");
@@ -164,8 +168,9 @@ fn admin_webhook_route_uses_configurable_subdomain() -> Result<()> {
 fn compiles_all_exposure_tiers_and_repairs_local_drift() -> Result<()> {
     let manifest = make_manifest();
     let config = compile_dynamic(&manifest)?;
-    assert_eq!(config.http.routers.len(), 4);
-    assert_eq!(config.http.services.len(), 4);
+    // Three compiled stack routes plus the webhook and console admin routers.
+    assert_eq!(config.http.routers.len(), 5);
+    assert_eq!(config.http.services.len(), 5);
 
     let websecure = config
         .http
@@ -179,7 +184,7 @@ fn compiles_all_exposure_tiers_and_repairs_local_drift() -> Result<()> {
         .values()
         .filter(|router| router.entry_points == vec![TAILSCALE_ENTRYPOINT.to_owned()])
         .count();
-    assert_eq!(websecure, 3);
+    assert_eq!(websecure, 4);
     assert_eq!(tailscale, 1);
     assert_eq!(
         hl_ingress::tailscale_entrypoint_address(&manifest),

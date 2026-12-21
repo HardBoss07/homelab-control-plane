@@ -5,6 +5,7 @@ use hl_core::{Exposure, Manifest, PathLayout, RouteConfig, WEB_CONSOLE_PORT, ato
 
 use crate::error::{IngressError, IngressResult};
 
+mod admin;
 mod config;
 
 pub use config::{
@@ -39,6 +40,19 @@ pub const ADMIN_WEBHOOK_ROUTER: &str = "admin-webhooks-router";
 pub const ADMIN_WEBHOOK_SERVICE: &str = "admin-webhooks-service";
 /// Traefik router priority for the admin webhook ingress.
 pub const ADMIN_WEBHOOK_ROUTER_PRIORITY: u32 = 100;
+/// Host gateway backend for the daemon web console listener.
+///
+/// `homelab-d` binds this address through `HOMELAB_WEB_INTERNAL_ADDR`
+/// (deploy/homelab-d.service) so Traefik can proxy the console.
+pub const ADMIN_CONSOLE_BACKEND: &str = "http://host.docker.internal:8443";
+/// Traefik router name for the admin web console ingress.
+pub const ADMIN_CONSOLE_ROUTER: &str = "admin-console-router";
+/// Traefik service name for the admin web console ingress.
+pub const ADMIN_CONSOLE_SERVICE: &str = "admin-console-service";
+/// Traefik router priority for the admin web console ingress.
+///
+/// Lower than the webhook router so `/webhooks` keeps winning on the same host.
+pub const ADMIN_CONSOLE_ROUTER_PRIORITY: u32 = 50;
 
 /// Returns the static entrypoint address that binds Tailscale traffic to the node IP.
 ///
@@ -94,27 +108,14 @@ pub fn compile_dynamic(manifest: &Manifest) -> IngressResult<DynamicConfig> {
     let admin_host = manifest.ingress.admin_hostname(&manifest.node.domain);
     routers.insert(
         ADMIN_WEBHOOK_ROUTER.to_owned(),
-        Router {
-            rule: format!("(Host(`{admin_host}`) && PathPrefix(`{ADMIN_WEBHOOK_PATH}`))"),
-            entry_points: vec![WEBSECURE_ENTRYPOINT.to_owned()],
-            service: ADMIN_WEBHOOK_SERVICE.to_owned(),
-            middlewares: vec![format!("{SECURITY_MIDDLEWARE}@file")],
-            priority: Some(ADMIN_WEBHOOK_ROUTER_PRIORITY),
-            tls: Some(RouterTls {
-                cert_resolver: CERT_RESOLVER.into(),
-            }),
-        },
+        admin::webhook_router(&admin_host),
     );
-    services.insert(
-        ADMIN_WEBHOOK_SERVICE.to_owned(),
-        Service {
-            load_balancer: LoadBalancer {
-                servers: vec![BackendServer {
-                    url: ADMIN_WEBHOOK_BACKEND.to_owned(),
-                }],
-            },
-        },
+    services.insert(ADMIN_WEBHOOK_SERVICE.to_owned(), admin::webhook_service());
+    routers.insert(
+        ADMIN_CONSOLE_ROUTER.to_owned(),
+        admin::console_router(&admin_host),
     );
+    services.insert(ADMIN_CONSOLE_SERVICE.to_owned(), admin::console_service());
 
     let mut middlewares = BTreeMap::new();
     middlewares.insert(

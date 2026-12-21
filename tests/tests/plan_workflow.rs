@@ -72,7 +72,8 @@ async fn plan_is_read_only_and_reports_pending_recreations() -> Result<()> {
     let first = plan::build(layout, &manifest, &vault).await?;
     assert!(first.changed);
     assert!(!first.ingress.current_present);
-    assert_eq!(first.ingress.routers_added.len(), 2);
+    // The tailscale stack router, the webhook router, and the console router.
+    assert_eq!(first.ingress.routers_added.len(), 3);
     assert!(first.stacks[0].recreate);
     assert!(first.dns.skipped, "no Cloudflare credentials must skip DNS");
 

@@ -115,7 +115,6 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
                     domain: hostname,
                     decision: "allow".into(),
                     allowed_emails: manifest.ingress.access_emails.clone(),
-                    allowed_domain: manifest.node.domain.clone(),
                 });
             }
         }

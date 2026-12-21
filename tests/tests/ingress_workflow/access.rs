@@ -56,7 +56,6 @@ async fn bypass_uses_everyone_while_allow_uses_configured_identities() -> Result
         domain: "public.example.com".into(),
         decision: "bypass".into(),
         allowed_emails: vec!["alice@example.com".into()],
-        allowed_domain: "example.com".into(),
     };
     client.put_access_policy(&policy).await?;
 

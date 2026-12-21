@@ -22,7 +22,7 @@ async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
     assert_eq!(desired.dns.len(), 3);
     assert_eq!(desired.access.len(), 3);
     assert_eq!(desired.access[0].domain, "admin.example.com");
-    assert_eq!(desired.access[0].allowed_domain, "example.com");
+    assert!(desired.access[0].is_closed());
     assert!(desired.access[0].allowed_emails.is_empty());
 
     let provider = MockProvider {

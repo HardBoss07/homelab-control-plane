@@ -18,8 +18,9 @@ pub use reconciler::{
 };
 pub use static_config::{render_cloudflared_yaml, render_static_yaml, write_core_ingress};
 pub use traefik::{
-    ADMIN_WEBHOOK_BACKEND, ADMIN_WEBHOOK_PATH, ADMIN_WEBHOOK_ROUTER, ADMIN_WEBHOOK_SERVICE,
-    DynamicConfig, HttpConfig, TAILSCALE_ENTRYPOINT, TAILSCALE_INTERNAL_PORT, WEBSECURE_ENTRYPOINT,
-    compile_dynamic, entrypoint_for, render_dynamic_yaml, tailscale_entrypoint_address,
-    write_dynamic,
+    ADMIN_CONSOLE_BACKEND, ADMIN_CONSOLE_ROUTER, ADMIN_CONSOLE_ROUTER_PRIORITY,
+    ADMIN_CONSOLE_SERVICE, ADMIN_WEBHOOK_BACKEND, ADMIN_WEBHOOK_PATH, ADMIN_WEBHOOK_ROUTER,
+    ADMIN_WEBHOOK_ROUTER_PRIORITY, ADMIN_WEBHOOK_SERVICE, DynamicConfig, HttpConfig,
+    TAILSCALE_ENTRYPOINT, TAILSCALE_INTERNAL_PORT, WEBSECURE_ENTRYPOINT, compile_dynamic,
+    entrypoint_for, render_dynamic_yaml, tailscale_entrypoint_address, write_dynamic,
 };

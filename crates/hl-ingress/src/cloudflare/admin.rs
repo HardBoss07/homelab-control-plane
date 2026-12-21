@@ -20,13 +20,11 @@ pub(super) fn push_admin_ingress(
         domain: format!("{admin_host}/webhooks"),
         decision: "bypass".into(),
         allowed_emails: Vec::new(),
-        allowed_domain: manifest.node.domain.clone(),
     });
     access.push(AccessPolicy {
         name: format!("{MANAGED_ACCESS_APP_PREFIX}admin-console"),
         domain: admin_host,
         decision: "allow".into(),
         allowed_emails: manifest.ingress.access_emails.clone(),
-        allowed_domain: manifest.node.domain.clone(),
     });
 }

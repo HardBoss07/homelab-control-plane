@@ -2,10 +2,14 @@
 
 #[path = "ingress_workflow/access.rs"]
 mod access;
+#[path = "ingress_workflow/access_fail_closed.rs"]
+mod access_fail_closed;
 #[path = "ingress_workflow/common.rs"]
 mod common;
 #[path = "ingress_workflow/compile.rs"]
 mod compile;
+#[path = "ingress_workflow/compile_admin.rs"]
+mod compile_admin;
 #[path = "ingress_workflow/reconcile.rs"]
 mod reconcile;
 #[path = "ingress_workflow/static_write.rs"]

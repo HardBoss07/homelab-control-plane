@@ -42,9 +42,12 @@ pub struct IngressConfig {
     pub admin_subdomain: String,
     #[serde(default = "default_reconcile_interval")]
     pub reconcile_interval_secs: u64,
-    /// Email addresses allowed through Cloudflare Access for Zero Trust routes.
+    /// Email addresses allowed through Cloudflare Access for Zero Trust routes
+    /// and the admin web console.
     ///
-    /// When empty, Access allows any email on the node domain.
+    /// When empty, no Access policy is created and Cloudflare denies every
+    /// request to the protected hostnames (fail-closed). The `/webhooks` path
+    /// bypasses Access regardless.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub access_emails: Vec<String>,
 }

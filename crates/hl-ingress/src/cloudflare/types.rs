@@ -89,10 +89,22 @@ pub struct AccessPolicy {
     pub name: String,
     pub domain: String,
     pub decision: String,
-    /// Emails allowed by the policy. Empty means "same domain" restriction.
+    /// Emails allowed by the policy. When empty on an allow policy the
+    /// application fails closed and grants no access until identities are
+    /// configured; it never widens to an Allow-Everyone rule.
     pub allowed_emails: Vec<String>,
-    /// Domain used for the identity restriction when `allowed_emails` is empty.
-    pub allowed_domain: String,
+}
+
+impl AccessPolicy {
+    /// True when an allow policy carries no identities and must fail closed.
+    ///
+    /// The Cloudflare application is created with no access policies, so
+    /// Cloudflare denies every request to its domain until `access_emails`
+    /// is populated. A bypass policy is never closed.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.decision == "allow" && self.allowed_emails.is_empty()
+    }
 }
 
 /// Live Cloudflare Access application reported by the provider.

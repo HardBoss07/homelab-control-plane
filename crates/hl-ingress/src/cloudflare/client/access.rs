@@ -54,11 +54,33 @@ impl CloudflareClient {
     ///
     /// Deleting first guarantees that identities dropped from `access_emails`
     /// are revoked, and a failure leaves the app closed rather than too open.
+    ///
+    /// A closed policy (an allow policy with no emails) only clears the
+    /// application's policies: with no policies attached Cloudflare denies all
+    /// requests to the domain until identities are configured.
     pub(super) async fn replace_access_policies(
         &self,
         app_id: &str,
         policy: &AccessPolicy,
     ) -> IngressResult<()> {
+        self.clear_access_policies(app_id).await?;
+        if policy.is_closed() {
+            return Ok(());
+        }
+        let url = self.endpoint(&format!(
+            "/accounts/{}/access/apps/{app_id}/policies",
+            self.account_id
+        ));
+        self.execute(self.http.post(&url).json(&policy_body(policy)))
+            .await?;
+        Ok(())
+    }
+
+    /// Removes every policy from an application without adding a replacement.
+    ///
+    /// Used to fail an application closed: with no policies Cloudflare denies
+    /// all requests to its domain until identities are configured.
+    pub(super) async fn clear_access_policies(&self, app_id: &str) -> IngressResult<()> {
         let url = self.endpoint(&format!(
             "/accounts/{}/access/apps/{app_id}/policies",
             self.account_id
@@ -74,8 +96,6 @@ impl CloudflareClient {
                 }
             }
         }
-        self.execute(self.http.post(&url).json(&policy_body(policy)))
-            .await?;
         Ok(())
     }
 }
@@ -100,9 +120,9 @@ fn policy_body(policy: &AccessPolicy) -> Value {
 fn include_rules(policy: &AccessPolicy) -> Vec<Value> {
     if policy.decision == "bypass" {
         vec![json!({ "everyone": {} })]
-    } else if policy.allowed_emails.is_empty() {
-        vec![json!({ "email_domain": { "domain": policy.allowed_domain } })]
     } else {
+        // Closed policies never reach here: replace_access_policies clears
+        // them without building a policy body.
         policy
             .allowed_emails
             .iter()
