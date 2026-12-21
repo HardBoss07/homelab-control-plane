@@ -39,7 +39,7 @@ pub fn build_init_manifest(data: &NodeInitData) -> WizardResult<Manifest> {
             cf_tunnel_id_key: DEFAULT_CF_TUNNEL_ID_KEY.to_owned(),
             admin_subdomain: "control".into(),
             reconcile_interval_secs: DEFAULT_RECONCILE_INTERVAL_SECS,
-            access_emails: Vec::new(),
+            access_emails: data.access_emails.clone(),
         },
         backup,
         stacks: BTreeMap::new(),

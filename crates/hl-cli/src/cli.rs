@@ -61,6 +61,11 @@ pub enum CliCommand {
         /// Loopback readiness endpoint served by homelab-d.
         #[arg(long, default_value_t = crate::commands::doctor::checks::default_health_addr())]
         health_addr: String,
+        /// Internal console listener Traefik proxies control.<domain> to. Doctor
+        /// expects a 403 here, proving the listener is up and /healthz stays
+        /// loopback-only.
+        #[arg(long, default_value_t = crate::commands::doctor::checks::default_internal_addr())]
+        internal_addr: String,
     },
     /// Import a recovery bundle into a target root without starting services.
     RestoreBundle {
@@ -98,6 +103,26 @@ pub enum CliCommand {
         /// Snapshot selector passed to restic restore.
         #[arg(long)]
         snapshot: Option<String>,
+    },
+    /// Remove the control plane and return the host to the post-install state.
+    ///
+    /// This stops the daemon, removes its unit, sealed credentials, tracked
+    /// Compose stacks, and state directories. Installed binaries, the
+    /// `homelab` user, and `<root>/deploy/` are preserved. There is no `--yes`
+    /// shortcut: an exact phrase and a final acknowledgment are required.
+    Wipe {
+        /// Print every action without changing the host.
+        #[arg(long)]
+        dry_run: bool,
+        /// Pass `-v` to `docker compose down` for tracked projects.
+        #[arg(long)]
+        include_volumes: bool,
+        /// Exact confirmation phrase, for scripted runs.
+        #[arg(long, value_name = "PHRASE")]
+        confirm: Option<String>,
+        /// Final acknowledgment that there is no undo, for scripted runs.
+        #[arg(long)]
+        i_know_there_is_no_undo: bool,
     },
 }
 

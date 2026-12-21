@@ -14,11 +14,18 @@ pub enum Reply {
     Confirm(bool),
 }
 
-#[derive(Default)]
 pub struct ScriptedPrompt {
     responses: VecDeque<Reply>,
     messages: Vec<String>,
     text_calls: Vec<(String, Option<String>)>,
+    confirm_labels: Vec<String>,
+    interactive: bool,
+}
+
+impl Default for ScriptedPrompt {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
 }
 
 impl ScriptedPrompt {
@@ -27,7 +34,15 @@ impl ScriptedPrompt {
             responses: responses.into(),
             messages: Vec::new(),
             text_calls: Vec::new(),
+            confirm_labels: Vec::new(),
+            interactive: true,
         }
+    }
+
+    pub fn new_non_interactive(responses: Vec<Reply>) -> Self {
+        let mut prompt = Self::new(responses);
+        prompt.interactive = false;
+        prompt
     }
 
     fn next(&mut self) -> Result<Reply> {
@@ -46,9 +61,17 @@ impl ScriptedPrompt {
             .find(|(label, _)| label.starts_with(label_prefix))
             .and_then(|(_, default)| default.clone())
     }
+
+    pub fn confirm_labels(&self) -> &[String] {
+        &self.confirm_labels
+    }
 }
 
 impl hl_cli::prompts::Prompt for ScriptedPrompt {
+    fn is_interactive(&self) -> bool {
+        self.interactive
+    }
+
     fn text(&mut self, label: &str, default: Option<&str>) -> Result<String> {
         self.text_calls
             .push((label.to_owned(), default.map(str::to_owned)));
@@ -88,6 +111,7 @@ impl hl_cli::prompts::Prompt for ScriptedPrompt {
     }
 
     fn confirm(&mut self, label: &str) -> Result<bool> {
+        self.confirm_labels.push(label.to_owned());
         match self.next()? {
             Reply::Confirm(value) => Ok(value),
             _ => bail!("expected confirm for {label}"),
@@ -104,7 +128,7 @@ pub fn add_script() -> ScriptedPrompt {
     ScriptedPrompt::new(vec![
         Reply::Select(1),
         Reply::Text("media".into()),
-        Reply::Text("jellyfin".into()),
+        Reply::Select(1),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),
@@ -166,6 +190,9 @@ pub fn initialized() -> Result<(TestEnv, VaultIdentity)> {
                 "restic-pass".to_owned(),
             )]),
             restic_repository: Some("local:/repo".to_owned()),
+        },
+        WizardEvent::AccessEmails {
+            emails: vec!["ops@example.com".to_owned()],
         },
     ];
     for event in events {

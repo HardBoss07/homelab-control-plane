@@ -43,7 +43,8 @@ pub fn sample_inspected() -> InspectedSource {
     source
 }
 
-pub fn answered_init_session() -> Result<WizardSession> {
+/// Returns an init session stopped at the final access-email step.
+pub fn pending_init_session() -> Result<WizardSession> {
     let mut session = WizardSession::start_init("init-test", 1_700_000_000);
     session.apply_event(
         WizardEvent::HostPrerequisitesVerified { verified: true },
@@ -86,6 +87,17 @@ pub fn answered_init_session() -> Result<WizardSession> {
         WizardEvent::AdminCredentials {
             secrets: BTreeMap::from([("RESTIC_PASSWORD".to_owned(), "pass".to_owned())]),
             restic_repository: Some("s3:https://example.com/bucket".to_owned()),
+        },
+        None,
+    )?;
+    Ok(session)
+}
+
+pub fn answered_init_session() -> Result<WizardSession> {
+    let mut session = pending_init_session()?;
+    session.apply_event(
+        WizardEvent::AccessEmails {
+            emails: vec!["ops@example.com".to_owned()],
         },
         None,
     )?;

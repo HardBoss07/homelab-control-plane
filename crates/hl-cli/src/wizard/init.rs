@@ -17,9 +17,11 @@ pub async fn next_event(
     data: &NodeInitData,
 ) -> Result<WizardEvent> {
     let event = match step {
-        WizardStep::HostPrerequisites => WizardEvent::HostPrerequisitesVerified {
-            verified: verify_prerequisites(prompt)?,
-        },
+        WizardStep::HostPrerequisites => {
+            let verified = verify_prerequisites(prompt)?;
+            crate::firewall::offer_rules(prompt)?;
+            WizardEvent::HostPrerequisitesVerified { verified }
+        }
         WizardStep::MasterKeyBackup => {
             let identity = crate::identity::load_identity(layout)?;
             prompt.message(&format!(
@@ -103,19 +105,22 @@ pub async fn next_event(
             secrets.insert(GITHUB_WEBHOOK_SECRET_KEY.to_owned(), webhook_secret);
 
             let repository = loop {
-                let candidate =
-                    prompt.text("Restic repository (blank to disable backups)", None)?;
+                let candidate = prompt.text(
+                    "Restic repository (for example /srv/homelab/backups/restic; \
+                     blank to disable backups)",
+                    None,
+                )?;
                 let candidate = candidate.trim();
                 if candidate.is_empty() {
                     break String::new();
                 }
-                if crate::util::valid_restic_repository(candidate) {
-                    break candidate.to_owned();
+                match hl_core::validation::validate_restic_repository(candidate) {
+                    Ok(()) => break candidate.to_owned(),
+                    Err(error) => prompt.message(&format!(
+                        "Invalid Restic repository: {error}. Use an absolute local path \
+                         or a local:, s3:, b2:, rest:, sftp:, rclone:, gs:, or azure: URI."
+                    ))?,
                 }
-                prompt.message(
-                    "Invalid Restic repository. Use a local path or a local:, s3:, b2:, \
-                     rest:, sftp:, rclone:, gs:, or azure: URI.",
-                )?;
             };
             if repository.is_empty() {
                 return Ok(WizardEvent::AdminCredentials {
@@ -123,12 +128,54 @@ pub async fn next_event(
                     restic_repository: None,
                 });
             }
+            crate::firewall::prepare_restic(prompt, &repository)?;
             let password = prompt.password("Restic repository password")?;
             secrets.insert("RESTIC_PASSWORD".to_owned(), password.to_string());
             return Ok(WizardEvent::AdminCredentials {
                 secrets,
                 restic_repository: Some(repository),
             });
+        }
+        WizardStep::AccessEmails => {
+            let emails = loop {
+                let input = prompt.text(
+                    "Operator email addresses allowed to reach the admin console \
+                     (comma-separated; blank to skip)",
+                    None,
+                )?;
+                let mut parsed = Vec::new();
+                let mut rejected: Option<(String, String)> = None;
+                for email in input.split(',') {
+                    let email = email.trim();
+                    if email.is_empty() {
+                        continue;
+                    }
+                    match hl_core::validation::validate_email(email) {
+                        Ok(()) => parsed.push(email.to_owned()),
+                        Err(error) => {
+                            rejected = Some((email.to_owned(), error.to_string()));
+                            break;
+                        }
+                    }
+                }
+                if let Some((email, error)) = rejected {
+                    prompt.message(&format!("Invalid email '{email}': {error}. Try again."))?;
+                    continue;
+                }
+                if parsed.is_empty() {
+                    prompt.message(
+                        "No emails provided. Cloudflare Zero Trust then allows any \
+                         account on the node domain to reach control.<domain>, which \
+                         is broader than an explicit email list.",
+                    )?;
+                    if prompt.confirm("Skip the email list and continue?")? {
+                        break Vec::new();
+                    }
+                    continue;
+                }
+                break parsed;
+            };
+            WizardEvent::AccessEmails { emails }
         }
         other => anyhow::bail!(
             "step {} does not belong to node initialization",

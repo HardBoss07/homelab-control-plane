@@ -15,6 +15,17 @@ pub fn valid_secret_key(key: &str) -> bool {
     hl_core::validation::is_valid_env_key(key)
 }
 
+/// Trims and validates a custom secret key name.
+#[must_use]
+pub fn parse_custom_secret_key(raw: &str) -> Option<String> {
+    let key = raw.trim();
+    if valid_secret_key(key) {
+        Some(key.to_owned())
+    } else {
+        None
+    }
+}
+
 /// Returns true for a local Restic path or a supported Restic backend URI.
 #[must_use]
 pub fn valid_restic_repository(repository: &str) -> bool {

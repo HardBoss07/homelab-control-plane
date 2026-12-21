@@ -1,24 +1,29 @@
 //! Read-only host checks reported by `hl-cli doctor`.
 
 use std::fs;
-use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use hl_core::PathLayout;
 
+use super::probe::status_code;
+pub(crate) use super::probe::{connect, exchange, first_line};
 /// Default loopback readiness probe served by `homelab-d`.
 pub fn default_health_addr() -> String {
     format!("127.0.0.1:{}", hl_core::WEB_CONSOLE_PORT)
 }
+/// Default Docker bridge address the internal console listener binds.
+pub const DEFAULT_INTERNAL_ADDR: &str = "172.17.0.1:8443";
 /// Default Docker bridge address the webhook listener binds.
 pub const DEFAULT_WEBHOOK_ADDR: &str = "172.17.0.1:8787";
+
+/// Returns the internal console address the daemon binds, honoring the
+/// `HOMELAB_WEB_INTERNAL_ADDR` environment override the same way the daemon
+/// does.
+pub fn default_internal_addr() -> String {
+    std::env::var("HOMELAB_WEB_INTERNAL_ADDR").unwrap_or_else(|_| DEFAULT_INTERNAL_ADDR.to_owned())
+}
 /// Installed daemon binary path checked by activation and doctor.
 pub const DAEMON_BINARY: &str = "/usr/local/bin/homelab-d";
-
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-const READ_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Outcome of one doctor check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,44 +170,27 @@ pub fn check_webhook_reachable(address: &str) -> Check {
     }
 }
 
-/// Sends one HTTP request bytes and returns the raw response.
-pub(crate) fn exchange(address: &str, request: &[u8]) -> Result<String, String> {
-    let mut stream = connect(address)?;
-    stream
-        .set_read_timeout(Some(READ_TIMEOUT))
-        .map_err(|error| error.to_string())?;
-    stream
-        .write_all(request)
-        .map_err(|error| error.to_string())?;
-    let mut response = String::new();
-    stream
-        .read_to_string(&mut response)
-        .map_err(|error| error.to_string())?;
-    Ok(response)
-}
-
-/// Returns the HTTP status line of a raw response.
-pub(crate) fn first_line(response: &str) -> String {
-    response
-        .lines()
-        .next()
-        .unwrap_or("no response")
-        .trim()
-        .to_owned()
-}
-
-fn connect(address: &str) -> Result<TcpStream, String> {
-    let addresses = address
-        .to_socket_addrs()
-        .map_err(|error| format!("invalid address: {error}"))?;
-    let mut last = "no resolved address".to_owned();
-    for socket in addresses {
-        match TcpStream::connect_timeout(&socket, CONNECT_TIMEOUT) {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last = format!("{socket}: {error}"),
-        }
+/// Checks that the internal console listener is up and that `/healthz` stays
+/// loopback-only. Doctor connects from the host, so the peer address is not
+/// loopback and the daemon must answer 403; a 403 therefore proves both that
+/// the listener is running and that the loopback guard is enforced.
+#[must_use]
+pub fn check_internal_health(address: &str) -> Check {
+    let request = format!("GET /healthz HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    match exchange(address, request.as_bytes()) {
+        Ok(response) if status_code(&response) == Some(403) => Check::pass(
+            "internal console guard",
+            format!(
+                "{address} is listening and rejects /healthz from non-loopback peers (403), \
+                 which also confirms the loopback guard is enforced"
+            ),
+        ),
+        Ok(response) => Check::fail(
+            "internal console guard",
+            format!("{address} returned {}", first_line(&response)),
+        ),
+        Err(error) => Check::fail("internal console guard", format!("{address}: {error}")),
     }
-    Err(last)
 }
 
 fn check_mode(path: &Path, expected: u32) -> Result<String, String> {

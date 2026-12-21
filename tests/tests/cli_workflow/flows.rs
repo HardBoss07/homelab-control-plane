@@ -217,7 +217,7 @@ async fn add_apply_confirmation_creates_stack_volume_directory() -> Result<()> {
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
         Reply::Text("media".into()),
-        Reply::Text("jellyfin".into()),
+        Reply::Select(1),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),

@@ -89,6 +89,16 @@ fn init_flow_journals_each_step_and_commits_atomically() -> Result<()> {
         },
         None,
     )?;
+    assert_eq!(
+        outcome,
+        StepOutcome::Advanced(Some(WizardStep::AccessEmails))
+    );
+    let outcome = session.apply_event(
+        WizardEvent::AccessEmails {
+            emails: vec!["ops@example.com".to_owned()],
+        },
+        None,
+    )?;
     assert_eq!(outcome, StepOutcome::Advanced(None));
     assert!(session.is_complete());
 
@@ -103,6 +113,10 @@ fn init_flow_journals_each_step_and_commits_atomically() -> Result<()> {
     assert_eq!(manifest.node.proxy_network, "proxy-net");
     assert!(manifest.backup.is_some());
     assert_eq!(manifest.ingress.cf_api_token_key, "CF_API_TOKEN");
+    assert_eq!(
+        manifest.ingress.access_emails,
+        vec!["ops@example.com".to_owned()]
+    );
 
     let vault = load_vault(env.layout(), &identity)?;
     assert_eq!(

@@ -14,6 +14,7 @@ pub enum WizardStep {
     TunnelSetup,
     TotpEnrollment,
     AdminCredentials,
+    AccessEmails,
     // AddStackFlow
     SourceSelection,
     ServiceSelection,
@@ -38,6 +39,7 @@ impl WizardStep {
             Self::TunnelSetup => "Tunnel setup",
             Self::TotpEnrollment => "TOTP enrollment",
             Self::AdminCredentials => "Admin credentials",
+            Self::AccessEmails => "Admin access emails",
             Self::SourceSelection => "Source selection",
             Self::ServiceSelection => "Service and port selection",
             Self::ExposureTier => "Exposure tier",
@@ -50,7 +52,7 @@ impl WizardStep {
 }
 
 /// Steps executed by `hl-cli init`.
-pub const INIT_NODE_STEPS: [WizardStep; 9] = [
+pub const INIT_NODE_STEPS: [WizardStep; 10] = [
     WizardStep::HostPrerequisites,
     WizardStep::MasterKeyBackup,
     WizardStep::NodeIdentity,
@@ -60,6 +62,7 @@ pub const INIT_NODE_STEPS: [WizardStep; 9] = [
     WizardStep::TunnelSetup,
     WizardStep::TotpEnrollment,
     WizardStep::AdminCredentials,
+    WizardStep::AccessEmails,
 ];
 
 /// Steps executed by `hl-cli add`.

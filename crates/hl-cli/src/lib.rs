@@ -3,11 +3,13 @@
 pub mod cli;
 pub mod commands;
 pub mod error;
+pub mod firewall;
 pub mod host_checks;
 pub mod identity;
 pub mod prompts;
 pub mod service_activation;
 pub mod util;
+pub mod wipe;
 pub mod wizard;
 
 use anyhow::Result;
@@ -44,10 +46,12 @@ pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> 
             webhook_test,
             webhook_addr,
             health_addr,
+            internal_addr,
         } => commands::doctor::run(
             &layout,
             &commands::doctor::DoctorOptions {
                 health_addr,
+                internal_addr,
                 webhook_addr,
                 webhook_test,
             },
@@ -75,5 +79,20 @@ pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> 
         CliCommand::Bootstrap { bundle, snapshot } => {
             commands::backup::bootstrap(&layout, prompt, &bundle, snapshot.as_deref()).await
         }
+        CliCommand::Wipe {
+            dry_run,
+            include_volumes,
+            confirm,
+            i_know_there_is_no_undo,
+        } => commands::wipe::run(
+            &layout,
+            prompt,
+            wipe::WipeOptions {
+                dry_run,
+                include_volumes,
+                confirm,
+                acknowledged: i_know_there_is_no_undo,
+            },
+        ),
     }
 }

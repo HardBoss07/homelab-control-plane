@@ -1,6 +1,7 @@
 //! `hl-cli doctor`: read-only host, secret, and endpoint readiness checks.
 
 pub mod checks;
+mod probe;
 pub mod webhook_test;
 
 use anyhow::{Result, bail};
@@ -12,6 +13,7 @@ use self::checks::Check;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DoctorOptions {
     pub health_addr: String,
+    pub internal_addr: String,
     pub webhook_addr: String,
     pub webhook_test: bool,
 }
@@ -20,6 +22,7 @@ impl Default for DoctorOptions {
     fn default() -> Self {
         Self {
             health_addr: checks::default_health_addr(),
+            internal_addr: checks::default_internal_addr(),
             webhook_addr: checks::DEFAULT_WEBHOOK_ADDR.to_owned(),
             webhook_test: false,
         }
@@ -56,6 +59,7 @@ pub fn collect_checks(layout: &PathLayout, options: &DoctorOptions) -> Vec<Check
         checks::check_identity(layout),
         checks::check_vault(layout),
         checks::check_health(&options.health_addr),
+        checks::check_internal_health(&options.internal_addr),
         checks::check_webhook_reachable(&options.webhook_addr),
         webhook_self_test(layout, options),
     ]

@@ -5,8 +5,8 @@ use std::net::TcpListener;
 
 use anyhow::Result;
 use hl_cli::commands::doctor::checks::{
-    CheckStatus, check_daemon_binary, check_health, check_identity, check_root, check_vault,
-    check_webhook_reachable,
+    CheckStatus, check_daemon_binary, check_health, check_identity, check_internal_health,
+    check_root, check_vault, check_webhook_reachable,
 };
 use hl_cli::commands::doctor::webhook_test;
 use hl_secrets::VaultIdentity;
@@ -120,6 +120,29 @@ fn health_check_accepts_only_a_200_response() -> Result<()> {
     let failed = check_health(&failing);
     assert_eq!(failed.status, CheckStatus::Fail);
     assert!(failed.detail.contains("503"));
+    Ok(())
+}
+
+#[test]
+fn internal_console_check_passes_only_when_healthz_is_guarded() -> Result<()> {
+    // Doctor dials the internal console address from the host, so the daemon
+    // must answer 403. A 403 proves the listener is up and the loopback-only
+    // guard is enforced; a 200 would mean /healthz leaked past the guard.
+    let guarded =
+        serve_once("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")?;
+    let check = check_internal_health(&guarded);
+    assert_eq!(check.status, CheckStatus::Pass);
+    assert!(check.detail.contains("403"));
+
+    let leaked = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok")?;
+    let failed = check_internal_health(&leaked);
+    assert_eq!(failed.status, CheckStatus::Fail);
+    assert!(failed.detail.contains("200"));
+
+    assert_eq!(
+        check_internal_health("127.0.0.1:1").status,
+        CheckStatus::Fail
+    );
     Ok(())
 }
 

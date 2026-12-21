@@ -2,20 +2,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use hl_core::{BYTES_PER_MIB, Manifest, PathLayout, atomic_write_str};
+use hl_core::{Manifest, PathLayout, atomic_write_str};
 use hl_docker::{
-    ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, invocation_for_stack,
-    override_file_path, render_compose_yaml, run_compose, standalone_file_path,
+    ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, ensure_bind_mount_dirs,
+    invocation_for_stack, override_file_path, render_compose_yaml, run_compose,
+    standalone_file_path,
 };
-use hl_ingress::{DriftStatus, check_local_drift};
 use hl_secrets::{StackEnvGuard, VaultData};
 
 use crate::identity::load_identity;
 use crate::prompts::Prompt;
 use crate::util::read_manifest;
 
+mod health;
 mod rollback;
 
+pub use health::run_status;
 pub use rollback::{checkout_commit, run_rollback};
 
 /// Summary of a local runtime reconciliation.
@@ -59,6 +61,7 @@ fn render_runtime_files(
     vault: &VaultData,
 ) -> Result<ApplyReport> {
     layout.ensure_base_dirs()?;
+    layout.ensure_acme_file()?;
     let mut stacks = Vec::new();
     let mut env_files = 0;
     let mut warnings = Vec::new();
@@ -141,64 +144,19 @@ pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: b
             ComposeStrategy::Standalone
         );
         let invocation = invocation_for_stack(layout, name, standalone);
+        let created = ensure_bind_mount_dirs(layout, &invocation)?;
+        if !created.is_empty() {
+            prompt.message(&format!(
+                "Created {} bind mount source director{} for stack '{name}'.",
+                created.len(),
+                if created.len() == 1 { "y" } else { "ies" }
+            ))?;
+        }
         run_compose(&invocation, ComposeAction::Up).await?;
         hl_secrets::remove_stack_env(layout, name)?;
         prompt.message(&format!("Started stack '{name}'."))?;
     }
-    Ok(())
-}
-
-/// Prints manifest, drift, and container health status.
-pub async fn run_status(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
-    let manifest = read_manifest(layout)?;
-    prompt.message(&format!(
-        "Node {} | {} | tailscale {}",
-        manifest.node.name, manifest.node.domain, manifest.node.tailscale_ip
-    ))?;
-    prompt.message(&format!("Stacks: {}", manifest.stacks.len()))?;
-
-    let drift = check_local_drift(layout, &manifest)?;
-    let drift_label = match &drift {
-        DriftStatus::InSync { .. } => "in sync",
-        DriftStatus::Missing { .. } => "missing",
-        DriftStatus::Drifted { .. } => "drifted",
-    };
-    prompt.message(&format!("Traefik dynamic.yml: {drift_label}"))?;
-    for name in manifest.stacks.keys() {
-        let previous = rollback::restore_candidate(layout, name).is_some();
-        prompt.message(&format!(
-            "  {name}: rollback snapshot {}",
-            if previous { "available" } else { "none" }
-        ))?;
-    }
-
-    let engine = match DockerEngine::connect_local() {
-        Ok(engine) => engine,
-        Err(error) => {
-            prompt.message(&format!("Docker Engine unavailable: {error}"))?;
-            return Ok(());
-        }
-    };
-    for name in manifest.stacks.keys() {
-        match engine.stack_metrics(name).await {
-            Ok(metrics) if metrics.is_empty() => {
-                prompt.message(&format!("  {name}: no containers"))?;
-            }
-            Ok(metrics) => {
-                for metric in metrics {
-                    prompt.message(&format!(
-                        "  {}: {} health={} cpu={:.1}% mem={} MiB",
-                        metric.name,
-                        metric.status,
-                        metric.health.as_deref().unwrap_or("none"),
-                        metric.cpu_percent,
-                        metric.memory_bytes / BYTES_PER_MIB
-                    ))?;
-                }
-            }
-            Err(error) => prompt.message(&format!("  {name}: {error}"))?,
-        }
-    }
+    health::print_health_summary(&engine, &manifest, prompt).await?;
     Ok(())
 }
 

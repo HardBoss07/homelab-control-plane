@@ -1,9 +1,16 @@
+use std::io::IsTerminal;
+
 use anyhow::{Context, Result};
 use inquire::{Confirm, MultiSelect, Password, Select, Text};
 use zeroize::Zeroizing;
 
 /// Terminal-independent prompt surface so commands can be tested with scripted answers.
 pub trait Prompt {
+    /// Returns false when prompts cannot read from an interactive terminal.
+    fn is_interactive(&self) -> bool {
+        true
+    }
+
     /// Asks for free text, optionally pre-filled with a default.
     fn text(&mut self, label: &str, default: Option<&str>) -> Result<String>;
 
@@ -34,6 +41,10 @@ pub trait Prompt {
 pub struct TerminalPrompt;
 
 impl Prompt for TerminalPrompt {
+    fn is_interactive(&self) -> bool {
+        std::io::stdin().is_terminal()
+    }
+
     fn text(&mut self, label: &str, default: Option<&str>) -> Result<String> {
         let mut prompt = Text::new(label);
         if let Some(default) = default {

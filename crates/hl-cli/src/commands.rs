@@ -7,3 +7,4 @@ pub mod plan;
 pub mod restore;
 pub mod secret;
 pub mod session;
+pub mod wipe;

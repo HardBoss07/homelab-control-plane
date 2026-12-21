@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use anyhow::{Context, Result};
 use hl_core::{BuildMode, Exposure, PathLayout, SourceType};
 use hl_inspect::InspectedSource;
@@ -7,6 +5,7 @@ use hl_wizard::{AddStackData, WizardEvent, WizardStep};
 
 use crate::prompts::Prompt;
 
+mod secrets;
 mod volumes;
 
 /// Converts the current add-stack step into a wizard event after prompting the user.
@@ -17,10 +16,10 @@ pub fn next_event(
     prompt: &mut dyn Prompt,
 ) -> Result<WizardEvent> {
     match step {
-        WizardStep::SourceSelection => source_selected(prompt),
+        WizardStep::SourceSelection => source_selected(prompt, layout),
         WizardStep::ServiceSelection => service_selected(data, layout, prompt),
         WizardStep::ExposureTier => exposure_selected(prompt),
-        WizardStep::ScopedSecrets => scoped_secrets(data, layout, prompt),
+        WizardStep::ScopedSecrets => secrets::scoped_secrets(data, layout, prompt),
         WizardStep::VolumeMapping => volumes::volume_mapping(data, layout, prompt),
         WizardStep::BackupHook => {
             let raw = prompt.text("Database dump pre-hook (blank to skip)", None)?;
@@ -47,7 +46,7 @@ pub fn next_event(
     }
 }
 
-fn source_selected(prompt: &mut dyn Prompt) -> Result<WizardEvent> {
+fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<WizardEvent> {
     let kinds = ["Git repository", "Vendored preset", "Container image"];
     let source_type = match pick(prompt, "Source type", &kinds)? {
         0 => SourceType::Git,
@@ -55,12 +54,23 @@ fn source_selected(prompt: &mut dyn Prompt) -> Result<WizardEvent> {
         _ => SourceType::Image,
     };
     let stack_name = prompt.text("Stack name", None)?;
-    let location_label = match source_type {
-        SourceType::Git => "Git repository URL",
-        SourceType::Preset => "Preset name",
-        SourceType::Image => "Container image reference",
+    let location = match source_type {
+        SourceType::Preset => {
+            let entries = hl_inspect::preset_catalog(&layout.presets_dir())?;
+            prompt.message(&hl_inspect::format_preset_list(&entries))?;
+            let names = entries
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect::<Vec<_>>();
+            let index = prompt.select("Preset", &names)?;
+            names
+                .get(index)
+                .cloned()
+                .context("selected preset was not in the preset catalog")?
+        }
+        SourceType::Git => prompt.text("Git repository URL", None)?,
+        SourceType::Image => prompt.text("Container image reference", None)?,
     };
-    let location = prompt.text(location_label, None)?;
     let build_mode = match source_type {
         SourceType::Git => {
             let modes = ["Build and push to ghcr.io", "Build locally on the node"];
@@ -142,45 +152,6 @@ fn exposure_selected(prompt: &mut dyn Prompt) -> Result<WizardEvent> {
         exposure,
         subdomain,
     })
-}
-
-fn scoped_secrets(
-    data: &AddStackData,
-    layout: &PathLayout,
-    prompt: &mut dyn Prompt,
-) -> Result<WizardEvent> {
-    let inspected = hl_wizard::inspected(data, layout)?;
-    let mut secrets = BTreeMap::new();
-    for key in &inspected.env_keys {
-        let value = prompt.password(&format!("Value for {key}"))?;
-        secrets.insert(key.clone(), value.to_string());
-    }
-
-    if inspected.env_keys.is_empty() && prompt.confirm("Does this stack need secrets?")? {
-        loop {
-            let raw = prompt.text("Secret key or KEY=VALUE (blank to finish)", None)?;
-            let raw = raw.trim();
-            if raw.is_empty() {
-                break;
-            }
-            let (key, inline_value) = match raw.split_once('=') {
-                Some((key, value)) => (key.trim(), Some(value)),
-                None => (raw, None),
-            };
-            if !crate::util::valid_secret_key(key) {
-                prompt.message(
-                    "Invalid secret key. Enter KEY then press Enter, or KEY=VALUE on one line.",
-                )?;
-                continue;
-            }
-            let value = match inline_value {
-                Some(value) => value.to_owned(),
-                None => prompt.password(&format!("Value for {key}"))?.to_string(),
-            };
-            secrets.insert(key.to_owned(), value);
-        }
-    }
-    Ok(WizardEvent::SecretsProvided { secrets })
 }
 
 fn pick(prompt: &mut dyn Prompt, label: &str, options: &[&str]) -> Result<usize> {

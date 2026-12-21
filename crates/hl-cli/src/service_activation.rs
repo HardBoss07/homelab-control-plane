@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
 use std::fs;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -153,6 +154,13 @@ pub fn activate(
         ))?;
     }
 
+    if crate::firewall::dropin_installed() {
+        prompt.message(
+            "A Restic write-access drop-in is installed; the systemd daemon-reload \
+             below applies it.",
+        )?;
+    }
+
     if is_root() {
         activate_root(identity, &paths, &manifest.node.tailscale_ip)?;
         verify_services()?;
@@ -166,7 +174,14 @@ pub fn activate(
             "TAILSCALE_IP={} is applied by the printed compose commands.",
             manifest.node.tailscale_ip
         ))?;
-        verify_interactive(prompt)?;
+        if std::io::stdin().is_terminal() {
+            verify_interactive(prompt)?;
+        } else {
+            prompt.message(
+                "Non-interactive session detected; skipping the interactive service \
+                 check. Run the commands above, then verify with `hl-cli doctor`.",
+            )?;
+        }
     }
     print_summary(manifest, prompt)
 }

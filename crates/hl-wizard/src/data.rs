@@ -39,6 +39,8 @@ pub struct NodeInitData {
     pub master_key_confirmed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restic_repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access_emails: Vec<String>,
     #[serde(skip)]
     pub totp_seed: Option<Zeroizing<Vec<u8>>>,
     #[serde(skip)]
@@ -61,6 +63,7 @@ impl fmt::Debug for NodeInitData {
             .field("prerequisites_verified", &self.prerequisites_verified)
             .field("master_key_confirmed", &self.master_key_confirmed)
             .field("restic_repository", &self.restic_repository)
+            .field("access_emails", &self.access_emails)
             .field("totp_enrolled", &self.totp_seed.is_some())
             .field("admin_secret_keys", &self.admin_secrets.keys())
             .finish()

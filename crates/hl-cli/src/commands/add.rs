@@ -22,8 +22,7 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
             "Resumed and committed the '{}' stack.",
             engine.session().flow_label()
         ))?;
-        let stack_name = stack_name(&engine);
-        return offer_apply(layout, prompt, &stack_name).await;
+        return offer_apply(layout, prompt).await;
     }
 
     let mut engine =
@@ -31,24 +30,23 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     wizard::drive(&mut engine, layout, prompt, Some(&vault)).await?;
     engine.commit(&identity)?;
     prompt.message("Stack committed to homelab.toml and the encrypted vault.")?;
-    let stack_name = stack_name(&engine);
-    offer_apply(layout, prompt, &stack_name).await
+    offer_apply(layout, prompt).await
 }
 
-fn stack_name(engine: &WizardEngine) -> String {
-    engine
-        .session()
-        .add_stack_data()
-        .and_then(|data| data.stack_name.clone())
-        .unwrap_or_else(|| "stack".to_owned())
-}
-
-async fn offer_apply(layout: &PathLayout, prompt: &mut dyn Prompt, stack_name: &str) -> Result<()> {
+async fn offer_apply(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+    if !prompt.is_interactive() {
+        prompt.message(
+            "Non-interactive session: skipping the apply prompt. Run `hl-cli apply` to start or restart services.",
+        )?;
+        return Ok(());
+    }
     if prompt.confirm_default(
-        &format!("Apply configuration and start {stack_name} now?"),
+        "Apply changes and start/restart affected services now?",
         true,
     )? {
         crate::commands::apply::run_apply(layout, prompt, false).await?;
+    } else {
+        prompt.message("Run `hl-cli apply` when you are ready to start or restart services.")?;
     }
     Ok(())
 }

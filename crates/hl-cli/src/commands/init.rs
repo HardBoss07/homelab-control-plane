@@ -56,6 +56,7 @@ fn finish(layout: &PathLayout, identity: &VaultIdentity, prompt: &mut dyn Prompt
     let manifest = read_manifest(layout)?;
     let vault = hl_secrets::load_vault(layout, identity)?;
     hl_ingress::finalize_core_ingress(layout, &manifest, &vault)?;
+    layout.ensure_acme_file()?;
     if is_root() {
         chown_homelab_root()?;
     }

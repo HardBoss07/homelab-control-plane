@@ -145,6 +145,13 @@ pub fn apply(
                 _ => None,
             };
         }
+        (WizardStep::AccessEmails, WizardEvent::AccessEmails { emails }) => {
+            for email in &emails {
+                hl_core::validation::validate_email(email.trim())
+                    .map_err(|error| WizardError::Validation(error.to_string()))?;
+            }
+            data.access_emails = emails.iter().map(|email| email.trim().to_owned()).collect();
+        }
         (step, event) => {
             return Err(WizardError::InvalidTransition(format!(
                 "event {} is not valid at step {}",

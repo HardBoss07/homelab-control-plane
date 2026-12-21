@@ -34,6 +34,9 @@ pub enum WizardEvent {
         secrets: BTreeMap<String, String>,
         restic_repository: Option<String>,
     },
+    AccessEmails {
+        emails: Vec<String>,
+    },
     SourceSelected {
         stack_name: String,
         source_type: SourceType,
@@ -85,6 +88,7 @@ impl WizardEvent {
             Self::TailscaleIp { .. } => "TailscaleIp",
             Self::TotpEnrollment { .. } => "TotpEnrollment",
             Self::AdminCredentials { .. } => "AdminCredentials",
+            Self::AccessEmails { .. } => "AccessEmails",
             Self::SourceSelected { .. } => "SourceSelected",
             Self::ServicesSelected { .. } => "ServicesSelected",
             Self::ExposureSelected { .. } => "ExposureSelected",

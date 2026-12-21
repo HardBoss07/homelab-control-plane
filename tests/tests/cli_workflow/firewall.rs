@@ -1,0 +1,150 @@
+//! Pure firewall and Restic preparation helpers in `hl-cli`.
+//!
+//! These tests exercise decision logic only; they never mutate the live
+//! `ufw` firewall or the host filesystem.
+
+use hl_cli::firewall::{
+    BRIDGE_GATEWAY, BRIDGE_POOL, MANAGED_ROOT, MESH_INTERFACE, RESTIC_DROPIN, WEBHOOK_PORT,
+    console_allowed, console_rule, dropin_content, internal_console_allowed, internal_console_rule,
+    local_path, missing_rules, needs_dropin, parse_status, prepare_commands, webhook_allowed,
+    webhook_rule,
+};
+
+const ACTIVE_STATUS: &str = "\
+Status: active
+
+To                         Action      From
+--                         ------      ----
+8443/tcp                   ALLOW       Anywhere
+172.17.0.1 8787            ALLOW       172.16.0.0/12
+172.17.0.1 8443            ALLOW       172.16.0.0/12
+";
+
+const EMPTY_STATUS: &str = "\
+Status: active
+
+To                         Action      From
+--                         ------      ----
+";
+
+#[test]
+fn rule_commands_match_documented_manual_workarounds() {
+    assert_eq!(
+        console_rule(),
+        "ufw allow in on tailscale0 to any port 8443 proto tcp"
+    );
+    assert_eq!(
+        webhook_rule(),
+        format!("ufw allow from {BRIDGE_POOL} to {BRIDGE_GATEWAY} port {WEBHOOK_PORT} proto tcp")
+    );
+    assert_eq!(
+        internal_console_rule(),
+        format!("ufw allow from {BRIDGE_POOL} to {BRIDGE_GATEWAY} port 8443 proto tcp")
+    );
+    assert!(console_rule().contains(MESH_INTERFACE));
+    assert!(console_rule().contains("8443"));
+    assert!(webhook_rule().contains(BRIDGE_GATEWAY));
+    assert!(webhook_rule().contains(BRIDGE_POOL));
+    assert!(internal_console_rule().contains(BRIDGE_GATEWAY));
+    assert!(internal_console_rule().contains(BRIDGE_POOL));
+    assert!(internal_console_rule().contains("8443"));
+}
+
+#[test]
+fn parse_status_reads_active_state_and_rule_lines() {
+    let status = parse_status(ACTIVE_STATUS);
+    assert!(status.active);
+    assert_eq!(status.rules.len(), 3);
+    let inactive =
+        parse_status("Status: inactive\n\nTo                         Action      From\n");
+    assert!(!inactive.active);
+    assert!(inactive.rules.is_empty());
+}
+
+#[test]
+fn covered_rules_report_no_missing_rules() {
+    let status = parse_status(ACTIVE_STATUS);
+    assert!(console_allowed(&status));
+    assert!(webhook_allowed(&status));
+    assert!(internal_console_allowed(&status));
+    assert!(missing_rules(&status).is_empty());
+}
+
+#[test]
+fn uncovered_rules_are_reported_with_exact_commands() {
+    let status = parse_status(EMPTY_STATUS);
+    assert!(!console_allowed(&status));
+    assert!(!webhook_allowed(&status));
+    assert!(!internal_console_allowed(&status));
+    assert_eq!(
+        missing_rules(&status),
+        vec![console_rule(), internal_console_rule(), webhook_rule()]
+    );
+}
+
+#[test]
+fn unrelated_allow_rules_do_not_satisfy_the_prerequisites() {
+    let status =
+        parse_status("Status: active\n\n8080/tcp                   ALLOW       Anywhere\n");
+    assert!(status.active);
+    assert!(!console_allowed(&status));
+    assert!(!webhook_allowed(&status));
+    assert!(!internal_console_allowed(&status));
+    assert_eq!(missing_rules(&status).len(), 3);
+}
+
+#[test]
+fn mesh_console_rule_does_not_satisfy_the_bridge_scope() {
+    // The Tailscale mesh rule alone must not count as bridge coverage: Traefik
+    // reaches the internal console listener through the Docker bridge gateway.
+    let status =
+        parse_status("Status: active\n\n8443/tcp                   ALLOW       Anywhere\n");
+    assert!(console_allowed(&status));
+    assert!(!internal_console_allowed(&status));
+    assert_eq!(
+        missing_rules(&status),
+        vec![internal_console_rule(), webhook_rule()]
+    );
+}
+
+#[test]
+fn local_path_extracts_only_absolute_local_targets() {
+    assert_eq!(
+        local_path("/mnt/backups/restic"),
+        Some("/mnt/backups/restic".to_owned())
+    );
+    assert_eq!(
+        local_path("local:/mnt/backups/restic"),
+        Some("/mnt/backups/restic".to_owned())
+    );
+    assert_eq!(local_path("s3:bucket/path"), None);
+    assert_eq!(local_path("yes"), None);
+    assert_eq!(local_path("local:relative/path"), None);
+}
+
+#[test]
+fn dropin_is_required_only_outside_the_managed_root() {
+    assert!(needs_dropin("local:/mnt/backups/restic"));
+    assert!(needs_dropin("/mnt/backups/restic"));
+    assert!(!needs_dropin("local:/srv/homelab/backups/restic"));
+    assert!(!needs_dropin(&format!(
+        "local:{MANAGED_ROOT}/backups/restic"
+    )));
+    assert!(!needs_dropin("s3:bucket/path"));
+    assert_eq!(
+        dropin_content("/mnt/backups/restic"),
+        "[Service]\nReadWritePaths=/mnt/backups/restic\n"
+    );
+    assert!(RESTIC_DROPIN.ends_with("restic-path.conf"));
+}
+
+#[test]
+fn prepare_commands_create_a_private_owned_directory() {
+    assert_eq!(
+        prepare_commands("/mnt/backups/restic"),
+        vec![
+            "install -d -m 0700 /mnt/backups/restic".to_owned(),
+            "chown homelab:homelab /mnt/backups/restic".to_owned(),
+        ]
+    );
+}
