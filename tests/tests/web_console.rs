@@ -28,6 +28,8 @@ mod restore;
 mod rollback;
 #[path = "web_console/security.rs"]
 mod security;
+#[path = "web_console/security_access.rs"]
+mod security_access;
 #[path = "web_console/sessions.rs"]
 mod sessions;
 #[path = "web_console/status.rs"]

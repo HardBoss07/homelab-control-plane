@@ -1,5 +1,6 @@
 //! Shared daemon context: manifest, state, audit, deployer, and credentials.
 
+mod access_emails;
 mod deploy;
 mod env;
 mod marks;
@@ -61,6 +62,7 @@ pub struct DaemonContext {
     backup_runner: Arc<dyn CommandRunner>,
     backup_interval: Duration,
     ephemeral: bool,
+    access_emails_warned: access_emails::AccessEmailsWarned,
 }
 
 impl std::fmt::Debug for DaemonContext {
@@ -104,6 +106,7 @@ impl DaemonContext {
             backup_runner: Arc::new(SystemRunner),
             backup_interval: Duration::from_secs(crate::scheduler::FALLBACK_BACKUP_INTERVAL_SECS),
             ephemeral: false,
+            access_emails_warned: access_emails::AccessEmailsWarned::default(),
         })
     }
 
@@ -131,13 +134,6 @@ impl DaemonContext {
     #[must_use]
     pub fn with_vault(mut self, vault: VaultData) -> Self {
         self.vault = Some(vault);
-        self
-    }
-
-    /// Enables remote Cloudflare drift reconciliation.
-    #[must_use]
-    pub fn with_cloudflare(mut self, runtime: CloudflareRuntime) -> Self {
-        self.cloudflare = Some(runtime);
         self
     }
 

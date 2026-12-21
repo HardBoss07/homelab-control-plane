@@ -14,6 +14,7 @@
     "tunnel-setup": "tunnel-setup",
     "totp-enrollment": "totp-enrollment",
     "admin-credentials": "admin-credentials",
+    "access-emails": "access-emails",
     "source-selection": "source-selected",
     "service-selection": "services-selected",
     "exposure-tier": "exposure-selected",
@@ -46,6 +47,9 @@
     "admin-credentials": [
       { name: "secrets", label: "Admin secrets (KEY=value per line)", type: "lines" },
       { name: "restic_repository", label: "Restic repository (optional)" }
+    ],
+    "access-emails": [
+      { name: "emails", label: "Operator emails allowed on the admin console (comma-separated)" }
     ],
     "source-selection": [
       { name: "stack_name", label: "Stack name" },

@@ -50,6 +50,13 @@ impl DaemonContext {
         )
     }
 
+    /// Enables remote Cloudflare drift reconciliation.
+    #[must_use]
+    pub fn with_cloudflare(mut self, runtime: CloudflareRuntime) -> Self {
+        self.cloudflare = Some(runtime);
+        self
+    }
+
     /// Enables per-operation vault decryption and drops any injected plaintext.
     ///
     /// Production always uses this so the daemon never caches decrypted secrets.

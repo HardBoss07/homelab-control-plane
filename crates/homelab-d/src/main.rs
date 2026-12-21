@@ -9,6 +9,10 @@ use homelab_d::{DaemonContext, DockerDeployer, WebState, ipc, scheduler};
 use tracing_subscriber::EnvFilter;
 
 const DEFAULT_WEBHOOK_ADDR: &str = "127.0.0.1:8787";
+/// Internal Docker-bridge console listener Traefik proxies to for
+/// `control.<domain>`. `deploy/core-ingress/compose.yml` pins
+/// `host.docker.internal` to this docker0 gateway address.
+const DEFAULT_WEB_INTERNAL_ADDR: &str = "172.17.0.1:8443";
 
 // Two worker threads handle the handful of concurrent webhook, IPC, and web
 // requests without reserving one runtime worker per host CPU on an idle box.
@@ -31,7 +35,18 @@ async fn main() -> Result<()> {
     let scheduler_task = scheduler::spawn(Arc::clone(&context));
     let ipc_task = tokio::spawn(serve_ipc(Arc::clone(&context)));
     let webhook_task = tokio::spawn(serve_webhook(Arc::clone(&context)));
-    let web_task = tokio::spawn(serve_web(Arc::clone(&context)));
+
+    // One WebState backs every console listener so TOTP replay state, bearer
+    // lockout, and wizard sessions stay consistent across the Tailscale,
+    // loopback, and Docker-bridge binds.
+    let web_state = Arc::new(WebState::new(Arc::clone(&context)));
+    if !web_state.token_configured() {
+        tracing::warn!(
+            "HOMELAB_WEB_TOKEN and vault key {WEB_API_TOKEN_KEY} are unset; every web request will be rejected"
+        );
+    }
+    let web_task = tokio::spawn(serve_web(Arc::clone(&web_state)));
+    let web_internal_task = tokio::spawn(serve_web_internal(Arc::clone(&web_state)));
 
     // Notify systemd once the listener tasks are spawned and start heartbeats.
     // A bind failure still exits the select below and triggers Restart=on-failure.
@@ -43,6 +58,7 @@ async fn main() -> Result<()> {
         result = ipc_task => result.context("IPC server stopped")??,
         result = webhook_task => result.context("webhook server stopped")??,
         result = web_task => result.context("web console stopped")??,
+        result = web_internal_task => result.context("internal web console stopped")??,
         _ = tokio::signal::ctrl_c() => {}
     }
 
@@ -94,8 +110,8 @@ async fn serve_webhook(context: Arc<DaemonContext>) -> Result<()> {
         .context("webhook server failed")
 }
 
-async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
-    let manifest = context.manifest_snapshot().await;
+async fn serve_web(state: Arc<WebState>) -> Result<()> {
+    let manifest = state.context().manifest_snapshot().await;
     let tailscale = manifest.node.tailscale_ip.trim();
     let default = if tailscale.is_empty() {
         format!("127.0.0.1:{WEB_CONSOLE_PORT}")
@@ -113,12 +129,6 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
         .await
         .with_context(|| format!("failed to bind web console on {address}"))?;
     tracing::info!(%address, "operator web console listening");
-    let state = Arc::new(WebState::new(context));
-    if !state.token_configured() {
-        tracing::warn!(
-            "HOMELAB_WEB_TOKEN and vault key {WEB_API_TOKEN_KEY} are unset; every web request will be rejected"
-        );
-    }
 
     let console = axum::serve(
         listener,
@@ -145,6 +155,35 @@ async fn serve_web(context: Arc<DaemonContext>) -> Result<()> {
         result = console => result.context("web console server failed"),
         result = health => result.context("health server failed"),
     }
+}
+
+/// Serves the operator console on the internal Docker-bridge address so the
+/// Traefik container can proxy `control.<domain>` to it.
+///
+/// The full console router is served; `/healthz` stays loopback-only because
+/// the handler rejects non-loopback peers, and every API route still requires
+/// the bearer `WEB_API_TOKEN`. Unverified `Cf-Access-*` headers are never
+/// trusted, so Cloudflare Access alone cannot unlock a mutating endpoint.
+async fn serve_web_internal(state: Arc<WebState>) -> Result<()> {
+    let address = std::env::var("HOMELAB_WEB_INTERNAL_ADDR")
+        .unwrap_or_else(|_| DEFAULT_WEB_INTERNAL_ADDR.to_owned());
+    let bind_address = homelab_d::net::parse_guarded_bind(&address, allow_non_private_bind())
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "HOMELAB_WEB_INTERNAL_ADDR {error}; bind a Docker bridge or loopback address or set HOMELAB_ALLOW_NON_PRIVATE_BIND=1"
+            )
+        })?;
+    let listener = tokio::net::TcpListener::bind(bind_address)
+        .await
+        .with_context(|| format!("failed to bind internal console listener on {address}"))?;
+    tracing::info!(%address, "internal web console listener for the Traefik proxy listening");
+
+    axum::serve(
+        listener,
+        homelab_d::web_router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .context("internal web console server failed")
 }
 
 async fn serve_ipc(context: Arc<DaemonContext>) -> Result<()> {

@@ -122,6 +122,31 @@ fn audit_log_appends_across_writes() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn access_emails_warning_fires_only_on_the_closed_transition() -> Result<()> {
+    let env = TestEnv::new()?;
+    let context = DaemonContext::new(
+        env.layout().clone(),
+        test_manifest(false),
+        std::sync::Arc::new(RecordingDeployer::default()),
+    )?
+    .use_ephemeral_secrets();
+
+    // While emails are configured nothing is reported.
+    assert!(!context.note_access_emails_state(false).await);
+
+    // Entering the closed state fires exactly once.
+    assert!(context.note_access_emails_state(true).await);
+    // Remaining closed does not repeat the warning on every reconcile tick.
+    assert!(!context.note_access_emails_state(true).await);
+
+    // Configuring emails again resets the tracker, so a later closure warns.
+    assert!(!context.note_access_emails_state(false).await);
+    assert!(context.note_access_emails_state(true).await);
+
+    Ok(())
+}
+
 #[test]
 fn corrupt_state_is_quarantined_and_backup_is_used() -> Result<()> {
     let env = TestEnv::new()?;

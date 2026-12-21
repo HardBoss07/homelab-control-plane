@@ -56,6 +56,10 @@ pub enum StepInput {
         #[serde(default)]
         restic_repository: Option<String>,
     },
+    AccessEmails {
+        #[serde(default)]
+        emails: String,
+    },
     SourceSelected {
         stack_name: String,
         source_type: SourceType,

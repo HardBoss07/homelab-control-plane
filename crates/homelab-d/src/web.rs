@@ -101,6 +101,12 @@ impl WebState {
         !self.token.is_empty()
     }
 
+    /// Returns the daemon context shared by every console listener.
+    #[must_use]
+    pub fn context(&self) -> &DaemonContext {
+        &self.context
+    }
+
     /// Returns the control plane layout.
     pub(crate) fn layout(&self) -> &PathLayout {
         self.context.layout()

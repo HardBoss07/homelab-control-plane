@@ -130,6 +130,21 @@ pub async fn reconcile_pass(context: &DaemonContext) -> DaemonResult<ReconcileSu
         ..ReconcileSummary::default()
     };
 
+    // An empty access_emails list leaves the admin console Access app without a
+    // policy, and Cloudflare then denies every request to it (fail-closed). The
+    // warning fires only on the transition so the reconcile loop does not repeat
+    // it every tick. The webhook app bypasses Access and keeps working.
+    if runtime.is_some()
+        && context
+            .note_access_emails_state(manifest.ingress.access_emails.is_empty())
+            .await
+    {
+        tracing::warn!(
+            "ingress.access_emails is empty: the Cloudflare Access admin console app has no policy and denies every request to https://{} until emails are configured; /webhooks stays reachable because it bypasses Access",
+            manifest.ingress.admin_hostname(&manifest.node.domain)
+        );
+    }
+
     if let Some(runtime) = runtime {
         let report = hl_ingress::reconcile(&runtime.client, &manifest, &runtime.tunnel_id).await?;
         summary.tunnel_rules = report.tunnel_rules;

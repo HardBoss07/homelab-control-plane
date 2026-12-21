@@ -173,6 +173,7 @@ fn template(step: Option<WizardStep>) -> Value {
         Some(WizardStep::AdminCredentials) => json!({
             "AdminCredentials": { "secrets": {}, "restic_repository": null }
         }),
+        Some(WizardStep::AccessEmails) => json!({ "AccessEmails": { "emails": "" } }),
         Some(WizardStep::SourceSelection) => json!({
             "SourceSelected": {
                 "stack_name": "",

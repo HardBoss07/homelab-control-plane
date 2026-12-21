@@ -38,6 +38,14 @@ impl StepInput {
                 secrets,
                 restic_repository,
             },
+            Self::AccessEmails { emails } => WizardEvent::AccessEmails {
+                emails: emails
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|email| !email.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+            },
             Self::SourceSelected {
                 stack_name,
                 source_type,
