@@ -1,10 +1,12 @@
 //! Compose rendering, Docker Compose lifecycle, and Docker Engine metrics.
 
+pub mod bind_mounts;
 pub mod compose_runner;
 pub mod engine;
 pub mod error;
 pub mod render;
 
+pub use bind_mounts::{BindSource, bind_sources, ensure_bind_mount_dirs, missing_bind_dirs};
 pub use compose_runner::{ComposeAction, ComposeInvocation, invocation_for_stack, run_compose};
 pub use engine::{ContainerMetrics, DockerEngine, cpu_percent};
 pub use error::{DockerError, DockerResult};

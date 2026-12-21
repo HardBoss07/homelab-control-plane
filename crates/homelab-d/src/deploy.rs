@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use hl_core::{BuildMode, PathLayout, StackConfig};
 use hl_docker::{
-    ComposeAction, ComposeInvocation, ComposeStrategy, choose_strategy, invocation_for_stack,
-    run_compose, write_stack_compose,
+    ComposeAction, ComposeInvocation, ComposeStrategy, choose_strategy, ensure_bind_mount_dirs,
+    invocation_for_stack, run_compose, write_stack_compose,
 };
 
 use crate::error::{DaemonError, DaemonResult};
@@ -85,6 +85,7 @@ impl StackDeployer for DockerDeployer {
         layout.ensure_stack_volume_dirs(stack_name, &stack.volumes)?;
         write_stack_compose(layout, stack_name, stack)?;
         let invocation = resolve_invocation(layout, stack_name, stack);
+        ensure_bind_mount_dirs(layout, &invocation)?;
         let compose: DaemonResult<()> = async {
             run_compose(&invocation, ComposeAction::Pull).await?;
             run_compose(&invocation, ComposeAction::Up).await?;

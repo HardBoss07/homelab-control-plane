@@ -1,7 +1,9 @@
 //! Docker Compose process helpers used by the deployer.
 
 use hl_core::{PathLayout, StackConfig};
-use hl_docker::{ComposeAction, ComposeInvocation, run_compose, write_stack_compose};
+use hl_docker::{
+    ComposeAction, ComposeInvocation, ensure_bind_mount_dirs, run_compose, write_stack_compose,
+};
 
 use super::{DeployOutcome, normalize_digest, resolve_invocation, unlink_stack_env_after_compose};
 use crate::error::{DaemonError, DaemonResult};
@@ -23,6 +25,7 @@ pub(super) async fn deploy_local(
     layout.ensure_stack_volume_dirs(stack_name, &stack.volumes)?;
     write_stack_compose(layout, stack_name, stack)?;
     let invocation = resolve_invocation(layout, stack_name, stack);
+    ensure_bind_mount_dirs(layout, &invocation)?;
     let compose: DaemonResult<()> = async {
         run_compose(&invocation, ComposeAction::Build).await?;
         run_compose(&invocation, ComposeAction::Up).await?;

@@ -8,6 +8,9 @@ pub enum DockerError {
     #[error("stack configuration is invalid: {0}")]
     InvalidStack(String),
 
+    #[error("refusing bind mount source {raw_source}: {reason}")]
+    BindMountRejected { raw_source: String, reason: String },
+
     #[error("failed to read or write {path}: {source}")]
     Io {
         path: PathBuf,

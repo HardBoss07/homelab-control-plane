@@ -7,7 +7,10 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use hl_core::{Manifest, PathLayout, StackConfig};
-use hl_docker::{ComposeStrategy, override_file_path, render_compose_yaml, standalone_file_path};
+use hl_docker::{
+    ComposeStrategy, missing_bind_dirs, override_file_path, render_compose_yaml,
+    standalone_file_path,
+};
 use hl_secrets::VaultData;
 use serde::Serialize;
 
@@ -35,6 +38,9 @@ pub struct StackPlan {
     pub compose_changed: bool,
     pub env_changed: bool,
     pub recreate: bool,
+    /// Bind source directories under the data root that are missing on the
+    /// host and that `apply` creates before `docker compose up`.
+    pub missing_bind_dirs: Vec<String>,
 }
 
 /// Builds the plan, optionally prints JSON, and returns the process exit code.
@@ -124,6 +130,15 @@ pub fn render(report: &PlanReport, json: bool) -> Result<String> {
         } else {
             lines.push(format!("  {}: up to date", stack.stack));
         }
+        if !stack.missing_bind_dirs.is_empty() {
+            lines.push(format!(
+                "    {} bind source dir(s) missing, apply will create",
+                stack.missing_bind_dirs.len()
+            ));
+            for dir in &stack.missing_bind_dirs {
+                lines.push(format!("      + {dir}"));
+            }
+        }
     }
     lines.push(if report.changed {
         "Plan: changes pending.".to_owned()
@@ -160,11 +175,17 @@ fn stack_plans(
         };
         let compose_changed = read(&target).as_deref() != Some(yaml.as_str());
         let env_changed = env_changed(layout, name, stack, vault)?;
+        // The rendered Compose file lives in the runtime stack directory, so
+        // that directory is the base for resolving relative bind sources.
+        let base_dir = target.parent().unwrap_or(Path::new("/"));
+        let missing_bind_dirs = missing_bind_dirs(layout, &yaml, base_dir)
+            .with_context(|| format!("failed to scan bind mounts for '{name}'"))?;
         plans.push(StackPlan {
             stack: name.clone(),
             compose_changed,
             env_changed,
             recreate: compose_changed || env_changed,
+            missing_bind_dirs,
         });
     }
     Ok(plans)
