@@ -219,14 +219,15 @@ sudo systemctl status homelab-d
 sudo docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 ```
 
-`homelab-d` reconciles `dynamic.yml`, Cloudflare Tunnel rules, proxied DNS `CNAME` records, and Cloudflare Access policies at the `ingress.reconcile_interval_secs` cadence (default 60 seconds). Traefik binds `${TAILSCALE_IP}:443:8443` on your Tailscale interface. Traefik forwards `https://control.<your-domain>/webhooks/{provider}` to `http://host.docker.internal:8787`.
+`homelab-d` reconciles `dynamic.yml`, Cloudflare Tunnel rules, proxied DNS `CNAME` records, and Cloudflare Access policies at the `ingress.reconcile_interval_secs` cadence (default 60 seconds). Traefik binds `${TAILSCALE_IP}:443:8443` on your Tailscale interface. Traefik forwards `https://control.<your-domain>/webhooks/{provider}` to `http://host.docker.internal:8787` and `https://control.<your-domain>/` to the internal console listener at `http://host.docker.internal:8443`.
 
-The shipped unit binds the webhook listener to `172.17.0.1:8787`, the `docker0` gateway. The Traefik service pins `host.docker.internal` to the same address. Port `8787` is not published on the LAN or the public interface. The bind guard accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` addresses.
+The shipped unit binds the webhook listener to `172.17.0.1:8787` and the internal console listener to `172.17.0.1:8443`, the `docker0` gateway. The Traefik service pins `host.docker.internal` to the same address. Ports `8787` and `8443` are not published on the LAN or the public interface. The bind guard accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` addresses.
 
-If the host firewall is enabled, admit only Docker bridge traffic to the webhook port:
+If the host firewall is enabled, admit only Docker bridge traffic to the webhook and console ports:
 
 ```bash
 sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8787 proto tcp
+sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8443 proto tcp
 ```
 
 If `docker0` uses a different subnet, change `HOMELAB_D_WEBHOOK_ADDR` in `/etc/systemd/system/homelab-d.service` and the `host.docker.internal` entry in `/srv/homelab/deploy/core-ingress/compose.yml` to match it. To disable the guard entirely, set `HOMELAB_ALLOW_NON_PRIVATE_BIND=1`. Do not use this override on a public host.
@@ -351,17 +352,26 @@ sudo -u homelab hl-cli status
 
 ## 7. Optional: Operator Web Console
 
-`homelab-d` serves a zero-build operator web console. By default, the console binds to your node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. The daemon accepts only loopback, Tailscale CGNAT (`100.64.0.0/10`), and Docker bridge (`172.16.0.0/12`) addresses. It rejects a LAN address and a wildcard address. To bind another address for troubleshooting, set `HOMELAB_ALLOW_NON_PRIVATE_BIND=1`. This override exposes the console beyond the Tailscale mesh.
+`homelab-d` serves a zero-build operator web console. The console is reachable two ways:
 
-1. From a device on your Tailscale network, open:
+- **Tailscale (private):** `http://<tailscale-ip>:8443`, bound by `HOMELAB_WEB_ADDR`.
+- **Cloudflare Access (public):** `https://control.<your-domain>/`, proxied by Traefik from the internal console listener at `http://host.docker.internal:8443`, bound by `HOMELAB_WEB_INTERNAL_ADDR`.
 
-```text
-http://<tailscale-ip>:8443
-```
+The daemon accepts only loopback, Tailscale CGNAT (`100.64.0.0/10`), and Docker bridge (`172.16.0.0/12`) addresses on both listeners. It rejects a LAN address and a wildcard address. To bind another address for troubleshooting, set `HOMELAB_ALLOW_NON_PRIVATE_BIND=1`. This override exposes the console beyond the Tailscale mesh.
 
+The public console sits behind a Cloudflare Access self-hosted application. The email allow list comes from `ingress.access_emails` in `homelab.toml`:
+
+- With emails configured, Access prompts for a one-time code sent to those addresses.
+- With `access_emails` empty, the reconciler creates **no Access policy** for the console app. Cloudflare then denies every request to `https://control.<your-domain>/` (fail-closed). The daemon logs one warning per transition into this state. Configure emails with `hl-cli` or set `ingress.access_emails` in `homelab.toml` and re-run reconciliation.
+
+`WEB_API_TOKEN` remains required on every mutating and sensitive console endpoint, even behind Cloudflare Access. The daemon does not verify `Cf-Access-Jwt-Assertion` tokens (RS256/JWKS verification is not implemented), so it never trusts unverified `Cf-Access-*` headers. Access alone cannot unlock an endpoint; paste the token in the header of the console page.
+
+1. From a device on your Tailscale network, open `http://<tailscale-ip>:8443`, or from anywhere, open `https://control.<your-domain>/` and complete the Cloudflare Access one-time code prompt.
 2. Paste the `WEB_API_TOKEN` generated during `hl-cli init` into the **API token** input in the header.
 3. Use the web console to inspect active routes, stream filtered logs, query `/srv/homelab/logs/events.jsonl`, check host OS pending updates, or trigger TOTP-gated rollbacks and Restic restores.
 4. Run the `init` wizard from the host with `sudo hl-cli init` before you use the web console. The web console does not create the master age identity. A web `init` start or commit request returns `400 Bad Request` with this instruction when `identity.key` does not exist.
+
+`GET /healthz` stays loopback-only on every listener. Requests from Tailscale, the Docker bridge, or the public proxy path receive `403 Forbidden`; only `http://127.0.0.1:8443/healthz` answers `200 OK`.
 
 ---
 

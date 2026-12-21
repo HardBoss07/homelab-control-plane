@@ -26,6 +26,11 @@ Environment=HOMELAB_ROOT=/srv/homelab
 # Bind the webhook listener to the docker0 gateway so Traefik can reach it.
 # The webhook guard permits loopback, Tailscale CGNAT, and 172.16.0.0/12 only.
 Environment=HOMELAB_D_WEBHOOK_ADDR=172.17.0.1:8787
+# Bind the internal console listener to the docker0 gateway so the Traefik
+# container can proxy control.<domain> to the operator web console. The same
+# guarded bind permits loopback, Tailscale CGNAT, and 172.16.0.0/12 only.
+# /healthz stays loopback-only and API routes keep requiring WEB_API_TOKEN.
+Environment=HOMELAB_WEB_INTERNAL_ADDR=172.17.0.1:8443
 Environment=HOMELAB_D_SOCKET=/run/homelab-d/homelab-d.sock
 Environment=RUST_LOG=info
 Environment=MALLOC_ARENA_MAX=2

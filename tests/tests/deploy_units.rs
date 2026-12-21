@@ -63,6 +63,22 @@ fn daemon_notifies_systemd_and_probes_readiness() -> Result<()> {
 }
 
 #[test]
+fn daemon_binds_traefik_proxy_listeners_on_docker_bridge() -> Result<()> {
+    let unit = systemd_unit()?;
+
+    // Traefik reaches the webhook and console through the docker0 gateway.
+    assert!(
+        unit.contains("Environment=HOMELAB_D_WEBHOOK_ADDR=172.17.0.1:8787"),
+        "webhook listener must bind the docker0 gateway:\n{unit}"
+    );
+    assert!(
+        unit.contains("Environment=HOMELAB_WEB_INTERNAL_ADDR=172.17.0.1:8443"),
+        "internal console listener must bind the docker0 gateway:\n{unit}"
+    );
+    Ok(())
+}
+
+#[test]
 fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/install.sh");
     let script =

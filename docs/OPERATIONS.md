@@ -260,7 +260,7 @@ sudo -u homelab hl-cli doctor
 sudo -u homelab hl-cli doctor --webhook-test
 ```
 
-`hl-cli doctor` checks the root layout, the `secrets/` mode, the daemon binary, the identity key mode, vault decryption, loopback `/healthz`, and webhook reachability. `--webhook-test` also signs a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from the vault and requires a `2xx` response. The command exits non-zero when a check fails.
+`hl-cli doctor` checks the root layout, the `secrets/` mode, the daemon binary, the identity key mode, vault decryption, loopback `/healthz`, the internal console listener guard, and webhook reachability. The internal console guard dials `HOMELAB_WEB_INTERNAL_ADDR` (default `172.17.0.1:8443`, override with `--internal-addr`) and requires a `403` from `/healthz`, which proves the Traefik-facing listener is up and the loopback-only guard is enforced. `--webhook-test` also signs a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from the vault and requires a `2xx` response. The command exits non-zero when a check fails.
 
 ## 5. Restore Drill
 
