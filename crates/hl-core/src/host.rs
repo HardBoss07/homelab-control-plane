@@ -1,5 +1,21 @@
 //! Host user and group lookups for container user mappings.
 
+/// Returns true when the current process runs with root privileges.
+///
+/// Reads the kernel task status instead of spawning `id`, so the check works
+/// in minimal containers and never blocks on process creation.
+#[must_use]
+pub fn process_is_root() -> bool {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find(|line| line.starts_with("Uid:"))
+                .map(str::to_owned)
+        })
+        .is_some_and(|line| line.split_whitespace().nth(1).is_some_and(|uid| uid == "0"))
+}
+
 /// Resolves a Unix user name to its numeric uid and gid.
 ///
 /// Returns `None` when the lookup is unsupported or the user does not exist.

@@ -19,6 +19,9 @@ pub enum CoreError {
 
     #[error("manifest validation failed: {0}")]
     Validation(String),
+
+    #[error("ACME storage {path} is owned by root; run `{fix}` to hand it to the homelab user")]
+    AcmeOwnership { path: PathBuf, fix: String },
 }
 
 /// Convenience result alias for `hl-core`.

@@ -26,6 +26,9 @@ pub const GITHUB_WEBHOOK_SECRET_KEY: &str = "GITHUB_WEBHOOK_SECRET";
 /// Vault key name holding the operator web console API token.
 pub const WEB_API_TOKEN_KEY: &str = "WEB_API_TOKEN";
 
+/// Name of the service account that owns the control plane runtime files.
+pub const HOMELAB_USER: &str = "homelab";
+
 /// Name of the shared external Docker network used by the reverse proxy.
 pub const PROXY_NETWORK: &str = "proxy-net";
 

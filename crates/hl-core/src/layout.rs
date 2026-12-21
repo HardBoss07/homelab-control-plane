@@ -1,5 +1,8 @@
+mod acme;
 mod base_dirs;
 mod volume_dirs;
+
+pub use acme::ACME_FILE_MODE;
 
 use std::path::{Path, PathBuf};
 

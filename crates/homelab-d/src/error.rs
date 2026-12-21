@@ -117,5 +117,11 @@ fn from_core(error: hl_core::CoreError) -> IpcFailure {
         hl_core::CoreError::TomlSerialize(error) => IpcFailure::Protocol {
             detail: error.to_string(),
         },
+        hl_core::CoreError::AcmeOwnership { path, fix } => IpcFailure::Operation {
+            detail: format!(
+                "ACME storage {} is owned by root; run `{fix}` to hand it to the homelab user",
+                path.display()
+            ),
+        },
     }
 }

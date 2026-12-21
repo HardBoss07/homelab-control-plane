@@ -15,7 +15,7 @@ pub use constants::{
     BYTES_PER_GIB, BYTES_PER_MIB, COMPOSE_OVERRIDE_FILE_NAME, COMPOSE_STANDALONE_FILE_NAME,
     COMPOSE_UP_FLAGS, DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY,
     DEFAULT_CF_TUNNEL_ID_KEY, DEFAULT_CF_ZONE_ID_KEY, DEFAULT_LOG_LINES, GITHUB_WEBHOOK_SECRET_KEY,
-    JOURNAL_ARCHIVE_SUFFIX, JOURNAL_FILE_NAME, JOURNAL_MAX_BYTES, MAX_LOG_LINES,
+    HOMELAB_USER, JOURNAL_ARCHIVE_SUFFIX, JOURNAL_FILE_NAME, JOURNAL_MAX_BYTES, MAX_LOG_LINES,
     MAX_LOG_SEARCH_LEN, MAX_LOG_WINDOW_LEN, MIN_LOG_WINDOW_LEN, MIN_REDACTABLE_SECRET_LEN,
     PROXY_NETWORK, RANDOM_ID_BYTES, SEVERITY_COLUMN_WIDTH, SHALLOW_CLONE_DEPTH, STACK_COLUMN_WIDTH,
     TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
@@ -24,8 +24,10 @@ pub use constants::{
 pub use error::CoreError;
 pub use fs_atomic::{atomic_write, atomic_write_secret, atomic_write_str, sha256_hex};
 pub use git::{is_object_id, validate_revision};
-pub use host::user_uid_gid;
-pub use layout::{DEFAULT_RUNTIME_ENV_DIR, PathLayout, RUNTIME_ENV_DIR_MODE, SECRETS_DIR_MODE};
+pub use host::{process_is_root, user_uid_gid};
+pub use layout::{
+    ACME_FILE_MODE, DEFAULT_RUNTIME_ENV_DIR, PathLayout, RUNTIME_ENV_DIR_MODE, SECRETS_DIR_MODE,
+};
 pub use manifest::Manifest;
 pub use manifest::load_manifest;
 pub use manifest::route::{Exposure, RouteConfig};

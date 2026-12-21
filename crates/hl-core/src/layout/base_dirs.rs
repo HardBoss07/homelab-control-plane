@@ -56,15 +56,6 @@ impl PathLayout {
             path: cloudflared,
             source,
         })?;
-        let acme_json = self.acme_dir().join("acme.json");
-        if acme_json.exists() {
-            fs::set_permissions(&acme_json, fs::Permissions::from_mode(0o600)).map_err(
-                |source| CoreError::Io {
-                    path: acme_json,
-                    source,
-                },
-            )?;
-        }
 
         Ok(())
     }
