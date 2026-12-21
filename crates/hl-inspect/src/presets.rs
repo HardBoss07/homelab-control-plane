@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use hl_core::Exposure;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{InspectError, InspectResult};
@@ -49,6 +50,12 @@ pub struct Preset {
     pub env_templates: Vec<PresetEnvTemplate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_hook: Option<String>,
+    /// Recommended exposure tier shown to operators during onboarding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended_exposure: Option<Exposure>,
+    /// Secrets the preset asks the operator to supply or generate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<PresetSecretSpec>,
 }
 
 impl Preset {
@@ -97,13 +104,24 @@ impl Preset {
                 self.name
             )));
         }
+        catalog::validate_preset_secrets(&self.name, &self.secrets, &self.env_templates)?;
         Ok(())
     }
 }
 
 mod builtin;
+mod catalog;
+mod password;
 
 pub use builtin::builtin_presets;
+pub use catalog::{
+    PresetCatalogEntry, PresetPath, PresetSecretSpec, builtin_preset_catalog, find_preset_entry,
+    format_preset_list, preset_catalog,
+};
+pub use password::{
+    GENERATED_PASSWORD_LENGTH, MIN_RECOMMENDED_SECRET_LENGTH, SAFE_PASSWORD_ALPHABET,
+    generate_preset_password, generate_safe_password, secret_strength_warning,
+};
 
 /// Loads custom preset TOML files from `dir`, sorted by filename.
 pub fn load_custom_presets(dir: &Path) -> InspectResult<Vec<Preset>> {

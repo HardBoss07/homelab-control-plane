@@ -1,6 +1,10 @@
 //! Built-in preset catalog.
 
+use hl_core::Exposure;
+
 use super::{Preset, PresetEnvTemplate, PresetVolume};
+
+mod secrets;
 
 /// Returns the built-in preset catalog.
 #[must_use]
@@ -25,6 +29,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             ],
             env_templates: nextcloud_env_templates(),
             backup_hook: None,
+            recommended_exposure: Some(Exposure::Public),
+            secrets: secrets::nextcloud_secrets(),
         },
         Preset {
             name: "jellyfin".into(),
@@ -38,6 +44,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             ],
             env_templates: Vec::new(),
             backup_hook: None,
+            recommended_exposure: Some(Exposure::Tailscale),
+            secrets: secrets::jellyfin_secrets(),
         },
         Preset {
             name: "vaultwarden".into(),
@@ -48,6 +56,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             volumes: vec![volume("data", "/data", 0, 0)],
             env_templates: Vec::new(),
             backup_hook: None,
+            recommended_exposure: Some(Exposure::Public),
+            secrets: secrets::vaultwarden_secrets(),
         },
         Preset {
             name: "portainer".into(),
@@ -58,6 +68,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             volumes: vec![volume("data", "/data", 0, 0)],
             env_templates: Vec::new(),
             backup_hook: None,
+            recommended_exposure: Some(Exposure::Tailscale),
+            secrets: secrets::portainer_secrets(),
         },
         Preset {
             name: "immich".into(),
@@ -79,6 +91,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             ],
             env_templates: Vec::new(),
             backup_hook: Some("pg_dump -U immich immich".into()),
+            recommended_exposure: Some(Exposure::Tailscale),
+            secrets: secrets::immich_secrets(),
         },
         Preset {
             name: "forgejo".into(),
@@ -89,6 +103,8 @@ pub fn builtin_presets() -> Vec<Preset> {
             volumes: vec![volume("data", "/data", 1000, 1000)],
             env_templates: Vec::new(),
             backup_hook: None,
+            recommended_exposure: Some(Exposure::Tailscale),
+            secrets: secrets::forgejo_secrets(),
         },
     ]
 }
