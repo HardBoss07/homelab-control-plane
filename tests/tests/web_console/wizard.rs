@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::http::StatusCode;
 use hl_secrets::VaultIdentity;
 use homelab_tests::TestEnv;
@@ -137,5 +137,52 @@ async fn wizard_requires_bearer_and_journals_each_step() -> Result<()> {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(aborted["discarded"], true);
     assert!(hl_wizard::list_pending_transactions(env.layout())?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_active_session_conflicts_before_any_journal_scan() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    let (status, started) = call(
+        &app,
+        request(
+            "POST",
+            "/api/wizard",
+            Some("test-token"),
+            Some(json!({ "flow": "add" })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let id = started["session_id"]
+        .as_str()
+        .context("session id missing")?;
+    assert!(
+        !hl_wizard::list_pending_transactions(env.layout())?.is_empty(),
+        "a started session must be journaled for crash recovery"
+    );
+
+    // Remove the journal so the transaction is no longer pending on disk.
+    // Resuming the live session must still conflict, which only holds when
+    // the in-memory check short-circuits before the journal scan and engine
+    // load, so a rejected resume cannot mint a pending TOTP seed.
+    for entry in std::fs::read_dir(env.layout().transactions_dir())? {
+        std::fs::remove_file(entry?.path())?;
+    }
+
+    let (status, body) = call(
+        &app,
+        request(
+            "POST",
+            "/api/wizard/resume",
+            Some("test-token"),
+            Some(json!({ "id": id })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "wizard_session_active");
     Ok(())
 }

@@ -48,6 +48,17 @@ pub(crate) async fn resume(
     if id.is_empty() {
         return Err(ApiError::validation("id", "a session id is required"));
     }
+    // Fail fast when the id is already live in memory. Scanning the journal
+    // directory and loading an engine first would let `describe` mint a
+    // pending TOTP seed for a session that can never be resumed. The
+    // locked contains-plus-insert below stays as defense in depth against
+    // a concurrent resume that lands in between.
+    if state.wizards.lock().await.contains(&id, now_unix()) {
+        return Err(ApiError::conflict(
+            "wizard_session_active",
+            format!("wizard session '{id}' is already active"),
+        ));
+    }
     let pending = list_pending(state.layout()).await?;
     let entry = pending
         .iter()
