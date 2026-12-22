@@ -1,0 +1,107 @@
+//! Stack inventory listing and TOTP-confirmed stack removal.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path as RoutePath, State};
+use axum::http::HeaderMap;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{ApiError, WebState, actor_header, verify_totp};
+use crate::audit::{AuditEvent, AuditKind};
+use crate::error::DaemonError;
+
+pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Value>, ApiError> {
+    let manifest = state.context.manifest_snapshot().await;
+    let stacks: Vec<Value> = manifest
+        .stacks
+        .iter()
+        .map(|(name, config)| {
+            json!({
+                "name": name,
+                "source_type": config.source_type,
+                "repo": config.repo,
+                "branch": config.branch,
+                "preset": config.preset,
+                "image": config.image,
+                "build_mode": config.build_mode,
+                "auto_deploy": config.auto_deploy,
+                "secret_keys": config.secrets,
+                "route_count": config.routes.len(),
+                "volume_count": config.volumes.len(),
+                "backup_hook": config.backup.as_ref().and_then(|b| b.pre_hook.as_ref()),
+                "update_mode": config.update.mode,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "stacks": stacks })))
+}
+
+/// Body of `POST /api/stacks/{stack}/remove`.
+#[derive(Debug, Deserialize)]
+pub(super) struct RemoveRequest {
+    /// Current operator TOTP code; removal is destructive.
+    code: String,
+    /// Must exactly match the stack name in the path.
+    confirm: String,
+}
+
+pub(super) async fn remove(
+    State(state): State<Arc<WebState>>,
+    RoutePath(stack): RoutePath<String>,
+    headers: HeaderMap,
+    Json(body): Json<RemoveRequest>,
+) -> Result<Json<Value>, ApiError> {
+    hl_core::validation::validate_stack_name(&stack)
+        .map_err(|error| ApiError::validation("stack", error.to_string()))?;
+    if body.confirm != stack {
+        return Err(ApiError::validation(
+            "confirm",
+            "confirm must exactly match the stack name in the path",
+        ));
+    }
+    let manifest = state.context.manifest_snapshot().await;
+    let config = manifest
+        .stacks
+        .get(&stack)
+        .cloned()
+        .ok_or_else(|| DaemonError::UnknownStack(stack.clone()))?;
+    verify_totp(&state, &body.code).await?;
+
+    // Stop containers first so a failed compose down never rewrites the manifest.
+    let invocation = crate::deploy::resolve_invocation(state.layout(), &stack, &config);
+    hl_docker::run_compose(&invocation, hl_docker::ComposeAction::Down)
+        .await
+        .map_err(ApiError::from)?;
+
+    let mut updated = (*manifest).clone();
+    updated.stacks.remove(&stack);
+    updated
+        .validate()
+        .map_err(|error| ApiError::validation("stack", error.to_string()))?;
+    let text = updated
+        .to_toml_string()
+        .map_err(|error| ApiError::from(DaemonError::Core(error)))?;
+    let layout = state.layout().clone();
+    let path = layout.manifest_path();
+    tokio::task::spawn_blocking(move || hl_core::atomic_write_str(&path, &text))
+        .await
+        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+        .map_err(ApiError::from)?;
+    hl_secrets::remove_stack_env(&layout, &stack).map_err(ApiError::from)?;
+
+    let actor = actor_header(&headers);
+    state.context.refresh_manifest().await;
+    state.context.audit().append(
+        &AuditEvent::new(
+            AuditKind::StackRemoved,
+            Some(stack.clone()),
+            format!("removed stack '{stack}' and stopped its containers"),
+        )
+        .with_actor(&actor),
+    )?;
+    Ok(Json(
+        json!({ "stack": stack, "removed": true, "actor": actor }),
+    ))
+}

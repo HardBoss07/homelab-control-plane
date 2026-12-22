@@ -7,17 +7,33 @@ use axum::middleware;
 use axum::routing::{get, post};
 
 use super::{
-    WebState, authorize, health, journal, logs, os_updates, restore, rollback, routes, status,
-    update, wizard,
+    WebState, apply, authorize, backup, doctor, health, journal, lifecycle, logs, os_updates, plan,
+    presets, restore, rollback, routes, secrets, stacks, status, structured, update, wizard,
 };
 
 pub fn build(state: Arc<WebState>) -> Router {
     let api = Router::new()
         .route("/api/wizard", post(wizard::start))
+        .route("/api/wizard/pending", get(wizard::pending))
+        .route("/api/wizard/resume", post(wizard::resume))
         .route("/api/wizard/{id}", get(wizard::inspect_session))
         .route("/api/wizard/{flow}/step", post(wizard::submit))
         .route("/api/wizard/{id}/commit", post(wizard::commit))
         .route("/api/wizard/{id}/abort", post(wizard::abort))
+        .route("/api/stacks", get(stacks::list))
+        .route("/api/stacks/{stack}/remove", post(stacks::remove))
+        .route("/api/presets", get(presets::list))
+        .route("/api/presets/password", post(presets::generate))
+        .route("/api/plan", get(plan::build))
+        .route("/api/apply", post(apply::apply))
+        .route("/api/doctor", get(doctor::run))
+        .route("/api/secrets", get(secrets::list))
+        .route("/api/secrets/set", post(secrets::set))
+        .route("/api/secrets/rotate", post(secrets::rotate))
+        .route("/api/backup", post(backup::run))
+        .route("/api/stacks/{stack}/start", post(lifecycle::start))
+        .route("/api/stacks/{stack}/stop", post(lifecycle::stop))
+        .route("/api/stacks/{stack}/restart", post(lifecycle::restart))
         .route("/api/routes", get(routes::list))
         .route("/api/logs", get(logs::snapshot))
         .route("/api/logs/stream", get(logs::stream))
@@ -28,7 +44,8 @@ pub fn build(state: Arc<WebState>) -> Router {
         .route("/api/restore/{stack}", post(restore::apply))
         .route("/api/rollback/{stack}", post(rollback::apply))
         .route("/api/update/{stack}", post(update::apply))
-        .layer(middleware::from_fn_with_state(state.clone(), authorize));
+        .layer(middleware::from_fn_with_state(state.clone(), authorize))
+        .layer(middleware::from_fn(structured::structured_errors));
 
     Router::new()
         .route("/healthz", get(health::handle))

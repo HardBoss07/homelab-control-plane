@@ -22,6 +22,10 @@ mod log_snapshot_utf8;
 mod log_stream_perf;
 #[path = "web_console/logs.rs"]
 mod logs;
+#[path = "web_console/parity.rs"]
+mod parity;
+#[path = "web_console/parity_secrets.rs"]
+mod parity_secrets;
 #[path = "web_console/restore.rs"]
 mod restore;
 #[path = "web_console/rollback.rs"]
@@ -30,6 +34,8 @@ mod rollback;
 mod security;
 #[path = "web_console/security_access.rs"]
 mod security_access;
+#[path = "web_console/security_ui.rs"]
+mod security_ui;
 #[path = "web_console/sessions.rs"]
 mod sessions;
 #[path = "web_console/status.rs"]

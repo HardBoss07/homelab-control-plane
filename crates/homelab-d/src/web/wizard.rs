@@ -1,5 +1,6 @@
 //! JSON endpoints wrapping the shared `hl-wizard` state machine.
 
+mod pending;
 mod step;
 
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 use super::{ApiError, WebState};
 use crate::clock::now_unix;
 
+pub(super) use pending::{pending, resume};
 pub(crate) use step::submit;
 
 /// Request body for starting a wizard flow.
@@ -81,7 +83,9 @@ pub(super) async fn commit(
     }
     let identity = hl_secrets::load_identity(state.layout())
         .map_err(|error| ApiError::from(crate::error::DaemonError::Secrets(error)))?;
+    let vault_guard = state.vault_lock.lock().await;
     engine.commit(&identity)?;
+    drop(vault_guard);
     state.totp_seeds.lock().await.remove(&id);
     Ok(Json(json!({ "session_id": id, "committed": true })))
 }
@@ -101,7 +105,7 @@ pub(super) async fn abort(
     Ok(Json(json!({ "session_id": id, "discarded": true })))
 }
 
-async fn describe(
+pub(super) async fn describe(
     state: &WebState,
     id: &str,
     engine: &mut WizardEngine,

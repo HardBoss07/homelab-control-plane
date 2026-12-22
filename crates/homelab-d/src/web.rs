@@ -1,32 +1,43 @@
 //! Tailscale-bound operator console: JSON wizard, routes, logs, and rollback.
 
+mod api_error;
+mod apply;
 mod auth_state;
+mod backup;
+mod doctor;
 mod health;
 mod journal;
+mod lifecycle;
 mod logs;
+mod plan;
+mod presets;
 mod redact;
 mod restore;
 mod rollback;
 mod router;
 mod routes;
+mod secrets;
 pub mod sessions;
+mod stacks;
 mod status;
+mod structured;
 mod update;
 mod wizard;
 
+pub(crate) use api_error::ApiError;
 pub use health::loopback_router as health_router;
 pub use router::build as router;
+pub use structured::structured_errors;
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hl_core::{PathLayout, WEB_API_TOKEN_KEY};
 use hl_secrets::TotpGuard;
-use serde_json::json;
 use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
 use zeroize::Zeroizing;
@@ -49,6 +60,7 @@ pub struct WebState {
     pub(crate) wizards: Mutex<sessions::WizardSessions>,
     pub(crate) totp_seeds: Mutex<sessions::TotpSeeds>,
     pub(crate) totp_guard: TotpGuard,
+    pub(crate) vault_lock: Mutex<()>,
     auth_failures: AuthFailureStore,
 }
 
@@ -91,6 +103,7 @@ impl WebState {
             wizards: Mutex::new(sessions::WizardSessions::default()),
             totp_seeds: Mutex::new(sessions::TotpSeeds::default()),
             totp_guard,
+            vault_lock: Mutex::new(()),
             auth_failures,
         }
     }
@@ -153,6 +166,25 @@ fn bearer(request: &Request) -> Option<String> {
         .map(|value| value.trim().to_owned())
 }
 
+/// Reads the `X-Homelab-Actor` header, stripping control characters and
+/// capping the result at 64 characters.
+pub(crate) fn actor_header(headers: &HeaderMap) -> String {
+    let cleaned: String = headers
+        .get("x-homelab-actor")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("web")
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(64)
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        "web".to_owned()
+    } else {
+        cleaned.to_owned()
+    }
+}
+
 /// Verifies an operator TOTP code against the encrypted admin seed.
 pub(crate) async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiError> {
     // Identity and seed loads do file reads plus age decryption, so they run
@@ -176,67 +208,4 @@ pub(crate) async fn verify_totp(state: &WebState, code: &str) -> Result<(), ApiE
             crate::clock::now_unix(),
         )
         .map_err(|error| ApiError::forbidden(format!("TOTP verification failed: {error}")))
-}
-
-/// Error body returned to the console with a stable JSON shape.
-pub(crate) struct ApiError {
-    status: StatusCode,
-    message: String,
-}
-
-impl ApiError {
-    pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        Self {
-            status,
-            message: message.into(),
-        }
-    }
-
-    pub(crate) fn not_found(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::NOT_FOUND, message)
-    }
-
-    pub(crate) fn bad_request(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, message)
-    }
-
-    pub(crate) fn forbidden(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::FORBIDDEN, message)
-    }
-}
-
-impl From<DaemonError> for ApiError {
-    fn from(error: DaemonError) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-    }
-}
-
-impl From<hl_ipc::StorageError> for ApiError {
-    fn from(error: hl_ipc::StorageError) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-    }
-}
-
-impl From<hl_wizard::WizardError> for ApiError {
-    fn from(error: hl_wizard::WizardError) -> Self {
-        Self::bad_request(error.to_string())
-    }
-}
-
-impl From<hl_secrets::SecretsError> for ApiError {
-    fn from(error: hl_secrets::SecretsError) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-    }
-}
-
-impl From<hl_ingress::IngressError> for ApiError {
-    fn from(error: hl_ingress::IngressError) -> Self {
-        Self::bad_request(error.to_string())
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        (self.status, Json(json!({ "error": self.message }))).into_response()
-    }
 }

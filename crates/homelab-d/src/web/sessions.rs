@@ -50,6 +50,12 @@ impl WizardSessions {
         Ok(())
     }
 
+    /// Returns true when a live session with this id is stored.
+    pub fn contains(&mut self, id: &str, now: u64) -> bool {
+        self.evict(now);
+        self.entries.contains_key(id)
+    }
+
     /// Returns a live session, refreshing its idle timer.
     pub fn get_mut(&mut self, id: &str, now: u64) -> Option<&mut WizardEngine> {
         self.evict(now);
