@@ -2,15 +2,15 @@
 
 This runbook covers upgrades, rollbacks, and uninstallation for one host. It assumes the default layout:
 
-| Item                 | Path                                                |
-| :------------------- | :-------------------------------------------------- |
-| Control plane root   | `/srv/homelab`                                      |
-| Manifest             | `/srv/homelab/config/homelab.toml`                  |
-| Secrets              | `/srv/homelab/secrets`                              |
-| Binaries             | `/usr/local/bin/homelab-d`, `/usr/local/bin/hl-cli` |
-| Unit                 | `/etc/systemd/system/homelab-d.service`             |
-| Sealed identity      | `/etc/credstore.encrypted/homelab-age.cred`         |
-| Ingress compose file | `/srv/homelab/deploy/core-ingress/compose.yml`      |
+| Item                 | Path                                                                                                                                                                                                       |
+| :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Control plane root   | `/srv/homelab`                                                                                                                                                                                             |
+| Manifest             | `/srv/homelab/config/homelab.toml`                                                                                                                                                                         |
+| Secrets              | `/srv/homelab/secrets`                                                                                                                                                                                     |
+| Binaries             | `/usr/local/bin/homelab-d`, `/usr/local/bin/hl-cli`, `/usr/local/bin/hl-tui`, `/usr/local/bin/hl-log`, `/usr/local/bin/hl-mcp`, `/usr/local/bin/hl-verify-live`, `/usr/local/bin/hl-verify-live-report.py` |
+| Unit                 | `/etc/systemd/system/homelab-d.service`                                                                                                                                                                    |
+| Sealed identity      | `/etc/credstore.encrypted/homelab-age.cred`                                                                                                                                                                |
+| Ingress compose file | `/srv/homelab/deploy/core-ingress/compose.yml`                                                                                                                                                             |
 
 Run every command as root unless the step says otherwise. Keep a terminal open with `journalctl -u homelab-d -f` during an upgrade.
 

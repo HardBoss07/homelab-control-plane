@@ -255,7 +255,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 - **File:** `crates/hl-cli/src/service_activation.rs`
 - **Issue:** Uses `std::io::stdin().is_terminal()` directly instead of `prompt.is_interactive()` added in `prompts.rs`.
 
-### 18. Duplicated `actor_header()` across 4 web handlers
+### 18. Duplicated `actor_header()` across 5 web handlers
 
 - [x] **Status:** Fixed — `crates/homelab-d/src/web.rs`, `crates/homelab-d/src/web/{apply,backup,lifecycle,secrets,stacks}.rs`, `tests/tests/web_console/parity_secrets.rs` (shared `actor_header()` strips control characters, caps at 64 characters, falls back to `web`, and is reused by all five handlers; left `/api/backup` TOTP and `staging/` concurrency-lock decisions untouched for explicit operator confirmation); `cargo test -p homelab-tests --test web_console parity` passed (9 passed)
 
