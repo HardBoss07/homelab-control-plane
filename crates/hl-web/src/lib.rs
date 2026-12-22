@@ -10,9 +10,19 @@ use hl_core::RANDOM_ID_BYTES;
 pub const INDEX_HTML: &str = include_str!("ui/index.html");
 /// Console stylesheet.
 pub const STYLES_CSS: &str = include_str!("ui/styles.css");
-/// Shared console behavior: navigation, logs, and rollback.
+/// Shared helpers: token handling, API calls, toasts, and DOM builders.
+pub const CORE_JS: &str = include_str!("ui/core.js");
+/// Static wizard step data shared by the wizard panel.
+pub const WIZARD_DATA_JS: &str = include_str!("ui/wizard-data.js");
+/// Stack inventory, lifecycle actions, presets, and password generator.
+pub const STACKS_JS: &str = include_str!("ui/stacks.js");
+/// Secret key listing, write-only entry, and TOTP-gated rotation.
+pub const SECRETS_JS: &str = include_str!("ui/secrets.js");
+/// Doctor, plan, backup, routes, logs, rollback, restore, journal, status.
+pub const PANELS_JS: &str = include_str!("ui/panels.js");
+/// Console entry point that wires the panel modules together.
 pub const APP_JS: &str = include_str!("ui/app.js");
-/// Guided wizard form rendering.
+/// Guided wizard form rendering and interrupted-session recovery.
 pub const WIZARD_JS: &str = include_str!("ui/wizard.js");
 
 /// Placeholder replaced with a per-response CSP nonce.
@@ -24,6 +34,11 @@ pub fn router() -> Router {
         .route("/", get(index))
         .route("/index.html", get(index))
         .route("/styles.css", get(styles))
+        .route("/core.js", get(core))
+        .route("/wizard-data.js", get(wizard_data))
+        .route("/stacks.js", get(stacks))
+        .route("/secrets.js", get(secrets))
+        .route("/panels.js", get(panels))
         .route("/app.js", get(app))
         .route("/wizard.js", get(wizard))
 }
@@ -46,6 +61,26 @@ async fn index() -> Response {
 
 async fn styles() -> Response {
     asset(STYLES_CSS, "text/css; charset=utf-8")
+}
+
+async fn core() -> Response {
+    asset(CORE_JS, "text/javascript; charset=utf-8")
+}
+
+async fn wizard_data() -> Response {
+    asset(WIZARD_DATA_JS, "text/javascript; charset=utf-8")
+}
+
+async fn stacks() -> Response {
+    asset(STACKS_JS, "text/javascript; charset=utf-8")
+}
+
+async fn secrets() -> Response {
+    asset(SECRETS_JS, "text/javascript; charset=utf-8")
+}
+
+async fn panels() -> Response {
+    asset(PANELS_JS, "text/javascript; charset=utf-8")
 }
 
 async fn app() -> Response {

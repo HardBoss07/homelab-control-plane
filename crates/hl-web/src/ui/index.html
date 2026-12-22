@@ -12,7 +12,12 @@
   <label for="token" class="inline">API token</label>
   <input id="token" type="password" placeholder="HOMELAB_WEB_TOKEN" autocomplete="off">
   <nav>
-    <button data-view="onboarding" class="active" type="button">Onboarding</button>
+    <button data-view="onboarding" type="button">Onboarding</button>
+    <button data-view="stacks" type="button">Stacks</button>
+    <button data-view="secrets" type="button">Secrets</button>
+    <button data-view="doctor" type="button">Doctor</button>
+    <button data-view="plan" type="button">Plan</button>
+    <button data-view="backup" type="button">Backup</button>
     <button data-view="routes" type="button">Routes</button>
     <button data-view="logs" type="button">Logs</button>
     <button data-view="rollback" type="button">Rollback</button>
@@ -23,6 +28,7 @@
 </header>
 <main>
   <p id="status" class="muted">Enter the daemon API token. All data requests require it, including requests that arrive through Cloudflare Access. The daemon does not trust unverified Access headers, so the token stays mandatory.</p>
+  <div id="toasts" aria-live="polite"></div>
 
   <section id="view-onboarding">
     <h2>Service onboarding</h2>
@@ -33,8 +39,10 @@
       <button id="start-wizard" type="button">Start session</button>
       <button id="abort-wizard" class="secondary" type="button">Abort session</button>
       <button id="commit-wizard" type="button">Commit session</button>
+      <button id="load-pending" class="secondary" type="button">Check interrupted sessions</button>
     </div>
     <p class="muted">Session: <span id="wizard-id">none</span> | Step: <span id="wizard-step">none</span></p>
+    <div id="wizard-pending"><p class="muted">Press Check interrupted sessions to scan for unfinished wizard transactions.</p></div>
     <form id="wizard-form" class="hidden" autocomplete="off">
       <div id="wizard-fields"></div>
       <div class="row">
@@ -43,6 +51,83 @@
       </div>
     </form>
     <pre id="wizard-output">No wizard session yet.</pre>
+  </section>
+
+  <section id="view-stacks" class="hidden">
+    <h2>Stack inventory</h2>
+    <button id="load-stacks" type="button">Refresh stacks</button>
+    <div id="stacks-table"><p class="muted">Press Refresh stacks.</p></div>
+    <h3>Preset catalog</h3>
+    <button id="load-presets" class="secondary" type="button">Refresh presets</button>
+    <div id="presets-table"><p class="muted">Press Refresh presets.</p></div>
+    <h3>Password generator</h3>
+    <div class="row">
+      <div><label for="password-length">Length (12 to 128, blank uses the default)</label>
+        <input id="password-length" type="number" step="1" data-name="length" placeholder="32">
+      </div>
+      <button id="generate-password" type="button">Generate</button>
+    </div>
+    <p class="muted">Generated values are suggested replacements. Copy one into the secrets tab; nothing is stored automatically.</p>
+    <pre id="password-output" class="secret-value">Press Generate.</pre>
+  </section>
+
+  <section id="view-secrets" class="hidden">
+    <h2>Secret vault</h2>
+    <p class="muted">Only key names are read back from the vault. Value inputs are write-only.</p>
+    <button id="load-secrets" type="button">Refresh key names</button>
+    <div id="secrets-list"><p class="muted">Press Refresh key names.</p></div>
+    <h3>Store a value</h3>
+    <div class="row">
+      <div><label for="secret-set-scope">Scope</label>
+        <select id="secret-set-scope"><option value="admin" selected>admin</option><option value="stack">stack</option></select>
+      </div>
+      <div id="secret-set-stack-wrap" class="hidden"><label for="secret-set-stack">Stack</label>
+        <select id="secret-set-stack"></select>
+      </div>
+      <div><label for="secret-set-key">Key</label><input id="secret-set-key" data-name="key" placeholder="CF_API_TOKEN" autocomplete="off"></div>
+      <div><label for="secret-set-value">Value</label><input id="secret-set-value" type="password" data-name="value" autocomplete="off"></div>
+      <button id="do-secret-set" type="button">Store secret</button>
+    </div>
+    <h3>Rotate a value</h3>
+    <p class="muted">Rotation generates a random replacement value and never returns or displays it. Rotate only secrets that accept a generated password (for example NEXTCLOUD_ADMIN_PASSWORD); rotating CF_API_TOKEN or WEB_API_TOKEN will break Cloudflare ingress or lock you out.</p>
+    <div class="row">
+      <div><label for="secret-rotate-scope">Scope</label>
+        <select id="secret-rotate-scope"><option value="admin" selected>admin</option><option value="stack">stack</option></select>
+      </div>
+      <div id="secret-rotate-stack-wrap" class="hidden"><label for="secret-rotate-stack">Stack</label>
+        <select id="secret-rotate-stack"></select>
+      </div>
+      <div><label for="secret-rotate-key">Key</label><input id="secret-rotate-key" data-name="key" placeholder="NEXTCLOUD_ADMIN_PASSWORD" autocomplete="off"></div>
+      <div><label for="secret-rotate-code">TOTP code</label><input id="secret-rotate-code" class="totp" autocomplete="off"></div>
+      <button id="do-secret-rotate" type="button">Rotate secret</button>
+    </div>
+    <pre id="secrets-output">No secret written yet.</pre>
+  </section>
+
+  <section id="view-doctor" class="hidden">
+    <h2>Host readiness</h2>
+    <p class="muted">Runs host-filesystem and vault checks only (root layout, identity key, vault decryption). Run <code>hl-cli doctor</code> on the host for daemon binary, loopback health, internal console guard, and webhook reachability checks.</p>
+    <button id="load-doctor" type="button">Run doctor</button>
+    <p>Health: <span id="doctor-health" class="muted">not run</span></p>
+    <div id="doctor-table"><p class="muted">Press Run doctor.</p></div>
+  </section>
+
+  <section id="view-plan" class="hidden">
+    <h2>Deployment plan</h2>
+    <button id="load-plan" type="button">Build plan</button>
+    <p id="plan-summary" class="muted">No plan built.</p>
+    <div id="plan-table"><p class="muted">Press Build plan.</p></div>
+    <div class="row">
+      <div><label for="apply-stack">Stack (blank applies all)</label><input id="apply-stack" placeholder="web_app"></div>
+      <button id="apply-plan" type="button">Apply plan</button>
+    </div>
+    <pre id="apply-output">No plan applied.</pre>
+  </section>
+
+  <section id="view-backup" class="hidden">
+    <h2>Backup</h2>
+    <button id="run-backup" type="button">Run backup</button>
+    <pre id="backup-output">No backup run yet.</pre>
   </section>
 
   <section id="view-routes" class="hidden">
@@ -77,7 +162,7 @@
     <div class="row">
       <div><label for="rollback-stack">Stack</label><input id="rollback-stack" placeholder="web_app"></div>
       <div><label for="rollback-actor">Actor</label><input id="rollback-actor" placeholder="admin"></div>
-      <div><label for="rollback-code">TOTP code</label><input id="rollback-code" inputmode="numeric"></div>
+      <div><label for="rollback-code">TOTP code</label><input id="rollback-code" class="totp" autocomplete="off"></div>
       <button id="do-rollback" type="button">Roll back</button>
     </div>
     <pre id="rollback-output">No rollback requested.</pre>
@@ -94,7 +179,7 @@
     </div>
     <div class="row">
       <div><label for="restore-actor">Actor</label><input id="restore-actor" placeholder="web"></div>
-      <div><label for="restore-code">TOTP code</label><input id="restore-code" inputmode="numeric"></div>
+      <div><label for="restore-code">TOTP code</label><input id="restore-code" class="totp" autocomplete="off"></div>
       <button id="do-restore" type="button">Restore stack</button>
     </div>
     <pre id="restore-output">No snapshots loaded.</pre>
@@ -117,6 +202,9 @@
           <option value="integrity-check">integrity-check</option>
           <option value="restore">restore</option>
           <option value="totp-action">totp-action</option>
+          <option value="stack-lifecycle">stack-lifecycle</option>
+          <option value="stack-removed">stack-removed</option>
+          <option value="secret-changed">secret-changed</option>
         </select>
       </div>
       <div><label for="journal-pattern">Search (optional)</label><input id="journal-pattern" placeholder="error|timeout"></div>
@@ -136,6 +224,11 @@
     <pre id="status-output">Press Refresh status.</pre>
   </section>
 </main>
+<script nonce="__CSP_NONCE__" src="/core.js"></script>
+<script nonce="__CSP_NONCE__" src="/wizard-data.js"></script>
+<script nonce="__CSP_NONCE__" src="/stacks.js"></script>
+<script nonce="__CSP_NONCE__" src="/secrets.js"></script>
+<script nonce="__CSP_NONCE__" src="/panels.js"></script>
 <script nonce="__CSP_NONCE__" src="/wizard.js"></script>
 <script nonce="__CSP_NONCE__" src="/app.js"></script>
 </body>

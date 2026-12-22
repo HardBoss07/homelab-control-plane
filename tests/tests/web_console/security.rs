@@ -129,6 +129,11 @@ async fn split_console_assets_are_embedded_and_served() -> Result<()> {
 
     for (path, marker) in [
         ("/styles.css", "text/css"),
+        ("/core.js", "text/javascript"),
+        ("/wizard-data.js", "text/javascript"),
+        ("/stacks.js", "text/javascript"),
+        ("/secrets.js", "text/javascript"),
+        ("/panels.js", "text/javascript"),
         ("/app.js", "text/javascript"),
         ("/wizard.js", "text/javascript"),
     ] {

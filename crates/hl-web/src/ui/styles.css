@@ -24,3 +24,24 @@ nav button.active { background: #1d4f7a; }
 .hidden { display: none; }
 .field { margin-bottom: 6px; }
 .checks label { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
+h3 { font-size: 13px; margin: 18px 0 8px; text-transform: uppercase; letter-spacing: 1px; color: #8fb4d8; }
+button.danger { background: #5a2330; border-color: #8c3b4a; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }
+.data-table th, .data-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #26313c; }
+.data-table th { color: #8fb4d8; font-weight: 600; }
+.stack-actions { white-space: nowrap; }
+.stack-actions button { font-size: 11px; padding: 4px 6px; margin-right: 4px; }
+#toasts { display: grid; gap: 6px; }
+.toast { background: #1d2b36; border: 1px solid #33414f; border-radius: 4px; padding: 8px 10px; font-size: 12px; }
+.toast-ok { border-color: #3d6b4a; }
+.toast-error { border-color: #8c3b4a; }
+.field-error { outline: 2px solid #8c3b4a; }
+.modal-overlay { position: fixed; inset: 0; background: rgba(8, 11, 14, 0.75); display: grid; place-items: center; z-index: 10; }
+.modal-box { background: #161d24; border: 1px solid #33414f; border-radius: 8px; padding: 16px; max-width: 420px; display: grid; gap: 8px; }
+.modal-box input { min-width: 0; width: 100%; }
+.warn { color: #d8b46a; }
+.secret-group h4 { font-size: 12px; margin: 10px 0 4px; color: #9fb0c0; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { background: #0d1116; border: 1px solid #33414f; border-radius: 4px; padding: 4px 8px; font-size: 12px; }
+.secret-value { color: #86d99b; letter-spacing: 1px; }
+#doctor-health { font-weight: 600; }
