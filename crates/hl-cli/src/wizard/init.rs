@@ -24,10 +24,9 @@ pub async fn next_event(
         }
         WizardStep::MasterKeyBackup => {
             let identity = crate::identity::load_identity(layout)?;
-            prompt.message(&format!(
-                "Master age public recipient: {}",
-                identity.recipient_string()
-            ))?;
+            // Gate 1: the secret key, shown first with its QR and a storage
+            // warning. A declined confirm aborts before the recipient is
+            // printed, so the flow never leaks half of the backup material.
             prompt.message(&format!(
                 "Master age secret key: {}",
                 identity.secret_key().as_str()
@@ -36,10 +35,20 @@ pub async fn next_event(
             prompt.message(
                 "Store the key or scan the QR code into a password manager (Bitwarden, 1Password, KeePassXC, Apple Passwords) or an offline safe.",
             )?;
-            WizardEvent::MasterKeyConfirmed {
-                confirmed: prompt
-                    .confirm("Have you saved the master age encryption key in a safe place?")?,
+            if !prompt.confirm("Have you saved the master age secret key in a safe place?")? {
+                anyhow::bail!("master age secret key must be saved before continuing");
             }
+            // Gate 2: the public recipient as text and QR, confirmed the
+            // same way. Both gates must pass for the step to advance.
+            prompt.message(&format!(
+                "Master age public recipient: {}",
+                identity.recipient_string()
+            ))?;
+            prompt.message(&identity.recipient_qr_ascii()?)?;
+            if !prompt.confirm("Have you saved the public recipient for vault encryption?")? {
+                anyhow::bail!("public recipient must be saved before continuing");
+            }
+            WizardEvent::MasterKeyConfirmed { confirmed: true }
         }
         WizardStep::NodeIdentity => WizardEvent::NodeIdentity {
             name: prompt.text("Node name", None)?,

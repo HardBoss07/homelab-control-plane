@@ -57,6 +57,15 @@ impl VaultIdentity {
             .map_err(|error| SecretsError::InvalidIdentity(error.to_string()))?;
         Ok(crate::totp::render_ascii_qr(&code))
     }
+
+    /// Renders the public recipient as a compact half-block terminal QR code
+    /// so operators can back it up without retyping the Bech32 string.
+    pub fn recipient_qr_ascii(&self) -> SecretsResult<String> {
+        let recipient = self.recipient_string();
+        let code = QrCode::encode_text(&recipient, QrCodeEcc::Medium)
+            .map_err(|error| SecretsError::InvalidIdentity(error.to_string()))?;
+        Ok(crate::totp::render_ascii_qr(&code))
+    }
 }
 
 impl fmt::Debug for VaultIdentity {

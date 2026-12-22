@@ -48,6 +48,32 @@ fn master_identity_renders_a_scannable_half_block_qr() -> Result<()> {
 }
 
 #[test]
+fn recipient_renders_a_half_block_qr_distinct_from_the_secret_key() -> Result<()> {
+    let identity = VaultIdentity::generate();
+    let qr = identity.recipient_qr_ascii()?;
+    assert!(
+        qr.chars()
+            .any(|character| matches!(character, ' ' | '▀' | '▄' | '█')),
+        "QR must contain rendered modules"
+    );
+    assert!(!qr.contains('#'), "QR must not use legacy hash modules");
+    assert!(
+        qr.lines()
+            .all(|line| line.starts_with("██") && line.ends_with("██")),
+        "two-module left and right quiet zones must frame every row"
+    );
+    assert!(qr.lines().count() > 10, "QR must contain multiple rows");
+    assert_eq!(identity.recipient_qr_ascii()?, qr);
+    assert_ne!(VaultIdentity::generate().recipient_qr_ascii()?, qr);
+    assert_ne!(
+        qr,
+        identity.qr_ascii()?,
+        "recipient QR must encode the recipient, not the secret key"
+    );
+    Ok(())
+}
+
+#[test]
 fn vault_file_persists_admin_and_stack_secrets_separately() -> Result<()> {
     let env = TestEnv::new()?;
     let identity = VaultIdentity::generate();

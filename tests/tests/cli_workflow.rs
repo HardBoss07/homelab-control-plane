@@ -14,6 +14,8 @@ mod firewall;
 mod flows;
 #[path = "cli_workflow/lifecycle.rs"]
 mod lifecycle;
+#[path = "cli_workflow/master_key_backup.rs"]
+mod master_key_backup;
 #[path = "cli_workflow/prefill.rs"]
 mod prefill;
 #[path = "cli_workflow/preset_secrets.rs"]
