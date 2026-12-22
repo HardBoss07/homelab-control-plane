@@ -12,6 +12,22 @@ use homelab_d::web::AUTH_MAX_FAILURES;
 
 use super::common::{ImageDeployer, app, call, context, request};
 
+/// Collapses whitespace runs so Prettier line wraps cannot break exact
+/// matches, and unifies the `... />` and `.../>` self-closing forms.
+fn normalize_html(html: &str) -> String {
+    let collapsed = html.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.replace(" />", "/>")
+}
+
+/// True when one opening `<script>` tag carries every attribute, so
+/// attribute order and wrapping cannot hide a required binding.
+fn script_tag_carries(html: &str, attrs: &[&str]) -> bool {
+    html.match_indices("<script")
+        .map(|(start, _)| &html[start..])
+        .filter_map(|tag| tag.split_once('>').map(|(head, _)| head))
+        .any(|head| attrs.iter().all(|attr| head.contains(attr)))
+}
+
 #[tokio::test]
 async fn console_responses_carry_security_headers_and_bound_nonce() -> Result<()> {
     let env = TestEnv::new()?;
@@ -47,15 +63,20 @@ async fn console_responses_carry_security_headers_and_bound_nonce() -> Result<()
 
     let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
     let body = String::from_utf8(body.to_vec())?;
-    assert!(body.contains(&format!("<script nonce=\"{nonce}\" src=\"/app.js\">")));
-    assert!(body.contains(&format!("<script nonce=\"{nonce}\" src=\"/wizard.js\">")));
-    // Prettier may render the void link element self-closing and wrap its
-    // attributes across lines. Collapse whitespace, then require the exact
-    // stylesheet link tag in either form.
-    let html = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let html = normalize_html(&body);
+    let nonce_attr = format!("nonce=\"{nonce}\"");
+    assert!(
+        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/app.js\""]),
+        "console must load /app.js with the bound CSP nonce"
+    );
+    assert!(
+        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/wizard.js\""]),
+        "console must load /wizard.js with the bound CSP nonce"
+    );
+    // Prettier may self-close the void link with or without a space before `/>`.
     assert!(
         html.contains("<link rel=\"stylesheet\" href=\"/styles.css\">")
-            || html.contains("<link rel=\"stylesheet\" href=\"/styles.css\" />"),
+            || html.contains("<link rel=\"stylesheet\" href=\"/styles.css\"/>"),
         "console must link the /styles.css stylesheet"
     );
     assert!(!body.contains("__CSP_NONCE__"));
@@ -88,14 +109,16 @@ async fn console_exposes_restore_journal_and_status_views() -> Result<()> {
 
     let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
     let body = String::from_utf8(body.to_vec())?;
+    // Attributes match independently; collapsing only absorbs Prettier wraps.
+    let html = normalize_html(&body);
 
     for view in ["restore", "journal", "status"] {
         assert!(
-            body.contains(&format!("data-view=\"{view}\"")),
+            html.contains(&format!("data-view=\"{view}\"")),
             "missing nav button for {view}"
         );
         assert!(
-            body.contains(&format!("id=\"view-{view}\"")),
+            html.contains(&format!("id=\"view-{view}\"")),
             "missing section for {view}"
         );
     }
@@ -120,7 +143,7 @@ async fn console_exposes_restore_journal_and_status_views() -> Result<()> {
         "status-output",
     ] {
         assert!(
-            body.contains(&format!("id=\"{id}\"")),
+            html.contains(&format!("id=\"{id}\"")),
             "missing element #{id}"
         );
     }

@@ -10,17 +10,25 @@ use tower::ServiceExt;
 
 use super::common::{ImageDeployer, app, context};
 
-/// Prettier may re-wrap call arguments across lines and add trailing
-/// commas. Collapse whitespace and drop trailing commas before each
+/// Prettier may re-wrap call arguments across lines, add trailing
+/// commas, or pad inside parentheses. Collapse whitespace and drop
+/// trailing commas and padding after `(` and before `)` before each
 /// marker is checked, so the exact code pattern is still enforced
 /// regardless of formatting.
 fn normalize_script(source: &str) -> String {
     let collapsed = source.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out = collapsed;
-    while out.contains(", )") {
-        out = out.replace(", )", ")");
+    loop {
+        let next = out
+            .replace(", )", ")")
+            .replace(",)", ")")
+            .replace("( ", "(")
+            .replace(" )", ")");
+        if next == out {
+            return out;
+        }
+        out = next;
     }
-    out
 }
 
 #[tokio::test]
