@@ -10,6 +10,19 @@ use tower::ServiceExt;
 
 use super::common::{ImageDeployer, app, context};
 
+/// Prettier may re-wrap call arguments across lines and add trailing
+/// commas. Collapse whitespace and drop trailing commas before each
+/// marker is checked, so the exact code pattern is still enforced
+/// regardless of formatting.
+fn normalize_script(source: &str) -> String {
+    let collapsed = source.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = collapsed;
+    while out.contains(", )") {
+        out = out.replace(", )", ")");
+    }
+    out
+}
+
 #[tokio::test]
 async fn console_scripts_apply_ui_regression_fixes() -> Result<()> {
     let env = TestEnv::new()?;
@@ -48,7 +61,10 @@ async fn console_scripts_apply_ui_regression_fixes() -> Result<()> {
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
         let text = String::from_utf8(body.to_vec())?;
-        assert!(text.contains(needle), "{path} missing {needle}");
+        assert!(
+            normalize_script(&text).contains(&normalize_script(needle)),
+            "{path} missing {needle}"
+        );
     }
     Ok(())
 }

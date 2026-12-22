@@ -49,7 +49,15 @@ async fn console_responses_carry_security_headers_and_bound_nonce() -> Result<()
     let body = String::from_utf8(body.to_vec())?;
     assert!(body.contains(&format!("<script nonce=\"{nonce}\" src=\"/app.js\">")));
     assert!(body.contains(&format!("<script nonce=\"{nonce}\" src=\"/wizard.js\">")));
-    assert!(body.contains("<link rel=\"stylesheet\" href=\"/styles.css\">"));
+    // Prettier may render the void link element self-closing and wrap its
+    // attributes across lines. Collapse whitespace, then require the exact
+    // stylesheet link tag in either form.
+    let html = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        html.contains("<link rel=\"stylesheet\" href=\"/styles.css\">")
+            || html.contains("<link rel=\"stylesheet\" href=\"/styles.css\" />"),
+        "console must link the /styles.css stylesheet"
+    );
     assert!(!body.contains("__CSP_NONCE__"));
     assert!(!body.contains("event-json"), "raw JSON editor must be gone");
     assert!(
