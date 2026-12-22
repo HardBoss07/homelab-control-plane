@@ -131,11 +131,12 @@ fn network_plan(host: &dyn WipeHost, stacks: &[DockerStack]) -> NetworkPlan {
 
 /// Returns true when a container name belongs to one of the tracked projects.
 fn is_tracked_container(name: &str, stacks: &[DockerStack]) -> bool {
+    let name = name.trim_start_matches('/');
     stacks.iter().any(|stack| {
-        name == stack.project
-            || name
-                .strip_prefix(&stack.project)
-                .is_some_and(|rest| rest.starts_with('-') || rest.starts_with('_'))
+        stack
+            .containers
+            .iter()
+            .any(|container| container.trim_start_matches('/') == name)
     })
 }
 

@@ -20,7 +20,11 @@ pub const DEFAULT_WEBHOOK_ADDR: &str = "172.17.0.1:8787";
 /// `HOMELAB_WEB_INTERNAL_ADDR` environment override the same way the daemon
 /// does.
 pub fn default_internal_addr() -> String {
-    std::env::var("HOMELAB_WEB_INTERNAL_ADDR").unwrap_or_else(|_| DEFAULT_INTERNAL_ADDR.to_owned())
+    std::env::var("HOMELAB_WEB_INTERNAL_ADDR")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_INTERNAL_ADDR.to_owned())
 }
 /// Installed daemon binary path checked by activation and doctor.
 pub const DAEMON_BINARY: &str = "/usr/local/bin/homelab-d";

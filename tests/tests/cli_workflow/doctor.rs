@@ -2,11 +2,12 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::process::Command;
 
 use anyhow::Result;
 use hl_cli::commands::doctor::checks::{
-    CheckStatus, check_daemon_binary, check_health, check_identity, check_internal_health,
-    check_root, check_vault, check_webhook_reachable,
+    CheckStatus, DEFAULT_INTERNAL_ADDR, check_daemon_binary, check_health, check_identity,
+    check_internal_health, check_root, check_vault, check_webhook_reachable, default_internal_addr,
 };
 use hl_cli::commands::doctor::webhook_test;
 use hl_secrets::VaultIdentity;
@@ -55,6 +56,39 @@ fn serve_signed_endpoint(secret: &'static [u8]) -> Result<String> {
         }
     });
     Ok(address)
+}
+
+#[test]
+fn default_internal_addr_falls_back_for_blank_override() -> Result<()> {
+    match std::env::var("HL_TEST_INTERNAL_ADDR_MODE").as_deref() {
+        Ok("blank") => {
+            assert_eq!(default_internal_addr(), DEFAULT_INTERNAL_ADDR);
+            return Ok(());
+        }
+        Ok("trimmed") => {
+            assert_eq!(default_internal_addr(), "10.0.0.2:8443");
+            return Ok(());
+        }
+        _ => {}
+    }
+    let executable = std::env::current_exe()?;
+    for (mode, value) in [("blank", "   "), ("trimmed", " 10.0.0.2:8443 ")] {
+        let output = Command::new(&executable)
+            .args([
+                "--exact",
+                "doctor::default_internal_addr_falls_back_for_blank_override",
+            ])
+            .env("HL_TEST_INTERNAL_ADDR_MODE", mode)
+            .env("HOMELAB_WEB_INTERNAL_ADDR", value)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "child mode {mode} failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(())
 }
 
 #[test]

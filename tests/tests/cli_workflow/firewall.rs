@@ -108,6 +108,67 @@ fn mesh_console_rule_does_not_satisfy_the_bridge_scope() {
 }
 
 #[test]
+fn bridge_only_console_rule_does_not_satisfy_the_mesh_rule() {
+    let status =
+        parse_status("Status: active\n\n172.17.0.1 8443            ALLOW       172.16.0.0/12\n");
+    assert!(!console_allowed(&status));
+    assert_eq!(missing_rules(&status), vec![console_rule(), webhook_rule()]);
+}
+
+#[test]
+fn non_inbound_allow_rules_are_ignored() {
+    let status = parse_status(
+        "Status: active\n\n\
+         8443/tcp                   ALLOW OUT   Anywhere\n\
+         172.17.0.1 8787            ALLOW OUT   172.16.0.0/12\n\
+         172.17.0.1 8443            ALLOW OUT   172.16.0.0/12\n\
+         172.17.0.1 8443            ALLOW FWD   172.16.0.0/12\n",
+    );
+    assert!(!console_allowed(&status));
+    assert!(!webhook_allowed(&status));
+    assert!(!internal_console_allowed(&status));
+    assert_eq!(missing_rules(&status).len(), 3);
+}
+
+#[test]
+fn udp_rules_do_not_satisfy_tcp_ports() {
+    let status = parse_status(
+        "Status: active\n\n\
+         8443/udp                   ALLOW       Anywhere\n\
+         172.17.0.1 8787/udp        ALLOW       172.16.0.0/12\n\
+         172.17.0.1 8443/udp        ALLOW       172.16.0.0/12\n",
+    );
+    assert!(!console_allowed(&status));
+    assert!(!webhook_allowed(&status));
+    assert!(!internal_console_allowed(&status));
+}
+
+#[test]
+fn bridge_addresses_match_whole_tokens_only() {
+    let status = parse_status(
+        "Status: active\n\n\
+         10.0.0.1 8787              ALLOW       172.17.0.10\n\
+         10.0.0.1 8443              ALLOW       172.16.0.0/120\n",
+    );
+    assert!(!webhook_allowed(&status));
+    assert!(!internal_console_allowed(&status));
+}
+
+#[test]
+fn inbound_allow_and_tailscale_rules_satisfy_prerequisites() {
+    let status = parse_status(
+        "Status: active\n\n\
+         8443/tcp on tailscale0     ALLOW IN    Anywhere\n\
+         172.17.0.1 8787/tcp        ALLOW IN    172.16.0.0/12\n\
+         172.17.0.1 8443/tcp        ALLOW IN    172.16.0.0/12\n",
+    );
+    assert!(console_allowed(&status));
+    assert!(webhook_allowed(&status));
+    assert!(internal_console_allowed(&status));
+    assert!(missing_rules(&status).is_empty());
+}
+
+#[test]
 fn local_path_extracts_only_absolute_local_targets() {
     assert_eq!(
         local_path("/mnt/backups/restic"),
@@ -143,8 +204,15 @@ fn prepare_commands_create_a_private_owned_directory() {
     assert_eq!(
         prepare_commands("/mnt/backups/restic"),
         vec![
-            "install -d -m 0700 /mnt/backups/restic".to_owned(),
-            "chown homelab:homelab /mnt/backups/restic".to_owned(),
+            "install -d -m 0700 '/mnt/backups/restic'".to_owned(),
+            "chown homelab:homelab '/mnt/backups/restic'".to_owned(),
+        ]
+    );
+    assert_eq!(
+        prepare_commands("/mnt/backups/$(touch pwn); it's"),
+        vec![
+            "install -d -m 0700 '/mnt/backups/$(touch pwn); it'\\''s'".to_owned(),
+            "chown homelab:homelab '/mnt/backups/$(touch pwn); it'\\''s'".to_owned(),
         ]
     );
 }

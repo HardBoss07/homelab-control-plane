@@ -62,49 +62,99 @@ pub fn parse_status(output: &str) -> FirewallStatus {
     FirewallStatus { active, rules }
 }
 
-fn is_allow(rule: &str) -> bool {
-    rule.split_whitespace()
-        .any(|token| token.eq_ignore_ascii_case("ALLOW"))
+/// Splits a rule line into the `To` and `From` tokens around an inbound
+/// `ALLOW` or `ALLOW IN` action. Returns `None` for non-allow, outbound, or
+/// routed (`ufw route allow`) rules.
+fn allow_parts(rule: &str) -> Option<(Vec<&str>, Vec<&str>)> {
+    let tokens: Vec<&str> = rule.split_whitespace().collect();
+    let index = tokens
+        .iter()
+        .position(|token| token.eq_ignore_ascii_case("ALLOW"))?;
+    let mut action_end = index + 1;
+    if let Some(direction) = tokens.get(action_end) {
+        // OUT and FWD actions are not inbound allow rules.
+        if direction.eq_ignore_ascii_case("OUT") || direction.eq_ignore_ascii_case("FWD") {
+            return None;
+        }
+        if direction.eq_ignore_ascii_case("IN") {
+            action_end += 1;
+        }
+    }
+    Some((
+        tokens[..index].to_vec(),
+        tokens.get(action_end..).unwrap_or(&[]).to_vec(),
+    ))
 }
 
-fn mentions_port(rule: &str, port: u16) -> bool {
-    rule.split_whitespace().any(|token| {
-        token
-            .split('/')
-            .next()
-            .and_then(|base| base.parse::<u16>().ok())
-            == Some(port)
+fn mentions_port(tokens: &[&str], port: u16) -> bool {
+    tokens.iter().any(|token| {
+        let mut parts = token.split('/');
+        let Some(base) = parts.next() else {
+            return false;
+        };
+        if base.parse::<u16>().ok() != Some(port) {
+            return false;
+        }
+        match parts.next() {
+            None => true,
+            Some(proto) => proto.eq_ignore_ascii_case("tcp") && parts.next().is_none(),
+        }
     })
+}
+
+fn has_token(tokens: &[&str], expected: &str) -> bool {
+    tokens.contains(&expected)
+}
+
+fn bridge_scoped(to: &[&str], from: &[&str]) -> bool {
+    has_token(to, BRIDGE_GATEWAY)
+        || has_token(from, BRIDGE_GATEWAY)
+        || has_token(to, BRIDGE_POOL)
+        || has_token(from, BRIDGE_POOL)
 }
 
 /// Returns true when the operator console port is already allowed.
 #[must_use]
 pub fn console_allowed(status: &FirewallStatus) -> bool {
-    status
-        .rules
-        .iter()
-        .any(|rule| is_allow(rule) && mentions_port(rule, WEB_CONSOLE_PORT))
+    status.rules.iter().any(|rule| {
+        let Some((to, from)) = allow_parts(rule) else {
+            return false;
+        };
+        if !mentions_port(&to, WEB_CONSOLE_PORT) {
+            return false;
+        }
+        let mesh = has_token(&to, MESH_INTERFACE) || has_token(&from, MESH_INTERFACE);
+        if mesh {
+            return true;
+        }
+        if bridge_scoped(&to, &from) {
+            return false;
+        }
+        from.iter()
+            .any(|token| token.eq_ignore_ascii_case("Anywhere"))
+    })
+}
+
+fn bridge_port_allowed(status: &FirewallStatus, port: u16) -> bool {
+    status.rules.iter().any(|rule| {
+        let Some((to, from)) = allow_parts(rule) else {
+            return false;
+        };
+        mentions_port(&to, port) && bridge_scoped(&to, &from)
+    })
 }
 
 /// Returns true when the Docker bridge webhook listener is already allowed.
 #[must_use]
 pub fn webhook_allowed(status: &FirewallStatus) -> bool {
-    status.rules.iter().any(|rule| {
-        is_allow(rule)
-            && mentions_port(rule, WEBHOOK_PORT)
-            && (rule.contains(BRIDGE_GATEWAY) || rule.contains(BRIDGE_POOL))
-    })
+    bridge_port_allowed(status, WEBHOOK_PORT)
 }
 
 /// Returns true when the Docker bridge already reaches the internal console
 /// listener Traefik proxies `control.<domain>` to.
 #[must_use]
 pub fn internal_console_allowed(status: &FirewallStatus) -> bool {
-    status.rules.iter().any(|rule| {
-        is_allow(rule)
-            && mentions_port(rule, WEB_CONSOLE_PORT)
-            && (rule.contains(BRIDGE_GATEWAY) || rule.contains(BRIDGE_POOL))
-    })
+    bridge_port_allowed(status, WEB_CONSOLE_PORT)
 }
 
 /// Lists the `ufw` commands still missing for console and webhook access.

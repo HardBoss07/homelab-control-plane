@@ -6,6 +6,7 @@ use std::time::Duration;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_PROBE_BYTES: u64 = 64 * 1024;
 
 /// Sends one HTTP request bytes and returns the raw response.
 pub(crate) fn exchange(address: &str, request: &[u8]) -> Result<String, String> {
@@ -18,6 +19,7 @@ pub(crate) fn exchange(address: &str, request: &[u8]) -> Result<String, String> 
         .map_err(|error| error.to_string())?;
     let mut response = String::new();
     stream
+        .take(MAX_PROBE_BYTES)
         .read_to_string(&mut response)
         .map_err(|error| error.to_string())?;
     Ok(response)

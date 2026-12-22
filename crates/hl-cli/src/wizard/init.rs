@@ -102,6 +102,11 @@ pub async fn next_event(
             prompt.message(&format!(
                 "{GITHUB_WEBHOOK_SECRET_KEY} (shown once, store it now): {webhook_secret}"
             ))?;
+            if !prompt.confirm(&format!(
+                "Have you saved {GITHUB_WEBHOOK_SECRET_KEY} to your password manager?"
+            ))? {
+                anyhow::bail!("save {GITHUB_WEBHOOK_SECRET_KEY} before continuing");
+            }
             secrets.insert(GITHUB_WEBHOOK_SECRET_KEY.to_owned(), webhook_secret);
 
             let repository = loop {
@@ -140,7 +145,7 @@ pub async fn next_event(
             let emails = loop {
                 let input = prompt.text(
                     "Operator email addresses allowed to reach the admin console \
-                     (comma-separated; blank to skip)",
+                     (comma-separated; blank denies all console access until configured)",
                     None,
                 )?;
                 let mut parsed = Vec::new();
@@ -164,11 +169,13 @@ pub async fn next_event(
                 }
                 if parsed.is_empty() {
                     prompt.message(
-                        "No emails provided. Cloudflare Zero Trust then allows any \
-                         account on the node domain to reach control.<domain>, which \
-                         is broader than an explicit email list.",
+                        "No emails provided. An empty list fails closed: Cloudflare \
+                         Access creates no policy and denies every request to \
+                         control.<domain> until emails are configured.",
                     )?;
-                    if prompt.confirm("Skip the email list and continue?")? {
+                    if prompt.confirm(
+                        "Continue with an empty list? control.<domain> will deny all requests.",
+                    )? {
                         break Vec::new();
                     }
                     continue;

@@ -107,6 +107,26 @@ fn network_is_kept_with_reason_when_unrelated_container_attached() -> Result<()>
 }
 
 #[test]
+fn prefix_named_unrelated_container_keeps_network() -> Result<()> {
+    let env = TestEnv::new()?;
+    populated_tree(env.layout().root())?;
+    let host = MockHost {
+        attachments: vec!["nextcloud-other".to_owned(), "nextcloud_debug".to_owned()],
+        containers: [("nextcloud".to_owned(), vec!["nextcloud-app-1".to_owned()])].into(),
+        ..MockHost::default()
+    };
+
+    let plan = build_plan(env.layout(), &WipeOptions::default(), &host)?;
+
+    assert!(!plan.network.remove);
+    assert_eq!(
+        plan.network.attachments,
+        vec!["nextcloud-other".to_owned(), "nextcloud_debug".to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
 fn plan_is_idempotent_for_a_partial_setup() -> Result<()> {
     let temp = TempDir::new()?;
     let layout = PathLayout::new(temp.path());

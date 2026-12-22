@@ -57,10 +57,36 @@ pub fn dropin_installed() -> bool {
 /// Commands that create and chown a Restic repository directory.
 #[must_use]
 pub fn prepare_commands(path: &str) -> Vec<String> {
+    let quoted = shell_quote(path);
     vec![
-        format!("install -d -m 0700 {path}"),
-        format!("chown homelab:homelab {path}"),
+        format!("install -d -m 0700 {quoted}"),
+        format!("chown homelab:homelab {quoted}"),
     ]
+}
+
+fn shell_quote(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('\'');
+    for ch in value.chars() {
+        if ch == '\'' {
+            quoted.push_str("'\\''");
+        } else {
+            quoted.push(ch);
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
+fn run_program(program: &str, args: &[&str]) -> Result<()> {
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .with_context(|| format!("failed to run {program}"))?;
+    if !status.success() {
+        anyhow::bail!("command '{program}' failed with {status}");
+    }
+    Ok(())
 }
 
 fn run_sh(command: &str) -> Result<()> {
@@ -75,9 +101,8 @@ fn run_sh(command: &str) -> Result<()> {
 }
 
 fn create_dir(path: &str) -> Result<()> {
-    for command in prepare_commands(path) {
-        run_sh(&command)?;
-    }
+    run_program("install", &["-d", "-m", "0700", path])?;
+    run_program("chown", &["homelab:homelab", path])?;
     Ok(())
 }
 

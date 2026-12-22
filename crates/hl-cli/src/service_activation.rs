@@ -1,6 +1,5 @@
 use std::ffi::OsStr;
 use std::fs;
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -174,7 +173,7 @@ pub fn activate(
             "TAILSCALE_IP={} is applied by the printed compose commands.",
             manifest.node.tailscale_ip
         ))?;
-        if std::io::stdin().is_terminal() {
+        if prompt.is_interactive() {
             verify_interactive(prompt)?;
         } else {
             prompt.message(
