@@ -59,7 +59,8 @@ For `image = "ghcr.io/example/web-app:latest"` (`example.homelab.toml`), rollbac
 `crates/hl-ingress/src/scheduler.rs:42-55` runs this every reconcile interval against the configured zone ID.
 Any CNAME in the operator's zone that is not declared in `homelab.toml` (mail, verification, other apps) is deleted on the next pass.
 
-**C3. MCP mutating tools are no-ops that report success and write audit events**
+**C3. MCP mutating tools are no-ops that report success and write audit events (resolved)**
+At the audit baseline, the mutating tools used a passive executor. `McpServer::new` now wires `IpcActionExecutor` (`crates/hl-mcp/src/providers/ipc.rs`), which sends deploy and backup requests to `homelab-d` over IPC. `PassiveActionExecutor` remains for tests and offline diagnostics only. The text below describes the baseline.
 `crates/hl-mcp/src/providers.rs:151-160` defines `PassiveActionExecutor`, whose `reconcile` and `backup` return "requested" strings without touching the host.
 `crates/hl-mcp/src/actions.rs:11-43` verifies TOTP, writes `AuditKind::TotpAction`, calls the passive executor, and returns `"verified": true` with an outcome string.
 An operator or AI client sees success and an audit trail for an operation that never ran. This contradicts `PLAN.md` Phase 9 ("TOTP-gated action tools") and the Phase 9 `[x]` status.
