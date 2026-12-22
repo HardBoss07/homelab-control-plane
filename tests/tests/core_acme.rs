@@ -4,14 +4,14 @@
 //! the file is world-readable or owned by root. The control plane pre-creates
 //! the file at mode `0600` and repairs legacy root-owned copies.
 
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 
 use anyhow::Result;
 use hl_core::{ACME_FILE_MODE, CoreError};
 use homelab_tests::TestEnv;
 
 fn mode_of(path: &std::path::Path) -> Result<u32> {
-    Ok(std::fs::metadata(path)?.mode() & 0o777)
+    Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
 }
 
 #[test]

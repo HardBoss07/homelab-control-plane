@@ -13,7 +13,7 @@ pub fn process_is_root() -> bool {
                 .find(|line| line.starts_with("Uid:"))
                 .map(str::to_owned)
         })
-        .is_some_and(|line| line.split_whitespace().nth(1).is_some_and(|uid| uid == "0"))
+        .is_some_and(|line| line.split_whitespace().nth(2).is_some_and(|uid| uid == "0"))
 }
 
 /// Resolves a Unix user name to its numeric uid and gid.

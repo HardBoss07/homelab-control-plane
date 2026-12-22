@@ -24,6 +24,9 @@ pub enum AuditKind {
     IntegrityCheck,
     Restore,
     TotpAction,
+    StackLifecycle,
+    StackRemoved,
+    SecretChanged,
 }
 
 /// One newline-delimited JSON audit record.

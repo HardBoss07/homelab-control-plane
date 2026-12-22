@@ -39,8 +39,16 @@ impl PathLayout {
         })?;
         let path = self.acme_file_path();
 
-        match fs::metadata(&path) {
-            Ok(meta) => self.repair_acme_file(&path, &meta),
+        match fs::symlink_metadata(&path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(CoreError::Validation(format!(
+                        "ACME storage {} is a symlink; refusing to follow it",
+                        path.display()
+                    )));
+                }
+                self.repair_acme_file(&path, &meta)
+            }
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
                 self.create_acme_file(&path)
             }
@@ -94,26 +102,38 @@ impl PathLayout {
                     ),
                 });
             }
-            if let Some((uid, gid)) = user_uid_gid(HOMELAB_USER) {
-                std::os::unix::fs::chown(path, Some(uid), Some(gid)).map_err(|source| {
-                    CoreError::Io {
-                        path: path.to_path_buf(),
-                        source,
-                    }
-                })?;
-            }
+            let Some((uid, gid)) = user_uid_gid(HOMELAB_USER) else {
+                return Err(CoreError::Validation(format!(
+                    "ACME storage {} is owned by root, but user `{HOMELAB_USER}` could not be resolved",
+                    path.display()
+                )));
+            };
+            std::os::unix::fs::chown(path, Some(uid), Some(gid)).map_err(|source| {
+                CoreError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                }
+            })?;
         }
         let current = meta.mode() & 0o777;
         if current != ACME_FILE_MODE {
             fs::set_permissions(path, fs::Permissions::from_mode(ACME_FILE_MODE)).map_err(
                 |source| match source.kind() {
-                    std::io::ErrorKind::PermissionDenied => CoreError::AcmeOwnership {
-                        path: path.to_path_buf(),
-                        fix: format!(
-                            "sudo chown {HOMELAB_USER}:{HOMELAB_USER} {}",
-                            path.display()
-                        ),
-                    },
+                    std::io::ErrorKind::PermissionDenied if meta.uid() == 0 => {
+                        CoreError::AcmeOwnership {
+                            path: path.to_path_buf(),
+                            fix: format!(
+                                "sudo chown {HOMELAB_USER}:{HOMELAB_USER} {}",
+                                path.display()
+                            ),
+                        }
+                    }
+                    std::io::ErrorKind::PermissionDenied => CoreError::Validation(format!(
+                        "ACME storage {} is owned by UID {} and cannot be repaired; run `sudo chown {HOMELAB_USER}:{HOMELAB_USER} {}`",
+                        path.display(),
+                        meta.uid(),
+                        path.display()
+                    )),
                     _ => CoreError::Io {
                         path: path.to_path_buf(),
                         source,
