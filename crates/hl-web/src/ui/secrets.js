@@ -97,7 +97,12 @@
         if (codeInput) codeInput.value = "";
         hl.notify(withTotp ? "Secret rotated." : "Secret stored.", true);
         loadSecrets();
-      } catch (error) { hl.notifyError(error); }
+      } catch (error) {
+        // Store and Rotate share data-name="key" in one section, so scope
+        // the highlight to the row of the form that was submitted.
+        const keyInput = document.getElementById(prefix + "-key");
+        hl.notifyError(error, keyInput && keyInput.closest(".row"));
+      }
     }
   };
 })();

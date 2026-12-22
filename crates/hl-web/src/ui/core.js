@@ -22,7 +22,9 @@
 
   const stored = sessionStorage.getItem(TOKEN_STORAGE_KEY);
   if (stored) tokenInput.value = stored;
-  tokenInput.addEventListener("change", () => sessionStorage.setItem(TOKEN_STORAGE_KEY, tokenInput.value));
+  tokenInput.addEventListener("change", () =>
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, tokenInput.value),
+  );
 
   for (const input of document.querySelectorAll("input.totp")) {
     input.maxLength = 6;
@@ -35,7 +37,10 @@
 
   async function api(path, options) {
     const init = Object.assign({ headers: {} }, options || {});
-    init.headers = Object.assign({ [HEADER_AUTHORIZATION]: BEARER_PREFIX + token() }, init.headers);
+    init.headers = Object.assign(
+      { [HEADER_AUTHORIZATION]: BEARER_PREFIX + token() },
+      init.headers,
+    );
     if (init.body && !init.headers[HEADER_CONTENT_TYPE]) {
       init.headers[HEADER_CONTENT_TYPE] = JSON_CONTENT_TYPE;
     }
@@ -49,7 +54,9 @@
     }
     if (!response.ok) {
       const message =
-        data.error || text.slice(0, MAX_RAW_ERROR_CHARS) || response.status + " " + response.statusText;
+        data.error ||
+        text.slice(0, MAX_RAW_ERROR_CHARS) ||
+        response.status + " " + response.statusText;
       const failure = new Error(message);
       failure.code = data.code || null;
       failure.field = data.field || null;
@@ -70,30 +77,44 @@
 
   function requireTotp(value) {
     const code = String(value).trim();
-    if (!TOTP_PATTERN.test(code)) throw validationError("totp", "a 6-digit TOTP code is required");
+    if (!TOTP_PATTERN.test(code))
+      throw validationError("totp", "a 6-digit TOTP code is required");
     return code;
   }
 
   function notify(message, ok) {
     statusLine.textContent = message;
     statusLine.className = ok ? "ok" : "error";
-    const item = el("div", ok ? "toast toast-ok" : "toast toast-error", message);
+    const item = el(
+      "div",
+      ok ? "toast toast-ok" : "toast toast-error",
+      message,
+    );
     toastBox.appendChild(item);
     window.setTimeout(() => item.remove(), TOAST_TTL_MS);
   }
 
-  function notifyError(error) {
+  function notifyError(error, scope) {
     const hints = [];
     if (error.code) hints.push("code: " + error.code);
     if (error.field) hints.push("field: " + error.field);
-    if (error.field) highlightField(error.field);
+    if (error.field) highlightField(error.field, scope);
     const prefix = hints.length ? hints.join(" | ") + " | " : "";
     notify(prefix + error.message, false);
   }
 
-  function highlightField(name) {
-    for (const node of document.querySelectorAll(".field-error")) node.classList.remove("field-error");
-    const node = document.querySelector('[data-name="' + name + '"]') || document.getElementById(name);
+  // Scopes the field lookup to the given container, the visible section, or
+  // the whole document so a field name shared by two panels highlights the
+  // input in the active view instead of the first match anywhere in the
+  // document.
+  function highlightField(name, container) {
+    for (const node of document.querySelectorAll(".field-error"))
+      node.classList.remove("field-error");
+    const section = document.querySelector("main > section:not(.hidden)");
+    const scope = container || section || document;
+    const node =
+      scope.querySelector('[data-name="' + name + '"]') ||
+      document.getElementById(name);
     if (node) node.classList.add("field-error");
   }
 
@@ -120,7 +141,8 @@
     const body = el("tbody");
     for (const row of rows) {
       const cells = el("tr");
-      for (const cell of row) cells.appendChild(el("td", "", displayText(cell)));
+      for (const cell of row)
+        cells.appendChild(el("td", "", displayText(cell)));
       body.appendChild(cells);
     }
     node.appendChild(body);
@@ -129,7 +151,9 @@
 
   function print(id, value) {
     document.getElementById(id).textContent =
-      typeof value === "string" ? value : JSON.stringify(value, null, JSON_INDENT_SPACES);
+      typeof value === "string"
+        ? value
+        : JSON.stringify(value, null, JSON_INDENT_SPACES);
   }
 
   // Modal confirmation dialog. Each entry in options.fields renders one input;
@@ -157,7 +181,11 @@
         fields.push({ spec: spec, node: input });
       }
       const row = el("div", "row");
-      const confirmButton = el("button", "danger", options.confirmLabel || "Confirm");
+      const confirmButton = el(
+        "button",
+        "danger",
+        options.confirmLabel || "Confirm",
+      );
       confirmButton.type = "button";
       const cancelButton = el("button", "secondary", "Cancel");
       cancelButton.type = "button";
@@ -176,9 +204,15 @@
         const values = {};
         for (const entry of fields) {
           const value = entry.node.value.trim();
-          if (entry.spec.require !== undefined && value !== entry.spec.require) {
+          if (
+            entry.spec.require !== undefined &&
+            value !== entry.spec.require
+          ) {
             entry.node.classList.add("field-error");
-            notify("The confirmation text must match exactly. Try again.", false);
+            notify(
+              "The confirmation text must match exactly. Try again.",
+              false,
+            );
             return;
           }
           if (entry.spec.totp && !TOTP_PATTERN.test(value)) {
@@ -205,6 +239,11 @@
   }
 
   function show(view) {
+    // Clear stale inline errors and the previous status banner so switching
+    // tabs never carries an outdated message into the next view.
+    for (const node of document.querySelectorAll(".field-error")) node.classList.remove("field-error");
+    statusLine.textContent = "";
+    statusLine.className = "muted";
     for (const section of document.querySelectorAll("main > section")) {
       section.classList.toggle("hidden", section.id !== "view-" + view);
     }

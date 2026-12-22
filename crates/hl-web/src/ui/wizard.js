@@ -16,6 +16,13 @@
     const form = document.getElementById("wizard-form");
     const fields = document.getElementById("wizard-fields");
     const pendingBox = document.getElementById("wizard-pending");
+    const abortButton = document.getElementById("abort-wizard");
+    const commitButton = document.getElementById("commit-wizard");
+
+    // Abort and commit are meaningless without an active session, so both
+    // buttons stay disabled until a session starts or resumes.
+    abortButton.disabled = true;
+    commitButton.disabled = true;
 
     document.getElementById("start-wizard").addEventListener("click", async () => {
       try {
@@ -82,6 +89,8 @@
       sessionId = value.session_id;
       flow = flowPath(value.flow);
       document.getElementById("wizard-id").textContent = sessionId;
+      abortButton.disabled = false;
+      commitButton.disabled = false;
       render(value);
     }
 
@@ -130,6 +139,8 @@
       form.classList.add("hidden");
       document.getElementById("wizard-id").textContent = "none";
       document.getElementById("wizard-step").textContent = "none";
+      abortButton.disabled = true;
+      commitButton.disabled = true;
     }
 
     function render(value) {
