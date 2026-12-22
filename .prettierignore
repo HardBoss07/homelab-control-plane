@@ -1,0 +1,22 @@
+# Prettier must only reformat the embedded console UI under
+# crates/hl-web/src/ui/. Everything else Prettier could otherwise touch
+# is ignored so broad runs cannot rewrite docs, CI manifests, or local
+# generated state.
+
+# Documentation prose is maintained by hand.
+docs/
+*.md
+
+# Build output and scratch diffs.
+target/
+diff*.txt
+
+# Generated or local tooling state.
+graphify-out/
+.opencode/
+prompts/
+setup-test/
+
+# CI and deployment manifests are hand-maintained.
+.github/
+deploy/
