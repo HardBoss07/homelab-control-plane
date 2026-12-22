@@ -47,11 +47,13 @@ Options:
   -h, --help      Show this help
 
 Environment:
-  HOMELAB_ROOT             Control plane root (default: /srv/homelab)
-  HOMELAB_LOG_DIR          Default log directory (default: /var/log/homelab-verify)
-  HOMELAB_RUNTIME_ENV_DIR  Materialized env directory (default: /run/homelab-d/env)
-  HOMELAB_HL_CLI           hl-cli executable (default: hl-cli)
-  HOMELAB_VERIFY_PYTHON    Python 3.11+ interpreter (default: python3)
+  HOMELAB_ROOT               Control plane root (default: /srv/homelab)
+  HOMELAB_LOG_DIR            Default log directory (default: /var/log/homelab-verify)
+  HOMELAB_RUNTIME_ENV_DIR    Materialized env directory (default: /run/homelab-d/env)
+  HOMELAB_HL_CLI             hl-cli executable (default: hl-cli)
+  HOMELAB_VERIFY_PYTHON      Python 3.11+ interpreter (default: python3)
+  HOMELAB_VERIFY_INTERNAL_ADDR  Internal console listener for the 403 guard
+                                probe (default: 172.17.0.1:8443)
 EOF
 }
 
@@ -274,6 +276,8 @@ TAILSCALE_IP=""
 ADMIN_SUBDOMAIN="control"
 ADMIN_HOST=""
 NODE_NAME=""
+ACCESS_EMAILS_COUNT=""
+BACKUP_ENABLED=""
 declare -a ROUTE_STACK=()
 declare -a ROUTE_EXPOSURE=()
 declare -a ROUTE_FQDN=()
@@ -281,6 +285,8 @@ declare -a ROUTE_SERVICE=()
 declare -a SERVICE_STACK=()
 declare -a SERVICE_NAME=()
 declare -a ENV_STACKS=()
+declare -a VOLD_STACK=()
+declare -a VOLD_SUBPATH=()
 
 while IFS=$'\t' read -r kind first second third fourth _rest; do
   case "$kind" in
@@ -291,6 +297,8 @@ while IFS=$'\t' read -r kind first second third fourth _rest; do
         admin_subdomain) ADMIN_SUBDOMAIN="$second" ;;
         admin_hostname) ADMIN_HOST="$second" ;;
         node_name) NODE_NAME="$second" ;;
+        access_emails_count) ACCESS_EMAILS_COUNT="$second" ;;
+        backup_enabled) BACKUP_ENABLED="$second" ;;
       esac
       ;;
     ROUTE)
@@ -304,6 +312,10 @@ while IFS=$'\t' read -r kind first second third fourth _rest; do
       SERVICE_NAME+=("$second")
       ;;
     ENVSTACK) ENV_STACKS+=("$first") ;;
+    VOLDATA)
+      VOLD_STACK+=("$first")
+      VOLD_SUBPATH+=("$second")
+      ;;
   esac
 done <<< "$MANIFEST_TSV"
 
@@ -359,6 +371,36 @@ else
       finish_check FAIL "env file missing or unreadable"
     fi
   done
+fi
+
+start_check "L1-ACCESS-EMAILS" "1" "manifest ingress.access_emails" \
+  "Add operator emails to ingress.access_emails in $MANIFEST, then reconcile Cloudflare Access."
+case "${ACCESS_EMAILS_COUNT:-}" in
+  "" | 0)
+    finish_check FAIL "no operator emails; the Access console app denies every request (fail closed)"
+    ;;
+  *)
+    finish_check PASS "$ACCESS_EMAILS_COUNT operator email(s) configured"
+    ;;
+esac
+
+if [ "${BACKUP_ENABLED:-}" != "true" ]; then
+  start_check "L1-BACKUP" "1" "manifest backup settings" \
+    "Enable the [backup] section in $MANIFEST to schedule Restic snapshots."
+  finish_check SKIP "backup is disabled in the manifest"
+else
+  RESTIC_DROPIN="/etc/systemd/system/homelab-d.service.d/restic-path.conf"
+  start_check "L1-BACKUP-DROPIN" "1" "$RESTIC_DROPIN" \
+    "Run sudo hl-cli init as root to install the Restic drop-in, then reload systemd."
+  if run_cmd test -f "$RESTIC_DROPIN"; then
+    if run_cmd grep -q '^ReadWritePaths=' "$RESTIC_DROPIN"; then
+      finish_check PASS "drop-in installed with a ReadWritePaths grant"
+    else
+      finish_check FAIL "drop-in is missing the ReadWritePaths grant"
+    fi
+  else
+    finish_check SKIP "cannot verify without inspecting the vault whether the Restic repository is a local path outside /srv/homelab or a remote backend"
+  fi
 fi
 log_line ""
 
@@ -442,6 +484,20 @@ else
   finish_check FAIL "cannot stat letsencrypt directory"
 fi
 
+ACME_JSON="$ROOT/data/core-ingress/letsencrypt/acme.json"
+start_check "L2-ACME-FILE" "2" "$ACME_JSON" \
+  "Run sudo hl-cli apply so ensure_acme_file pre-creates it, or sudo chown homelab:homelab the file."
+if run_cmd stat -c '%a %U:%G' "$ACME_JSON"; then
+  IFS=' ' read -r ACME_FILE_MODE ACME_FILE_OWNER < "$CURRENT_DIR/stdout" || true
+  if [ "${ACME_FILE_MODE:-}" = "600" ] && [ "${ACME_FILE_OWNER:-}" = "homelab:homelab" ]; then
+    finish_check PASS "mode 0600, homelab:homelab"
+  else
+    finish_check FAIL "expected 600 homelab:homelab, got ${ACME_FILE_MODE:-unknown} ${ACME_FILE_OWNER:-unknown}"
+  fi
+else
+  finish_check FAIL "acme.json missing or unreadable"
+fi
+
 if [ "${#SERVICE_NAME[@]}" -eq 0 ]; then
   start_check "L2-STACKS-NONE" "2" "compose services" "No action needed."
   finish_check SKIP "no services declared in homelab.toml"
@@ -473,6 +529,24 @@ else
       fi
     else
       finish_check FAIL "docker ps failed"
+    fi
+  done
+fi
+
+if [ "${#VOLD_SUBPATH[@]}" -eq 0 ]; then
+  start_check "L2-VOLDATA-NONE" "2" "declared volumes" "No action needed."
+  finish_check SKIP "no volume mounts declared in homelab.toml"
+else
+  for index in "${!VOLD_SUBPATH[@]}"; do
+    stack="${VOLD_STACK[$index]}"
+    subpath="${VOLD_SUBPATH[$index]}"
+    vol_path="$ROOT/data/$stack/$subpath"
+    start_check "L2-VOLDATA-$stack-$subpath" "2" "$vol_path" \
+      "Run sudo -u homelab hl-cli apply to pre-create the bind mount source directory."
+    if run_cmd stat "$vol_path"; then
+      finish_check PASS "bind mount source directory exists"
+    else
+      finish_check FAIL "bind mount source directory missing"
     fi
   done
 fi
@@ -600,6 +674,31 @@ else
     finish_check FAIL "HTTP ${ADMIN_CODE:-000}, expected 302 or 403"
   fi
 fi
+
+# Daemon listener probes run on the host and do not need the Traefik container
+# IP: the internal and mesh listeners bind Docker-bridge and Tailscale
+# addresses, and the webhook probe enters through the Cloudflare tunnel.
+INTERNAL_CONSOLE_ADDR="${HOMELAB_VERIFY_INTERNAL_ADDR:-172.17.0.1:8443}"
+
+http_expect "L3-INTERNAL-GUARD" "3" "http://$INTERNAL_CONSOLE_ADDR/healthz" \
+  "Check HOMELAB_WEB_INTERNAL_ADDR in the homelab-d unit, then confirm the loopback-only health handler answers 403 to non-loopback peers." \
+  "403" \
+  "http://$INTERNAL_CONSOLE_ADDR/healthz"
+
+if [ -z "$TAILSCALE_IP" ]; then
+  start_check "L3-MESH-CONSOLE" "3" "operator console mesh listener" "No action needed."
+  finish_check SKIP "node.tailscale_ip is unset; the console binds loopback only"
+else
+  http_expect "L3-MESH-CONSOLE" "3" "http://$TAILSCALE_IP:8443/healthz" \
+    "Confirm HOMELAB_WEB_ADDR binds $TAILSCALE_IP:8443 and the guarded health handler answers 403; 000 means the mesh listener is down." \
+    "403" \
+    "http://$TAILSCALE_IP:8443/healthz"
+fi
+
+http_expect "L3-WEBHOOK-BYPASS" "3" "https://$ADMIN_HOST/webhooks/github" \
+  "Confirm the Cloudflare Access bypass application for $ADMIN_HOST/webhooks and the admin-webhooks-router Traefik route; a 302 means Access is intercepting the bypass path." \
+  "405" \
+  "https://$ADMIN_HOST/webhooks/github"
 
 log_line ""
 log_line "Verification finished. Writing debrief."

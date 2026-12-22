@@ -11,6 +11,7 @@ TOTP_FILE=""
 TOTP=""
 HEALTH_ADDR="127.0.0.1:8443"
 WEBHOOK_ADDR="172.17.0.1:8787"
+INTERNAL_ADDR="${HOMELAB_WEB_INTERNAL_ADDR:-172.17.0.1:8443}"
 FORCE=0
 START_DAEMON=0
 HL_CLI="${HL_CLI:-hl-cli}"
@@ -32,6 +33,7 @@ Options:
   --totp-file FILE       File that holds the current TOTP code
   --health-addr ADDR     homelab-d readiness endpoint (default: 127.0.0.1:8443)
   --webhook-addr ADDR    Webhook listener address (default: 172.17.0.1:8787)
+  --internal-addr ADDR   Internal console listener address (default: 172.17.0.1:8443)
   --start-daemon         Start homelab-d on the target for a self-contained drill
   --force                Allow a non-empty target without deleting its contents
   -h, --help             Show this help
@@ -87,6 +89,11 @@ while [ "$#" -gt 0 ]; do
     --webhook-addr)
       need_value "$@"
       WEBHOOK_ADDR="$2"
+      shift 2
+      ;;
+    --internal-addr)
+      need_value "$@"
+      INTERNAL_ADDR="$2"
       shift 2
       ;;
     --force)
@@ -174,6 +181,7 @@ if [ "$START_DAEMON" -eq 1 ]; then
   echo "restore-drill: starting $DAEMON_BINARY on $TARGET"
   HOMELAB_ROOT="$TARGET" \
     HOMELAB_WEB_ADDR="$HEALTH_ADDR" \
+    HOMELAB_WEB_INTERNAL_ADDR="$INTERNAL_ADDR" \
     HOMELAB_D_WEBHOOK_ADDR="$WEBHOOK_ADDR" \
     HOMELAB_D_SOCKET="$TARGET/runtime/homelab-d.sock" \
     RUST_LOG=warn \
@@ -181,17 +189,22 @@ if [ "$START_DAEMON" -eq 1 ]; then
   DAEMON_PID=$!
   health_host="${HEALTH_ADDR%:*}"
   health_port="${HEALTH_ADDR##*:}"
+  ready=0
   for _ in $(seq 1 30); do
     if (exec 3<>"/dev/tcp/$health_host/$health_port") 2>/dev/null; then
+      ready=1
       break
     fi
+    kill -0 "$DAEMON_PID" 2>/dev/null || die "daemon exited before becoming ready on $HEALTH_ADDR"
     sleep 1
   done
+  [ "$ready" -eq 1 ] || die "daemon did not become ready on $HEALTH_ADDR within 30 seconds"
 fi
 
 "$HL_CLI" --root "$TARGET" doctor \
   --health-addr "$HEALTH_ADDR" \
   --webhook-addr "$WEBHOOK_ADDR" \
+  --internal-addr "$INTERNAL_ADDR" \
   --webhook-test
 
 echo "restore-drill: PASS"

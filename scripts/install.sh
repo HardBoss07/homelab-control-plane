@@ -61,6 +61,13 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# Strip trailing slashes so "$ROOT/dir" joins and the find -path match below
+# stay exact. The filesystem root "/" is preserved.
+while [ "$ROOT" != "/" ] && [ "${ROOT%/}" != "$ROOT" ]; do
+  ROOT="${ROOT%/}"
+done
+[ -n "$ROOT" ] || ROOT="/"
+
 run() {
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '+ %s\n' "$*"
@@ -115,7 +122,17 @@ done
 for dir in secrets secrets/cloudflared staging; do
   run install -d -m 0700 -o homelab -g homelab "$ROOT/$dir"
 done
-run chown -R homelab:homelab "$ROOT"
+
+# Pre-create the Traefik ACME challenge file so the first unprivileged
+# hl-cli apply never hits a root-owned legacy copy (ensure_acme_file
+# repairs it later). Skipped when the file or a symlink already exists so
+# re-runs never touch live ACME state.
+ACME_FILE="${ROOT%/}/data/core-ingress/letsencrypt/acme.json"
+# Repair ownership under the root without touching an existing ACME file.
+run find "$ROOT" -path "$ACME_FILE" -prune -o -exec chown -h homelab:homelab {} +
+if [ ! -e "$ACME_FILE" ] && [ ! -L "$ACME_FILE" ]; then
+  run install -m 0600 -o homelab -g homelab /dev/null "$ACME_FILE"
+fi
 
 if [ "$DRY_RUN" -eq 0 ] && command -v systemctl >/dev/null; then
   systemctl daemon-reload
@@ -123,11 +140,18 @@ fi
 
 cat <<EOF
 
-Installed homelab-d and hl-cli into $BIN_DIR and $UNIT_DIR/$UNIT_NAME.
+Installed the control plane binaries (homelab-d, hl-cli, hl-tui, hl-log,
+hl-mcp), the homelab-d unit, and the live verification tools into $BIN_DIR
+and $UNIT_DIR/$UNIT_NAME.
 
 Next steps:
   1. Initialize the node and write the manifest, vault, and identity:
        sudo hl-cli init
+     The init flow checks ufw when it is active and offers to add the three
+     rules the node needs. Apply them manually if the check was skipped:
+       sudo ufw allow in on tailscale0 to any port 8443 proto tcp
+       sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8787 proto tcp
+       sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8443 proto tcp
   2. Seal the identity for the unit (after init writes $ROOT/secrets/identity.key):
        sudo install -d -m 0700 /etc/credstore.encrypted
        sudo systemd-creds encrypt --name=age-identity \\
@@ -140,4 +164,8 @@ Next steps:
   5. After the first deploy, run the live verification suite:
        sudo hl-verify-live --json
      Logs and the debrief report are written to $VERIFY_LOG_DIR.
+  6. To remove the node again, run:
+       sudo hl-cli wipe
+     It deletes every stack, the vault, and the data directories. Type the
+     confirmation phrase it prints (WIPE <node name>) to proceed.
 EOF

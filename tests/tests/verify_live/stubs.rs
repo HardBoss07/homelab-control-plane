@@ -18,6 +18,7 @@ cf_account_id_key = "CF_ACCOUNT_ID"
 cf_zone_id_key = "CF_ZONE_ID"
 cf_tunnel_id_key = "CF_TUNNEL_ID"
 admin_subdomain = "control"
+access_emails = ["ops@example.com"]
 
 [stacks.web_app]
 source_type = "git"
@@ -153,7 +154,13 @@ for arg in "$@"; do
   previous="$arg"
 done
 code=200
-if [[ "$url" == *control.example.com* ]]; then
+if [[ "$url" == *"/healthz"* && "$url" == *172.17.0.1* ]]; then
+  code=403
+elif [[ "$url" == *"/healthz"* && "$url" == *100.64.0.1* ]]; then
+  code=403
+elif [[ "$url" == *control.example.com* && "$url" == */webhooks/* ]]; then
+  code=405
+elif [[ "$url" == *control.example.com* ]]; then
   code=302
   [ -n "$header_file" ] && printf 'HTTP/2 302\r\nlocation: https://example.cloudflareaccess.com/auth\r\n\r\n' > "$header_file"
 elif [[ "$url" == *100.64.0.1* ]]; then

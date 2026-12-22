@@ -73,6 +73,8 @@ def emit_manifest(path: Path) -> None:
     emit("META", "admin_subdomain", admin_subdomain)
     emit("META", "admin_hostname", f"{admin_subdomain}.{domain}")
     emit("META", "node_name", str(node.get("name", "")).strip())
+    emit("META", "access_emails_count", len(ingress.get("access_emails") or []))
+    emit("META", "backup_enabled", "true" if data.get("backup") else "false")
 
     stacks = data.get("stacks") or {}
     for stack_name in sorted(stacks):
@@ -99,6 +101,9 @@ def emit_manifest(path: Path) -> None:
             service = str(volume.get("container_service", "")).strip()
             if service:
                 services.add(service)
+            host_subpath = str(volume.get("host_subpath", "")).strip()
+            if host_subpath:
+                emit("VOLDATA", stack_name, host_subpath)
         for service in sorted(services):
             emit("SERVICE", stack_name, service)
 

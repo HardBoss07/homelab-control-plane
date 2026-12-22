@@ -109,6 +109,38 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
         );
     }
 
+    assert!(
+        script.contains("[ ! -e \"$ACME_FILE\" ] && [ ! -L \"$ACME_FILE\" ]"),
+        "installer must not overwrite a dangling ACME symlink:\n{script}"
+    );
+    assert!(
+        script.contains(
+            "find \"$ROOT\" -path \"$ACME_FILE\" -prune -o -exec chown -h homelab:homelab {} +"
+        ),
+        "installer ownership repair must skip an existing ACME file:\n{script}"
+    );
+    assert!(
+        !script.contains("chown -R homelab:homelab \"$ROOT\""),
+        "installer must not recursively chown over live ACME state:\n{script}"
+    );
+
+    assert!(
+        script.contains(
+            "while [ \"$ROOT\" != \"/\" ] && [ \"${ROOT%/}\" != \"$ROOT\" ]; do"
+        ),
+        "installer must strip every trailing slash, not just one:\n{script}"
+    );
+    assert!(
+        script.contains("[ -n \"$ROOT\" ] || ROOT=\"/\""),
+        "installer must fall back to the filesystem root for empty input:\n{script}"
+    );
+    assert!(
+        script.contains(
+            "ACME_FILE=\"${ROOT%/}/data/core-ingress/letsencrypt/acme.json\""
+        ),
+        "installer ACME path must never contain a double slash:\n{script}"
+    );
+
     assert_bash_syntax(&path, &script)?;
     Ok(())
 }
@@ -147,6 +179,9 @@ fn restore_drill_script_is_valid() -> Result<()> {
         "--webhook-test",
         "check_mode",
         "secrets/identity.key",
+        "INTERNAL_ADDR=\"${HOMELAB_WEB_INTERNAL_ADDR:-172.17.0.1:8443}\"",
+        "ready=0",
+        "[ \"$ready\" -eq 1 ] || die",
     ] {
         assert!(
             script.contains(needle),
