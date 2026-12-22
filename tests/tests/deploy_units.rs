@@ -125,9 +125,7 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
     );
 
     assert!(
-        script.contains(
-            "while [ \"$ROOT\" != \"/\" ] && [ \"${ROOT%/}\" != \"$ROOT\" ]; do"
-        ),
+        script.contains("while [ \"$ROOT\" != \"/\" ] && [ \"${ROOT%/}\" != \"$ROOT\" ]; do"),
         "installer must strip every trailing slash, not just one:\n{script}"
     );
     assert!(
@@ -135,9 +133,7 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
         "installer must fall back to the filesystem root for empty input:\n{script}"
     );
     assert!(
-        script.contains(
-            "ACME_FILE=\"${ROOT%/}/data/core-ingress/letsencrypt/acme.json\""
-        ),
+        script.contains("ACME_FILE=\"${ROOT%/}/data/core-ingress/letsencrypt/acme.json\""),
         "installer ACME path must never contain a double slash:\n{script}"
     );
 
