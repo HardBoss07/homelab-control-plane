@@ -332,3 +332,15 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 - **Issues:**
   - `scripts/restore-drill.sh` polls `HEALTH_ADDR` for readiness up to 30 seconds but proceeds even if the loop times out without failing fast.
   - `tests/tests/core_acme.rs` imports `std::os::unix::fs::MetadataExt` without using it.
+
+---
+
+## Resolved Historical Baseline Finding
+
+The following finding comes from the retired read-only audit baseline that preceded this document. It is preserved here so the resolution record is not lost when the baseline document was replaced by the numbered format above. Line references are refreshed against the current tree.
+
+**C3. MCP mutating tools are no-ops that report success and write audit events (resolved)**
+At the audit baseline, the mutating tools used a passive executor. `McpServer::new` now wires `IpcActionExecutor` (`crates/hl-mcp/src/providers/ipc.rs`), which sends deploy and backup requests to `homelab-d` over IPC (`crates/hl-mcp/src/server.rs`, `IpcActionExecutor::from_env()`). `PassiveActionExecutor` remains for tests and offline diagnostics only (`crates/hl-mcp/src/providers.rs`, documented as default for tests and production wiring using `IpcActionExecutor`).
+`crates/hl-mcp/src/providers.rs` defines `PassiveActionExecutor`, whose `reconcile` and `backup` return "requested" strings without touching the host.
+`crates/hl-mcp/src/actions.rs` verifies TOTP, writes `AuditKind::TotpAction`, calls the wired executor, and returns `"verified": true` with an outcome string.
+An operator or AI client sees success and an audit trail for an operation that never ran at the baseline. This contradicted the Phase 9 "TOTP-gated action tools" checklist from the retired `PLAN.md` scratchpad, which has since been implemented and retired.

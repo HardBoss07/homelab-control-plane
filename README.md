@@ -189,9 +189,11 @@ Run the workspace verification suite before committing changes:
 cargo xtask arch   # Enforce <= 250 lines per .rs file, no mod.rs, centralized tests only
 cargo xtask fmt    # Format Rust code and normalize line endings
 cargo xtask test   # Run the centralized integration test suite (homelab-tests)
-cargo xtask ci     # Run arch lint, rustfmt check, clippy (-D warnings), and all tests
+cargo xtask ci     # Run arch lint, cargo-deny, rustfmt check, clippy (-D warnings), and all tests
 cargo xtask verify-live --json  # Run the post-deploy suite from a checkout
 ```
+
+GitHub Actions runs `cargo xtask ci` on every pull request and on every push to `main` (`.github/workflows/ci.yml`). Locally, `cargo xtask ci` skips the dependency policy check when `cargo-deny` is not installed. The workflow always installs it.
 
 ## Documentation
 
