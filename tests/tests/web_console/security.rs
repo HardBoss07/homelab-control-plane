@@ -123,42 +123,6 @@ async fn console_exposes_restore_journal_and_status_views() -> Result<()> {
 }
 
 #[tokio::test]
-async fn split_console_assets_are_embedded_and_served() -> Result<()> {
-    let env = TestEnv::new()?;
-    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
-
-    for (path, marker) in [
-        ("/styles.css", "text/css"),
-        ("/core.js", "text/javascript"),
-        ("/wizard-data.js", "text/javascript"),
-        ("/stacks.js", "text/javascript"),
-        ("/secrets.js", "text/javascript"),
-        ("/panels.js", "text/javascript"),
-        ("/app.js", "text/javascript"),
-        ("/wizard.js", "text/javascript"),
-    ] {
-        let response = app
-            .clone()
-            .oneshot(Request::builder().uri(path).body(Body::empty())?)
-            .await?;
-        assert_eq!(response.status(), StatusCode::OK, "{path}");
-        assert_eq!(
-            response
-                .headers()
-                .get("content-type")
-                .and_then(|value| value.to_str().ok())
-                .map(|value| value.starts_with(marker)),
-            Some(true)
-        );
-        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
-        assert!(!body.is_empty(), "{path} must carry a body");
-        let text = String::from_utf8(body.to_vec())?;
-        assert!(!text.contains("innerHTML"), "{path} must not use innerHTML");
-    }
-    Ok(())
-}
-
-#[tokio::test]
 async fn repeated_bad_tokens_trigger_a_cooldown() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);

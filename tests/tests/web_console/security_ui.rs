@@ -28,11 +28,17 @@ async fn console_scripts_apply_ui_regression_fixes() -> Result<()> {
             "/core.js",
             "for (const entry of fields) entry.node.classList.remove(\"field-error\")",
         ),
-        ("/panels.js", "} finally {"),
+        ("/logs.js", "} finally {"),
         (
-            "/panels.js",
+            "/logs.js",
             "if (streamController === controller) streamController = null;",
         ),
+        ("/helpers.js", "hl.datetimeLocalToIso"),
+        ("/helpers.js", "hl.stackSelect"),
+        ("/status.js", "hl.registerRefresher(\"status\""),
+        ("/routes.js", "rawDetails"),
+        ("/restore.js", "confirmDialog"),
+        ("/rollback.js", "confirmDialog"),
     ];
     for (path, needle) in cases {
         let response = app
@@ -43,6 +49,49 @@ async fn console_scripts_apply_ui_regression_fixes() -> Result<()> {
         let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
         let text = String::from_utf8(body.to_vec())?;
         assert!(text.contains(needle), "{path} missing {needle}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn split_console_assets_are_embedded_and_served() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    for (path, marker) in [
+        ("/styles.css", "text/css"),
+        ("/core.js", "text/javascript"),
+        ("/wizard-data.js", "text/javascript"),
+        ("/stacks.js", "text/javascript"),
+        ("/secrets.js", "text/javascript"),
+        ("/panels.js", "text/javascript"),
+        ("/helpers.js", "text/javascript"),
+        ("/status.js", "text/javascript"),
+        ("/routes.js", "text/javascript"),
+        ("/logs.js", "text/javascript"),
+        ("/journal.js", "text/javascript"),
+        ("/restore.js", "text/javascript"),
+        ("/rollback.js", "text/javascript"),
+        ("/app.js", "text/javascript"),
+        ("/wizard.js", "text/javascript"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(
+            response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.starts_with(marker)),
+            Some(true)
+        );
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
+        assert!(!body.is_empty(), "{path} must carry a body");
+        let text = String::from_utf8(body.to_vec())?;
+        assert!(!text.contains("innerHTML"), "{path} must not use innerHTML");
     }
     Ok(())
 }
