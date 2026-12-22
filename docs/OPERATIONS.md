@@ -2,15 +2,15 @@
 
 This runbook covers upgrades, rollbacks, and uninstallation for one host. It assumes the default layout:
 
-| Item | Path |
-| :--- | :--- |
-| Control plane root | `/srv/homelab` |
-| Manifest | `/srv/homelab/config/homelab.toml` |
-| Secrets | `/srv/homelab/secrets` |
-| Binaries | `/usr/local/bin/homelab-d`, `/usr/local/bin/hl-cli` |
-| Unit | `/etc/systemd/system/homelab-d.service` |
-| Sealed identity | `/etc/credstore.encrypted/homelab-age.cred` |
-| Ingress compose file | `/srv/homelab/deploy/core-ingress/compose.yml` |
+| Item                 | Path                                                |
+| :------------------- | :-------------------------------------------------- |
+| Control plane root   | `/srv/homelab`                                      |
+| Manifest             | `/srv/homelab/config/homelab.toml`                  |
+| Secrets              | `/srv/homelab/secrets`                              |
+| Binaries             | `/usr/local/bin/homelab-d`, `/usr/local/bin/hl-cli` |
+| Unit                 | `/etc/systemd/system/homelab-d.service`             |
+| Sealed identity      | `/etc/credstore.encrypted/homelab-age.cred`         |
+| Ingress compose file | `/srv/homelab/deploy/core-ingress/compose.yml`      |
 
 Run every command as root unless the step says otherwise. Keep a terminal open with `journalctl -u homelab-d -f` during an upgrade.
 
@@ -180,11 +180,27 @@ Use `--no-start` to restore the previous Compose file without starting the conta
 
 ## 3. Uninstall
 
-### 3.1 Stop and remove the services
+Before you uninstall, decide which path you want:
+
+- **Manual uninstall** (sections 3.1 to 3.7): step-by-step removal with full control over every command.
+- **Built-in wipe** (section 3.8): `hl-cli wipe` plans and removes the installation in a defined order, keeps the installed binaries and `<root>/deploy/`, and leaves the host in the post-install state so `sudo hl-cli init` works directly afterwards.
+
+### 3.1 Export the recovery bundle first
+
+Export the bundle BEFORE you remove any binaries or state. The exporter runs from the installed `hl-cli`, so it must run while the installation is intact:
+
+```bash
+sudo -u homelab hl-cli export-bundle --output /tmp/homelab-recovery.age
+```
+
+The command prompts for a recovery bundle passphrase (twice, for confirmation) and a current TOTP code, then collects `config/` and `secrets/` (the manifest, the vault, and the sealed identity material) into one authenticated `.age` bundle written atomically to the output path. The default output is `homelab-recovery.age` in the working directory; pass an explicit `--output` path such as `/tmp/homelab-recovery.age` so the file lands in a predictable location. Store the bundle offline together with your `AGE-SECRET-KEY-1...` identity backup.
+
+### 3.2 Stop and remove the services
 
 ```bash
 sudo systemctl disable --now homelab-d
 sudo rm -f /etc/systemd/system/homelab-d.service
+sudo rm -rf /etc/systemd/system/homelab-d.service.d
 sudo systemctl daemon-reload
 sudo rm -f /etc/credstore.encrypted/homelab-age.cred
 ```
@@ -197,7 +213,7 @@ sudo env TAILSCALE_IP="$(tailscale ip -4)" \
 sudo docker network rm proxy-net
 ```
 
-### 3.2 Stop and remove the stacks
+### 3.3 Stop and remove the stacks
 
 List the Compose projects before you remove them:
 
@@ -211,28 +227,23 @@ For each stack, stop the containers and remove only that stack project. Do not r
 sudo docker compose -p <stack> down
 ```
 
-### 3.3 Remove the binaries
+### 3.4 Remove the binaries
 
 ```bash
 sudo rm -f /usr/local/bin/homelab-d /usr/local/bin/hl-cli
 sudo rm -f /usr/local/bin/hl-tui /usr/local/bin/hl-log /usr/local/bin/hl-mcp
+sudo rm -f /usr/local/bin/hl-verify-live /usr/local/bin/hl-verify-live-report.py
 ```
 
-### 3.4 Remove the control plane root
+### 3.5 Remove the control plane root
 
-Export a recovery bundle before you remove the root:
-
-```bash
-sudo -u homelab hl-cli export-bundle --output /root/homelab-recovery.age
-```
-
-Then remove the root. This deletes the manifest, vault, identity, runtime state, logs, and application data:
+Now that the bundle is safely exported, remove the root. This deletes the manifest, vault, identity, runtime state, logs, and application data:
 
 ```bash
 sudo rm -rf /srv/homelab
 ```
 
-### 3.5 Remove the service account
+### 3.6 Remove the service account
 
 Remove the user and group only after the root and the Docker resources are gone:
 
@@ -242,7 +253,7 @@ sudo groupdel homelab 2>/dev/null || true
 sudo rm -rf /run/homelab-d
 ```
 
-### 3.6 Remove leftover containers and networks
+### 3.7 Remove leftover containers and networks
 
 ```bash
 sudo docker ps -a --format "table {{.Names}}\t{{.Status}}"
@@ -250,6 +261,39 @@ sudo docker network ls
 ```
 
 Remove any container or network that belongs to the control plane and that the previous steps did not remove.
+
+### 3.8 Full host reset with `hl-cli wipe`
+
+`hl-cli wipe` is the supported one-command teardown. It builds a typed plan, prints it, and only then asks for confirmation before executing:
+
+1. Stop and disable `homelab-d`, remove its unit file and the `homelab-d.service.d` drop-in directory, and reload systemd.
+2. Delete the sealed credential `/etc/credstore.encrypted/homelab-age.cred`.
+3. Tear down every tracked Compose project: stacks named in `homelab.toml`, the `core-ingress` project, and any Compose project discovered from control-plane labels. The shared `proxy-net` network is removed only when no non-control-plane container is attached.
+4. Delete the root state directories: `config`, `secrets`, `runtime`, `sources`, `data`, `logs`, `staging`, and `backups`, plus the RAM-backed daemon state directory `/run/homelab-d`. The `deploy/` directory is preserved.
+
+A wipe preserves the installed binaries under `/usr/local/bin`, the `homelab` user and group, and `<root>/deploy/`, so `sudo hl-cli init` works directly after a wipe.
+
+Flags:
+
+```bash
+hl-cli wipe --dry-run               # Print every action without changing the host (no root needed)
+hl-cli wipe --include-volumes       # Pass -v to docker compose down and delete stack volumes
+hl-cli wipe --confirm 'WIPE <node>' # Exact phrase, for scripted runs
+hl-cli wipe --i-know-there-is-no-undo  # Final acknowledgment, for scripted runs
+```
+
+Confirmation and safety properties:
+
+- A real wipe must run as root (`sudo hl-cli wipe`); `--dry-run` never mutates the host and needs no root.
+- There is no `--yes` shortcut. An interactive run requires you to type the exact confirmation phrase (the default is `WIPE homelab-control-plane`; with a manifest present it is `WIPE <node.name>`) and then answer a final warning prompt that there is no undo. Scripted runs must pass both `--confirm` and `--i-know-there-is-no-undo`.
+- Without `--include-volumes`, Docker volumes are preserved and the plan names each one. With `--include-volumes`, the plan warns that volumes of tracked projects will be removed.
+- The plan lists external resources that a wipe does NOT touch: the Cloudflare Tunnel, DNS CNAME records, and `homelab-` Access applications (remove them in the Cloudflare dashboard or API), and any Restic repository stored outside the control plane root (remove it manually from the object storage backend).
+
+### 3.9 Troubleshooting notes
+
+- **Overlapping or garbled QR codes:** the half-block QR rendering used by `hl-cli init` and the wizard depends on a monospaced font whose character cell is about twice as tall as it is wide. If the terminal client does not provide that cell geometry (non-monospace font, custom scaling, or a multiplexer with resized cells), the half-block rows visually overlap. This is a client-side rendering property, not a server bug: switch to a standard monospace font or enlarge the terminal window, then re-run the step.
+- **`wipe must run as root`:** run with `sudo`, or use `--dry-run` to inspect the plan without root.
+- **Confirmation refused in a script:** pass `--confirm 'WIPE <node>'` together with `--i-know-there-is-no-undo`.
 
 ## 4. Validation
 
@@ -268,7 +312,7 @@ Run `scripts/restore-drill.sh` on a spare host or in a disposable container. Pro
 
 ```bash
 sudo scripts/restore-drill.sh \
-  --bundle /root/homelab-recovery.age \
+  --bundle /tmp/homelab-recovery.age \
   --target /var/lib/homelab/drill \
   --passphrase-file /root/drill-passphrase \
   --totp-file /root/drill-totp \

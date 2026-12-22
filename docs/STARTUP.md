@@ -49,7 +49,7 @@ On a release host, unzip the archive and run the installer from the repository o
 sudo scripts/install.sh --source-dir /path/to/release
 ```
 
-The installer is idempotent. It creates the `homelab` system user and group, installs `homelab-d` and `hl-cli` into `/usr/local/bin` with mode `0755`, installs `deploy/homelab-d.service` into `/etc/systemd/system`, creates `/srv/homelab` with mode `0700` on `secrets/`, and prints the `systemd-creds` sealing, `sudo hl-cli init`, and `systemctl enable --now` steps. Use `--root`, `--bin-dir`, and `--dry-run` to preview a custom layout.
+The installer is idempotent. It creates the `homelab` system user and group, installs `homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, and `hl-mcp` into `/usr/local/bin` with mode `0755`, installs `deploy/homelab-d.service` into `/etc/systemd/system`, installs the live verification tools `hl-verify-live` and `hl-verify-live-report.py`, creates the `/srv/homelab` directory tree with mode `0700` on `secrets/` and `staging/`, pre-creates the Traefik ACME challenge file `/srv/homelab/data/core-ingress/letsencrypt/acme.json` with mode `0600` owned by `homelab` (Traefik refuses to start on a world-readable file), copies the `deploy/` templates into `/srv/homelab/deploy/`, and prints the `systemd-creds` sealing, `sudo hl-cli init`, `systemctl enable --now`, and `hl-cli wipe` steps. Use `--root`, `--bin-dir`, `--source-dir`, and `--dry-run` to preview a custom layout.
 
 ### Option A: Prebuilt Release Binaries (Recommended)
 
@@ -106,6 +106,7 @@ sudo install -d -m 0700 -o homelab -g homelab /srv/homelab/secrets
 sudo install -d -m 0700 -o homelab -g homelab /srv/homelab/secrets/cloudflared
 sudo install -d -m 0755 -o homelab -g homelab \
   /srv/homelab/config \
+  /srv/homelab/config/presets \
   /srv/homelab/sources \
   /srv/homelab/runtime \
   /srv/homelab/runtime/transactions \
@@ -116,26 +117,30 @@ sudo install -d -m 0755 -o homelab -g homelab \
   /srv/homelab/data/core-ingress/letsencrypt \
   /srv/homelab/logs \
   /srv/homelab/staging
+sudo install -m 0600 -o homelab -g homelab /dev/null /srv/homelab/data/core-ingress/letsencrypt/acme.json
 ```
 
 The control plane uses this layout:
 
-| Path | Purpose | Mode |
-| :--- | :--- | :--- |
-| `/srv/homelab/config/homelab.toml` | Declarative manifest | `0644` |
-| `/srv/homelab/config/presets/` | Custom service presets | `0755` |
-| `/srv/homelab/sources/<stack>/` | Read-only Git clones | `0755` |
-| `/srv/homelab/secrets/` | Vault, TOTP seed, and identity | `0700` |
-| `/srv/homelab/secrets/identity.key` | Master age private key | `0600` |
-| `/srv/homelab/secrets/vault.age` | Encrypted admin and stack secrets | `0600` |
-| `/srv/homelab/secrets/totp.age` | Encrypted TOTP seed | `0600` |
-| `/srv/homelab/secrets/cf_dns_api_token` | Traefik DNS-01 token | `0600` |
-| `/srv/homelab/secrets/cloudflared/credentials.json` | Tunnel credentials | `0600` |
-| `/srv/homelab/runtime/` | Generated runtime files | `0755` |
-| `/srv/homelab/data/<stack>/` | Persistent application data | `0755` |
-| `/srv/homelab/logs/events.jsonl` | Control plane event journal | `0600` |
-| `/srv/homelab/staging/` | Temporary pre-backup dumps | `0700` |
-| `/run/homelab-d/env/<stack>.env` | Scoped runtime secret file | `0600` |
+| Path                                                   | Purpose                           | Mode   |
+| :----------------------------------------------------- | :-------------------------------- | :----- |
+| `/srv/homelab/config/homelab.toml`                     | Declarative manifest              | `0644` |
+| `/srv/homelab/config/presets/`                         | Custom service presets            | `0755` |
+| `/srv/homelab/sources/<stack>/`                        | Read-only Git clones              | `0755` |
+| `/srv/homelab/secrets/`                                | Vault, TOTP seed, and identity    | `0700` |
+| `/srv/homelab/secrets/identity.key`                    | Master age private key            | `0600` |
+| `/srv/homelab/secrets/vault.age`                       | Encrypted admin and stack secrets | `0600` |
+| `/srv/homelab/secrets/totp.age`                        | Encrypted TOTP seed               | `0600` |
+| `/srv/homelab/secrets/cf_dns_api_token`                | Traefik DNS-01 token              | `0600` |
+| `/srv/homelab/secrets/cloudflared/credentials.json`    | Tunnel credentials                | `0600` |
+| `/srv/homelab/runtime/`                                | Generated runtime files           | `0755` |
+| `/srv/homelab/data/<stack>/`                           | Persistent application data       | `0755` |
+| `/srv/homelab/data/core-ingress/letsencrypt/acme.json` | Traefik ACME challenge state      | `0600` |
+| `/srv/homelab/logs/events.jsonl`                       | Control plane event journal       | `0600` |
+| `/srv/homelab/staging/`                                | Temporary pre-backup dumps        | `0700` |
+| `/run/homelab-d/env/<stack>.env`                       | Scoped runtime secret file        | `0600` |
+
+If a legacy root-owned `acme.json` exists, `hl-cli apply` and `hl-cli init` repair the ownership when they run as root. When they run unprivileged, the error names the exact fix command: `sudo chown homelab:homelab /srv/homelab/data/core-ingress/letsencrypt/acme.json`.
 
 ---
 
@@ -176,9 +181,9 @@ sudo hl-cli init
 
 If you run `hl-cli init` without `sudo`, it displays a notice, prints the exact `sudo` commands to execute in a second terminal at the prerequisite and service-activation gates, and verifies readiness before continuing. If a previous initialization was interrupted, re-running `hl-cli init` detects the saved session journal and offers to resume at the saved step.
 
-Complete all nine steps in the wizard:
+Complete all ten steps in the wizard:
 
-1. **Host prerequisites:** Probes Docker Engine `>= 24`, Docker Compose v2, the `homelab` system user, `docker` group membership, `/srv/homelab` ownership, and the `proxy-net` Docker bridge network. Confirm the automatic setup prompt when running with `sudo` (or run the printed `sudo` commands in a second terminal).
+1. **Host prerequisites:** Probes Docker Engine `>= 24`, Docker Compose v2, the `homelab` system user, `docker` group membership, `/srv/homelab` ownership, and the `proxy-net` Docker bridge network. Confirm the automatic setup prompt when running with `sudo` (or run the printed `sudo` commands in a second terminal). After the prerequisites pass, the wizard checks `ufw`: when `ufw` is installed and active it lists the three missing rules (Tailscale console port 8443, Docker bridge to webhook port 8787, Docker bridge to internal console port 8443) and offers to add them when running as root, or prints the exact `sudo ufw ...` commands otherwise. When `ufw` is absent or inactive, the check is skipped with a notice.
 2. **Master key backup:** Displays your generated `age` public recipient, `AGE-SECRET-KEY-1...` secret key, and a scannable compact half-block terminal QR code. Save the secret key or scan the QR code into your password manager or offline safe, then confirm the backup prompt. Without this key, `vault.age` and `totp.age` cannot be decrypted during disaster recovery.
 3. **Node identity:** Enter a hostname identifier using letters, digits, `-`, or `_` (for example `homelab-node-01`).
 4. **Root domain:** Enter your Cloudflare-managed domain (for example `example.com`).
@@ -190,17 +195,24 @@ Complete all nine steps in the wizard:
 - **Reuse an existing Cloudflare Tunnel:** Lists active tunnels on your account and imports the path to your tunnel credentials JSON file.
 - **Configure a tunnel manually (Bring Your Own):** Prompts for `CF_TUNNEL_ID` and the path to `credentials.json`.
 
-8. **TOTP 2FA enrollment:** Scan the compact half-block terminal QR code (or copy the `otpauth://` URI) into your authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, or Apple Passwords), confirm it is saved, and enter a current 6-digit code from the app to verify enrollment.
-9. **Admin credentials and backups:**
+8. **TOTP 2FA enrollment:** Scan the compact half-block terminal QR code (or copy the `otpauth://` URI) into your authenticator app (Bitwarden, Aegis, Ente Auth, 1Password, or Apple Passwords), confirm it is saved, and enter a current 6-digit code from the app to verify enrollment. The wizard rejects an invalid code and asks again.
 
-- Generates a 64-character hex `WEB_API_TOKEN`, displays it once in the terminal, and asks you to confirm that you saved it to your password manager.
-- Enter your Restic repository URI (for example `s3:https://...`, `b2:...`, `sftp:...`, or a local path), or leave blank to disable backups. If a repository is entered, enter the Restic repository encryption password (`RESTIC_PASSWORD`).
+   If the QR code renders with overlapping rows, the terminal font cell is not roughly twice as tall as it is wide. This is a client-side rendering property: switch to a standard monospace font or enlarge the terminal window, then re-run the step.
+
+9. **Admin credentials and backups:**
+   - Generates a 64-character hex `WEB_API_TOKEN`, displays it once in the terminal, and asks you to confirm that you saved it to your password manager. The wizard refuses to continue until you confirm.
+   - Generates a `GITHUB_WEBHOOK_SECRET` the same way (shown once, confirm to save). The daemon verifies incoming GitHub webhooks against it; `hl-cli doctor --webhook-test` signs a `ping` with it.
+   - Enter your Restic repository target (for example `local:/srv/homelab/backups/restic`, `s3:https://...`, `b2:...`, `rest:...`, `sftp:...`, `rclone:...`, `gs:...`, or an `azure:` URI), or leave blank to disable backups. The wizard validates the value: it must be an absolute local path or a supported backend URI (`local`, `s3`, `b2`, `rest`, `sftp`, `rclone`, `gs`, or `azure`), and it rejects relative paths, `~/`, and any path under the reserved `/srv/homelab/data` or `/srv/homelab/staging` trees. It re-prompts with the reason on rejection.
+   - When a repository is entered and the command runs as root, the wizard prepares it: it creates the directory with mode `0700` owned by `homelab:homelab`. When the path lies outside `/srv/homelab` (systemd's `ReadWritePaths` only covers the managed root), it also installs the systemd drop-in `/etc/systemd/system/homelab-d.service.d/restic-path.conf` granting `ReadWritePaths` for that path; `homelab-d` picks it up after the daemon-reload during service activation. When running unprivileged, the wizard prints the exact commands to run in a second terminal instead.
+   - Enter the Restic repository encryption password (`RESTIC_PASSWORD`) with masked input.
+
+10. **Admin access emails:** Enter the operator email addresses allowed to reach the admin console at `control.<domain>`, comma-separated. Each address is validated; invalid entries are rejected with a reason and you re-enter the list. Leave blank to leave the list empty: the wizard warns that an empty list fails closed and denies all requests to `control.<domain>` until emails are configured, then asks you to confirm. The reconciler turns this list into a Cloudflare Access policy for the console application (see Section 7): an empty list creates no Access policy, and Cloudflare denies every request to `control.<domain>` until emails are configured.
 
 ### What `hl-cli init` Configures on Commit
 
-When Step 9 finishes, `hl-cli init` automatically:
+When Step 10 finishes, `hl-cli init` automatically:
 
-- Encrypts `vault.age` (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`, `WEB_API_TOKEN`, and optional `RESTIC_PASSWORD`) and `totp.age` under `/srv/homelab/secrets/`.
+- Encrypts `vault.age` (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`, `WEB_API_TOKEN`, `GITHUB_WEBHOOK_SECRET`, and optional `RESTIC_PASSWORD`) and `totp.age` under `/srv/homelab/secrets/`.
 - Writes `/srv/homelab/secrets/cf_dns_api_token` (`0600`) for Traefik DNS-01 challenges and `/srv/homelab/secrets/cloudflared/credentials.json` (`0600`).
 - Renders `/srv/homelab/config/homelab.toml`, `/srv/homelab/runtime/traefik/traefik.yml`, `/srv/homelab/runtime/traefik/dynamic.yml`, and `/srv/homelab/runtime/cloudflared/config.yml`.
 - Transfers ownership of `/srv/homelab` to `homelab:homelab` when the command runs as root.
@@ -223,12 +235,15 @@ sudo docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 
 The shipped unit binds the webhook listener to `172.17.0.1:8787` and the internal console listener to `172.17.0.1:8443`, the `docker0` gateway. The Traefik service pins `host.docker.internal` to the same address. Ports `8787` and `8443` are not published on the LAN or the public interface. The bind guard accepts only loopback, `100.64.0.0/10`, and `172.16.0.0/12` addresses.
 
-If the host firewall is enabled, admit only Docker bridge traffic to the webhook and console ports:
+If the host firewall is enabled, admit only the traffic the node needs. `hl-cli init` checks `ufw` during the host prerequisites step and offers to add these three rules automatically when running as root; apply them manually if you skipped that check:
 
 ```bash
+sudo ufw allow in on tailscale0 to any port 8443 proto tcp
 sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8787 proto tcp
 sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8443 proto tcp
 ```
+
+The first rule opens the Tailscale operator console port on the mesh interface. The other two admit Docker bridge traffic to the webhook listener and the internal console listener that Traefik proxies `control.<domain>` to.
 
 If `docker0` uses a different subnet, change `HOMELAB_D_WEBHOOK_ADDR` in `/etc/systemd/system/homelab-d.service` and the `host.docker.internal` entry in `/srv/homelab/deploy/core-ingress/compose.yml` to match it. To disable the guard entirely, set `HOMELAB_ALLOW_NON_PRIVATE_BIND=1`. Do not use this override on a public host.
 
@@ -280,8 +295,7 @@ Run the full readiness check:
 sudo -u homelab hl-cli doctor --webhook-test
 ```
 
-`hl-cli doctor` reports `PASS`, `FAIL`, or `SKIP` for the root layout, `secrets/` mode, daemon binary, identity key mode, vault decryption, loopback `/healthz`, and webhook reachability. `--webhook-test` signs a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from the vault and requires a `2xx` response from the running daemon. The command exits non-zero when any check fails. Use `--health-addr` and `--webhook-addr` when the listeners use non-default addresses.
-
+`hl-cli doctor` reports `PASS`, `FAIL`, or `SKIP` for the root layout, `secrets/` mode, daemon binary, identity key mode, vault decryption, loopback `/healthz`, the internal console listener guard, and webhook reachability. The internal console guard dials `HOMELAB_WEB_INTERNAL_ADDR` (default `172.17.0.1:8443`, override with `--internal-addr`) and requires a `403` from `/healthz`, which proves the Traefik-facing listener is up and the loopback-only guard is enforced. `--webhook-test` additionally signs a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from the vault and requires a `2xx` response. The command exits non-zero when any check fails. Use `--health-addr`, `--internal-addr`, and `--webhook-addr` when the listeners use non-default addresses.
 
 To test the local IPC socket, run:
 
@@ -293,19 +307,23 @@ If the command cannot connect, confirm that `HOMELAB_D_SOCKET` in the unit match
 
 ### 5.2 Optional: Store Webhook HMAC Secrets
 
-If you use automated Git or OCI registry webhooks, store the corresponding HMAC secrets in `vault.age` under the **Admin (control plane)** scope:
+`hl-cli init` generates and stores `GITHUB_WEBHOOK_SECRET` automatically. The other providers are optional. If you use automated Forgejo/Gitea, OCI registry, or generic webhooks, store the corresponding HMAC secrets in `vault.age` under the **Admin (control plane)** scope. The daemon verifies the signature header each provider sends and matches the payload against your auto-deploy stacks:
 
-| Key                       | Description                                            |
-| ------------------------- | ------------------------------------------------------ |
-| `GITHUB_WEBHOOK_SECRET`   | Random HMAC secret (`openssl rand -hex 32`) for GitHub |
-| `FORGEJO_WEBHOOK_SECRET`  | Random HMAC secret for Forgejo or Gitea webhooks       |
-| `REGISTRY_WEBHOOK_SECRET` | Random HMAC secret for OCI container registry webhooks |
-| `GENERIC_WEBHOOK_SECRET`  | Random HMAC secret for generic webhooks                |
+| Provider (`/webhooks/<name>`) | Signature header       | Vault admin key(s)                                 |
+| ----------------------------- | ---------------------- | -------------------------------------------------- |
+| `github`                      | `x-hub-signature-256`  | `GITHUB_WEBHOOK_SECRET`                            |
+| `forgejo`                     | `x-forgejo-signature`  | `FORGEJO_WEBHOOK_SECRET` or `GITEA_WEBHOOK_SECRET` |
+| `registry`                    | `x-registry-signature` | `REGISTRY_WEBHOOK_SECRET`                          |
+| `generic`                     | `x-webhook-signature`  | `GENERIC_WEBHOOK_SECRET`                           |
+
+Generate a random secret with `openssl rand -hex 32`, then store it:
 
 ```bash
 sudo -u homelab hl-cli secret set
 sudo -u homelab hl-cli secret list
 ```
+
+The `/webhooks/*` routes bypass Cloudflare Access (the daemon keeps them reachable when `access_emails` is empty), but every request must still carry a valid HMAC signature. An empty or missing secret always fails, so an unconfigured daemon never accepts a webhook.
 
 ---
 
@@ -319,16 +337,21 @@ sudo -u homelab hl-cli add
 
 Follow the prompts:
 
-- **Source type:** Choose `Git repository`, `Vendored preset` (`nextcloud`, `jellyfin`, `vaultwarden`, `portainer`, `immich`, `forgejo`), or `Container image`.
-- **Services and port:** Select the container service(s) and published internal port.
+- **Source type:** Choose `Git repository`, `Vendored preset` (`nextcloud`, `jellyfin`, `vaultwarden`, `portainer`, `immich`, `forgejo`), or `Container image`. For `Git repository`, also choose a stack name and a build mode (`Build and push to ghcr.io` or `Build locally on the node`). For `Vendored preset`, the wizard lists the built-in catalog plus any custom presets under `/srv/homelab/config/presets/`.
+- **Services and port:** Select the container service(s) and published internal port. The wizard inspects the upstream `compose.yml` (or the preset definition) and offers the discovered services and ports.
 - **Exposure tier:**
 - `public`: `https://<subdomain>.<domain>` via Cloudflare Tunnel + Traefik.
 - `zero-trust`: `https://<subdomain>.<domain>` protected by Cloudflare Access.
 - `tailscale`: `https://<subdomain>.<domain>` reachable exclusively over Tailscale (`100.64.0.0/10`) with a DNS-01 TLS certificate.
 - `internal`: Isolated on internal Docker networks with no external route.
 
-- **Scoped secrets:** Enter secret values without terminal echo.
-- **Persistent volumes and backup hook:** Select container paths to persist under `/srv/homelab/data/<stack>/` and optionally enter a database dump command using `$STAGING_DIR`.
+When you select `public` or `zero-trust`, the wizard checks the vault for the Cloudflare admin credentials (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`) before advancing. If they are missing, it pauses the stack flow, runs the admin credential sub-flow, verifies the token against the Cloudflare API, saves it, and resumes.
+
+- **Scoped secrets:** For presets, the wizard walks the preset's declared secret specs. Generatable secrets offer `Generate a strong random password` or `Enter a value manually`; optional secrets also offer `Skip (leave unset)`. Generated passwords are shown once and require a save confirmation before they are accepted. Manually entered weak values trigger a strength warning that you must explicitly accept. For Git and image sources, the wizard prompts for each env key discovered in the upstream `.env.example`. You can also add custom secrets with any valid key name.
+- **Persistent volumes and backup hook:** Select container paths to persist under `/srv/homelab/data/<stack>/` and optionally enter a database dump command using `$STAGING_DIR`. `hl-cli apply` creates missing bind-mount source directories under the data directory and hands them to the `homelab` user (or defers to the init-perms container when unprivileged).
+- **Deployment options:** For Git sources, confirm the branch to track (default `main`), then choose whether to deploy automatically on webhook pushes.
+
+After the last step, `hl-cli add` commits the stack to `homelab.toml` and `vault.age`, then asks `Apply changes and start/restart affected services now?` (default yes). Answering yes runs the apply immediately. Declining, or running in a non-interactive session, leaves the stack committed but not started; run `hl-cli apply` when ready. If the session was interrupted before the commit, `hl-cli resume` picks it up from the saved `*.wizard.tmp` state and `hl-cli discard` removes it.
 
 2. Preview all planned Traefik, DNS, and Compose changes:
 

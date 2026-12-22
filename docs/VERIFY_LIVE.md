@@ -17,14 +17,14 @@ Captured command output is passed through a redaction filter for common secret s
 
 ## Prerequisites
 
-| Requirement             | Reason                                                                    |
-| :---------------------- | :------------------------------------------------------------------------ |
-| `bash` 4 or newer       | Runner and command tracing wrapper.                                       |
-| `python3` 3.11 or newer | Manifest parsing with `tomllib` and debrief rendering.                    |
-| `curl`                  | Ingress, TLS, and exposure probes.                                        |
-| `docker`                | Container state, logs, and network inspection.                            |
-| Running `homelab-d`     | `hl-cli doctor` checks the loopback health endpoint and webhook listener. |
-| Root or `sudo`          | The installed runner is expected to run as `sudo hl-verify-live`.         |
+| Requirement             | Reason                                                                                                     |
+| :---------------------- | :--------------------------------------------------------------------------------------------------------- |
+| `bash` 4 or newer       | Runner and command tracing wrapper.                                                                        |
+| `python3` 3.11 or newer | Manifest parsing with `tomllib` and debrief rendering.                                                     |
+| `curl`                  | Ingress, TLS, and exposure probes.                                                                         |
+| `docker`                | Container state, logs, and network inspection.                                                             |
+| Running `homelab-d`     | `hl-cli doctor` checks the loopback health endpoint, the internal console guard, and the webhook listener. |
+| Root or `sudo`          | The installed runner is expected to run as `sudo hl-verify-live`.                                          |
 
 The suite does not need `root` to parse the manifest or render a debrief, but the doctor, plan, container, and runtime env checks need the privileges that the normal operator flow uses.
 
@@ -58,14 +58,15 @@ The script exits `0` when every executed check passes and `1` when any check fai
 
 ### Environment overrides
 
-| Variable                      | Default                   | Purpose                            |
-| ----------------------------- | ------------------------- | ---------------------------------- |
-| `HOMELAB_ROOT`                | `/srv/homelab`            | Control plane root.                |
-| `HOMELAB_LOG_DIR`             | `/var/log/homelab-verify` | Default log directory.             |
-| `HOMELAB_RUNTIME_ENV_DIR`     | `/run/homelab-d/env`      | Materialized env directory.        |
-| `HOMELAB_HL_CLI`              | `hl-cli`                  | CLI executable.                    |
-| `HOMELAB_VERIFY_PYTHON`       | `python3`                 | Python 3.11+ interpreter.          |
-| `HOMELAB_VERIFY_HTTP_TIMEOUT` | `15`                      | Per-probe HTTP timeout in seconds. |
+| Variable                       | Default                   | Purpose                                                  |
+| ------------------------------ | ------------------------- | -------------------------------------------------------- |
+| `HOMELAB_ROOT`                 | `/srv/homelab`            | Control plane root.                                      |
+| `HOMELAB_LOG_DIR`              | `/var/log/homelab-verify` | Default log directory.                                   |
+| `HOMELAB_RUNTIME_ENV_DIR`      | `/run/homelab-d/env`      | Materialized env directory.                              |
+| `HOMELAB_HL_CLI`               | `hl-cli`                  | CLI executable.                                          |
+| `HOMELAB_VERIFY_PYTHON`        | `python3`                 | Python 3.11+ interpreter.                                |
+| `HOMELAB_VERIFY_HTTP_TIMEOUT`  | `15`                      | Per-probe HTTP timeout in seconds.                       |
+| `HOMELAB_VERIFY_INTERNAL_ADDR` | `172.17.0.1:8443`         | Internal console listener probed by the 403 guard check. |
 
 When the default log directory is not writable, the runner falls back to `${TMPDIR:-/tmp}/homelab-verify`.
 
@@ -73,11 +74,13 @@ When the default log directory is not writable, the runner falls back to `${TMPD
 
 ### Layer 1: control plane and vault integrity
 
-| Check            | What it proves                                                                                                                   |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `hl-cli doctor`  | Root layout, `secrets/` mode `0700`, `identity.key` mode `0600`, vault decryption, loopback `healthz`, and webhook reachability. |
-| `hl-cli plan`    | `Traefik ingress: 0 added, 0 changed, 0 removed` and `Cloudflare DNS: 0 change(s)`.                                              |
-| Scoped env files | Every stack with `secrets` has `/run/homelab-d/env/<stack>.env` with mode `0600`.                                                |
+| Check            | What it proves                                                                                                                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hl-cli doctor`  | Root layout, `secrets/` mode `0700`, daemon binary, `identity.key` mode `0600`, vault decryption, loopback `healthz`, internal console 403 guard, and webhook reachability.                                                                                                               |
+| `hl-cli plan`    | `Traefik ingress: 0 added, 0 changed, 0 removed` and `Cloudflare DNS: 0 change(s)`.                                                                                                                                                                                                       |
+| Scoped env files | Every stack with `secrets` has `/run/homelab-d/env/<stack>.env` with mode `0600`.                                                                                                                                                                                                         |
+| Operator emails  | `ingress.access_emails` declares at least one operator address. An empty list fails the check: a Cloudflare Access console app with no policies denies every request (fail closed).                                                                                                       |
+| Backup settings  | When `[backup]` is present, a local repository path outside the managed root needs a `ReadWritePaths` grant in `/etc/systemd/system/homelab-d.service.d/restic-path.conf`. A remote repository or a managed-root path needs no drop-in, and an absent `[backup]` section skips the check. |
 
 ### Layer 2: core ingress and stack container health
 
@@ -87,11 +90,14 @@ When the default log directory is not writable, the runner falls back to `${TMPD
 | `core-ingress-cloudflared-1` state | Status `running` and restart count `0`.                                                                     |
 | Traefik logs                       | No `ERR` entries in the last 24 hours.                                                                      |
 | Cloudflared logs                   | No `permission denied` entries and an active `Registered tunnel connection`, `quic`, or `http2` connection. |
+| ACME directory                     | `data/core-ingress/letsencrypt` is mode `0755`.                                                             |
+| ACME file                          | `data/core-ingress/letsencrypt/acme.json` is mode `0600` and owned by `homelab:homelab`.                    |
 | Stack containers                   | Every service named by a route or volume is `running` and `healthy` when a health check exists.             |
+| Bind mount sources                 | Every declared volume bind source directory exists under `data/<stack>/<subpath>`.                          |
 
 ### Layer 3: live ingress, TLS, and exposure isolation
 
-The parser discovers the root domain, Tailscale address, admin subdomain, and every route from the manifest. The runner then probes:
+The parser discovers the root domain, Tailscale address, admin subdomain, and every route from the manifest. The runner then probes each route against its exposure tier, and also probes the daemon's own listeners and the Cloudflare webhook bypass path:
 
 | Exposure               | Probes                                                                                                                                                                                                                                                                                                        |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -99,6 +105,9 @@ The parser discovers the root domain, Tailscale address, admin subdomain, and ev
 | `tailscale`            | The Tailscale entrypoint must answer without `404`, `502`, `503`, `504`, or `000`. Traefik `websecure` with `Host: <fqdn>` must return `404`.                                                                                                                                                                 |
 | `internal`             | Not probed over the network.                                                                                                                                                                                                                                                                                  |
 | Admin console          | `https://<admin_subdomain>.<domain>` without an Access token must return `403`, or `302` to `*.cloudflareaccess.com`.                                                                                                                                                                                         |
+| Internal console guard | `http://172.17.0.1:8443/healthz` from the docker0 gateway must return `403`. A `200` means the loopback-only guard leaked; `000` means the listener is down. Override the address with `HOMELAB_VERIFY_INTERNAL_ADDR`.                                                                                        |
+| Mesh console           | `http://<tailscale-ip>:8443/healthz` must return `403`. The check skips when `node.tailscale_ip` is unset and the console binds loopback only.                                                                                                                                                                |
+| Webhook bypass         | `GET https://<admin_host>/webhooks/github` must return `405`, proving the Cloudflare Access bypass application reaches the origin webhook router. A `302` means Access is intercepting the bypass path.                                                                                                       |
 
 Public edge `200`, `302`, and Bot Fight Mode `403` responses are accepted. Cloudflare tunnel and origin failures are not.
 
@@ -149,20 +158,25 @@ To share a run, send the `.log` file or the `.json` report. Both are already red
 
 ## Common failures and remediation
 
-| Symptom                                    | Likely cause                                                             | Remediation                                                                                       |
-| ------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `manifest parse failed`                    | Missing or invalid `homelab.toml`.                                       | Restore the file or run `sudo hl-cli init`.                                                       |
-| `plan reports pending drift`               | Generated Traefik, DNS, or stack files do not match the manifest.        | Run `sudo -u homelab hl-cli plan`, then `sudo -u homelab hl-cli apply`.                           |
-| `env file missing or unreadable`           | The daemon has not applied secrets or the runtime directory was cleared. | Run `sudo -u homelab hl-cli apply` and confirm `homelab-d` is active.                             |
-| `mode 0644, expected 600`                  | A scoped env file has the wrong permissions.                             | Re-apply the stack and inspect the tmpfs mount options.                                           |
-| `container not available`                  | The ingress stack or a service is stopped.                               | Run the deploy command from `docs/OPERATIONS.md` and inspect `docker ps -a`.                      |
-| `permission denied entries in tunnel logs` | Cloudflared cannot read its credentials or config.                       | Check ownership under `/srv/homelab/secrets/cloudflared` and restart the ingress stack.           |
-| `no registered tunnel connection found`    | The tunnel cannot reach Cloudflare.                                      | Check outbound UDP 7844 and the tunnel ID in the manifest.                                        |
-| `HTTP 502` or `HTTP 503` in Layer 3        | The Traefik route points at an unhealthy backend.                        | Check the stack container health and the routed service port.                                     |
-| `HTTP 404` on a positive probe             | The route is not attached to the expected entrypoint.                    | Run `sudo -u homelab hl-cli apply` and inspect `runtime/traefik/dynamic.yml`.                     |
-| Isolation probe does not return `404`      | A public or Tailscale route leaked onto the wrong entrypoint.            | Inspect the generated router entrypoints and correct the exposure in `homelab.toml`.              |
-| Admin console returns `200`                | Cloudflare Access does not cover the admin hostname.                     | Reconcile Access policies with `sudo -u homelab hl-cli apply` and check the Cloudflare dashboard. |
-| `python3 3.11 or newer is required`        | The host Python is too old or missing `tomllib`.                         | Install Python 3.11+ or set `HOMELAB_VERIFY_PYTHON`.                                              |
+| Symptom                                         | Likely cause                                                             | Remediation                                                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `manifest parse failed`                         | Missing or invalid `homelab.toml`.                                       | Restore the file or run `sudo hl-cli init`.                                                                               |
+| `plan reports pending drift`                    | Generated Traefik, DNS, or stack files do not match the manifest.        | Run `sudo -u homelab hl-cli plan`, then `sudo -u homelab hl-cli apply`.                                                   |
+| `env file missing or unreadable`                | The daemon has not applied secrets or the runtime directory was cleared. | Run `sudo -u homelab hl-cli apply` and confirm `homelab-d` is active.                                                     |
+| `mode 0644, expected 600`                       | A scoped env file has the wrong permissions.                             | Re-apply the stack and inspect the tmpfs mount options.                                                                   |
+| `container not available`                       | The ingress stack or a service is stopped.                               | Run the deploy command from `docs/OPERATIONS.md` and inspect `docker ps -a`.                                              |
+| `permission denied entries in tunnel logs`      | Cloudflared cannot read its credentials or config.                       | Check ownership under `/srv/homelab/secrets/cloudflared` and restart the ingress stack.                                   |
+| `no registered tunnel connection found`         | The tunnel cannot reach Cloudflare.                                      | Check outbound UDP 7844 and the tunnel ID in the manifest.                                                                |
+| `HTTP 502` or `HTTP 503` in Layer 3             | The Traefik route points at an unhealthy backend.                        | Check the stack container health and the routed service port.                                                             |
+| `HTTP 404` on a positive probe                  | The route is not attached to the expected entrypoint.                    | Run `sudo -u homelab hl-cli apply` and inspect `runtime/traefik/dynamic.yml`.                                             |
+| Isolation probe does not return `404`           | A public or Tailscale route leaked onto the wrong entrypoint.            | Inspect the generated router entrypoints and correct the exposure in `homelab.toml`.                                      |
+| Admin console returns `200`                     | Cloudflare Access does not cover the admin hostname.                     | Reconcile Access policies with `sudo -u homelab hl-cli apply` and check the Cloudflare dashboard.                         |
+| `no operator emails` on the Access emails check | `ingress.access_emails` is empty, which fails closed by design.          | Set operator emails through the `hl-cli init` wizard or `[ingress]` in `homelab.toml`, then reconcile.                    |
+| `expected 600 homelab:homelab` for acme.json    | Legacy root-owned ACME state from an earlier install.                    | Run `hl-cli apply` as root to repair the ownership, or run the `chown` command the unprivileged error prints.             |
+| `bind mount source directory missing`           | The data directory was never created.                                    | Run `sudo -u homelab hl-cli apply`, which creates missing bind directories under the data root.                           |
+| `HTTP 200` from the internal guard probe        | The loopback-only health guard leaked or the listener is unguarded.      | Confirm the running daemon matches the current build and that `HOMELAB_WEB_INTERNAL_ADDR` points at the guarded listener. |
+| `HTTP 302` on the webhook bypass probe          | The Cloudflare Access bypass application is not reconciled.              | Reconcile the admin ingress with `sudo -u homelab hl-cli apply`; a `302` means Access is intercepting `/webhooks`.        |
+| `python3 3.11 or newer is required`             | The host Python is too old or missing `tomllib`.                         | Install Python 3.11+ or set `HOMELAB_VERIFY_PYTHON`.                                                                      |
 
 ## Offline tests
 

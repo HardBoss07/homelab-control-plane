@@ -16,13 +16,23 @@ cf_api_token_key = "CF_API_TOKEN"
 cf_account_id_key = "CF_ACCOUNT_ID"
 cf_zone_id_key = "CF_ZONE_ID"
 cf_tunnel_id_key = "CF_TUNNEL_ID"
+# Subdomain that serves the admin web console and webhook ingress. Defaults to "control".
+admin_subdomain = "control"
+# Email addresses allowed through Cloudflare Access for zero-trust routes and the
+# admin console. Leave empty to fail closed (Cloudflare denies every request until
+# identities are configured). The /webhooks path always bypasses Access.
+access_emails = ["admin@example.com", "ops@example.com"]
 # Automatically reconcile Traefik dynamic.yml and Cloudflare Tunnel rules every 60s
 reconcile_interval_secs = 60
 
 [backup]
 enabled = true
-repository_key = "restic_repository"
-password_key = "restic_password"
+# Vault admin keys holding the Restic repository target and its encryption password.
+# The repository target must be an absolute local path or one of the supported
+# backend URIs: local, s3, b2, rest, sftp, rclone, gs, or azure. Relative paths,
+# ~/ shortcuts, and paths under /srv/homelab/data or /srv/homelab/staging are rejected.
+repository_key = "RESTIC_REPOSITORY"
+password_key = "RESTIC_PASSWORD"
 schedule = "0 3 * * *"
 keep_daily = 7
 keep_weekly = 4

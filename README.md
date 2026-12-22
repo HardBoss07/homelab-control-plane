@@ -28,18 +28,18 @@ The workspace targets Rust `1.100.0` (2024 edition) and sets the workspace lint 
 
 ### Libraries and Tooling
 
-| Crate        | Responsibility                                                                                                               |
-| :----------- | :--------------------------------------------------------------------------------------------------------------------------- |
-| `hl-core`    | Declarative `homelab.toml` schema, `PathLayout`, allowlist input validation, atomic file writes, and shared constants.       |
-| `hl-inspect` | Static analyzer for `docker-compose.yml`, `Dockerfile`, `.env.example`, `${VAR}` secret extraction, and built-in presets.    |
-| `hl-wizard`  | Serializable finite-state machine for `init` and `add` flows with `.wizard.tmp` crash recovery and shared source inspection and Git checkout. |
+| Crate        | Responsibility                                                                                                                                  |
+| :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hl-core`    | Declarative `homelab.toml` schema, `PathLayout`, allowlist input validation, atomic file writes, and shared constants.                          |
+| `hl-inspect` | Static analyzer for `docker-compose.yml`, `Dockerfile`, `.env.example`, `${VAR}` secret extraction, and built-in presets.                       |
+| `hl-wizard`  | Serializable finite-state machine for `init` and `add` flows with `.wizard.tmp` crash recovery and shared source inspection and Git checkout.   |
 | `hl-secrets` | Pure-Rust `age` vault, RFC 6238 TOTP generator/verifier with replay protection, `tmpfs` `.env` writer, unified redaction, and recovery bundles. |
-| `hl-docker`  | Docker Engine (`bollard`) integration, Compose overlay/standalone rendering, and health checks.                              |
-| `hl-ingress` | Traefik static/dynamic YAML compiler, core ingress finalize sequence, and Cloudflare Tunnel, DNS, and Access reconciler. |
-| `hl-backup`  | Pre-backup database dump hooks, Restic snapshot runner, weekly integrity checker, and restore engine with `hl-inspect` engine detection. |
-| `hl-ipc`     | Shared IPC wire contract, durable daemon state, audit journal, wall clock, and synchronous control client.                   |
-| `hl-web`     | Zero-build embedded HTML/CSS/JS web console assets served with per-response CSP nonces.                                      |
-| `xtask`      | Workspace architectural linter (`cargo xtask arch`), formatter, and CI runner (`cargo xtask ci`).                            |
+| `hl-docker`  | Docker Engine (`bollard`) integration, Compose overlay/standalone rendering, and health checks.                                                 |
+| `hl-ingress` | Traefik static/dynamic YAML compiler, core ingress finalize sequence, and Cloudflare Tunnel, DNS, and Access reconciler.                        |
+| `hl-backup`  | Pre-backup database dump hooks, Restic snapshot runner, weekly integrity checker, and restore engine with `hl-inspect` engine detection.        |
+| `hl-ipc`     | Shared IPC wire contract, durable daemon state, audit journal, wall clock, and synchronous control client.                                      |
+| `hl-web`     | Zero-build embedded HTML/CSS/JS web console assets served with per-response CSP nonces.                                                         |
+| `xtask`      | Workspace architectural linter (`cargo xtask arch`), formatter, and CI runner (`cargo xtask ci`).                                               |
 
 ## Host Filesystem Layout (`/srv/homelab`)
 
@@ -76,7 +76,7 @@ Scoped runtime `.env` files are written exclusively to `/run/homelab-d/env/<stac
 
 For a complete, step-by-step server provisioning guide covering system accounts, Cloudflare setup, `systemd-creds` key sealing, and initial stack onboarding, see [docs/STARTUP.md](docs/STARTUP.md).
 
-On a release host, `sudo scripts/install.sh --source-dir /path/to/release` creates the `homelab` service user, installs `homelab-d` and `hl-cli` with mode `0755`, installs the systemd unit, provisions `/srv/homelab` (`0700` on `secrets/`), and prints the remaining `systemd-creds` and `hl-cli init` steps. Add `--dry-run` to preview.
+On a release host, `sudo scripts/install.sh --source-dir /path/to/release` creates the `homelab` service user, installs `homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, and `hl-mcp` into `/usr/local/bin` with mode `0755`, installs the `homelab-d` systemd unit, installs the `hl-verify-live` and `hl-verify-live-report.py` verification tools, provisions the `/srv/homelab` directory tree (`0700` on `secrets/` and `staging/`), pre-creates the Traefik ACME challenge file owned by `homelab`, copies the `deploy/` templates into `/srv/homelab/deploy/`, and prints the remaining `systemd-creds` sealing, `hl-cli init`, `systemctl enable --now`, and `hl-cli wipe` steps. Use `--root`, `--bin-dir`, and `--source-dir` to target a custom layout; add `--dry-run` to preview.
 
 ### Option A: Prebuilt Binaries (GitHub Releases)
 
@@ -105,27 +105,28 @@ All `hl-cli`, `hl-tui`, `hl-log`, and `hl-mcp` commands accept `--root <PATH>` t
 ### `hl-cli` Commands
 
 ```bash
-hl-cli init                                  # Initialize node, age vault, and TOTP QR enrollment
-hl-cli add                                   # Onboard a new stack via multiple-choice wizard
-hl-cli resume                                # Resume an interrupted .wizard.tmp session
-hl-cli discard                               # Discard a pending .wizard.tmp session
-hl-cli plan [--json] [--detailed-exitcode]   # Preview Traefik, DNS, and Compose changes
-hl-cli apply [--no-start]                    # Render runtime configs, .env files, and start stacks
-hl-cli status                                # Show manifest state, drift status, and container metrics
-hl-cli rollback <stack> [--no-start]         # Revert a stack to its previous Compose snapshot
-hl-cli secret set                            # Store an admin or stack secret without terminal echo
-hl-cli secret rotate                         # Rotate an existing secret with a new random value
-hl-cli secret list                           # List configured secret key names (never values)
-hl-cli backup                                # Run pre-hooks, Restic snapshot, staging purge, and prune
-hl-cli export-bundle [--output <FILE>]       # Export a passphrase- and TOTP-protected recovery archive
-hl-cli bootstrap [--bundle <FILE>] [--snapshot <ID>]  # Restore node and stacks on a fresh host
-hl-cli restore-bundle --root <DIR> --bundle <FILE>     # Import only config/ and secrets/ (restore drill)
-hl-cli doctor [--webhook-test]               # Check layout, secrets, readiness, and the signed webhook path
+hl-cli init                                         # Initialize node, age vault, and TOTP QR enrollment
+hl-cli add                                          # Onboard a new stack via multiple-choice wizard
+hl-cli resume                                       # Resume an interrupted .wizard.tmp session
+hl-cli discard                                      # Discard a pending .wizard.tmp session
+hl-cli plan [--json] [--detailed-exitcode]          # Preview Traefik, DNS, and Compose changes
+hl-cli apply [--no-start]                           # Render runtime configs, .env files, and start stacks
+hl-cli status                                       # Show manifest state, drift status, and container metrics
+hl-cli rollback <stack> [--no-start]                # Revert a stack to its previous Compose snapshot
+hl-cli secret set                                   # Store an admin or stack secret without terminal echo
+hl-cli secret rotate                                # Rotate an existing secret with a new random value
+hl-cli secret list                                  # List configured secret key names (never values)
+hl-cli backup                                       # Run pre-hooks, Restic snapshot, staging purge, and prune
+hl-cli export-bundle [--output <FILE>]              # Export a passphrase- and TOTP-protected recovery bundle (default homelab-recovery.age)
+hl-cli bootstrap [--bundle <FILE>] [--snapshot <ID>]  # Import a bundle and boot stacks in dependency order (default homelab-recovery.age)
+hl-cli restore-bundle [--bundle <FILE>] [--passphrase-file <FILE>] [--totp-file <FILE>] [--identity-file <FILE>]  # Import config/ and secrets/ into a target root without starting services
+hl-cli doctor [--webhook-test] [--webhook-addr <ADDR>] [--health-addr <ADDR>] [--internal-addr <ADDR>]  # Check layout, secrets, console listeners, and the signed webhook path
+hl-cli wipe [--dry-run] [--include-volumes] [--confirm <PHRASE>] [--i-know-there-is-no-undo]  # Remove the control plane and return the host to the post-install state
 ```
 
-`hl-cli doctor` checks the root layout and `secrets/` mode, the installed daemon binary, the identity key mode, vault decryption, the loopback `/healthz` probe, and webhook TCP reachability. Add `--webhook-test` to sign a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from `vault.age` and require a `2xx` response. The command prints `PASS`, `FAIL`, or `SKIP` for each check and exits non-zero when any check fails. Override the probe targets with `--health-addr` and `--webhook-addr`.
+`hl-cli doctor` checks the root layout and `secrets/` mode, the installed daemon binary, the identity key mode, vault decryption, the loopback `/healthz` probe, the internal console listener guard, and webhook reachability. The internal console guard dials `HOMELAB_WEB_INTERNAL_ADDR` (default `172.17.0.1:8443`, override with `--internal-addr`) and requires a `403` from `/healthz`, proving the Traefik-facing listener is up and the loopback-only guard is enforced. Add `--webhook-test` to sign a GitHub `ping` with `GITHUB_WEBHOOK_SECRET` from `vault.age` and require a `2xx` response. The command prints `PASS`, `FAIL`, or `SKIP` for each check and exits non-zero when any check fails. Override the probe targets with `--health-addr` and `--webhook-addr`.
 
-For upgrade, rollback, and uninstallation procedures, see [docs/OPERATIONS.md](docs/OPERATIONS.md).
+`hl-cli wipe` removes the manifest, vault, identity, runtime state, logs, and application data, then stops the daemon, removes its unit and sealed credentials, and tears down tracked Compose projects. It preserves the installed binaries, the `homelab` user, and `<root>/deploy/`. There is no `--yes` shortcut: use `--dry-run` to preview, then `--confirm 'WIPE <node name>'` together with `--i-know-there-is-no-undo` for a scripted run. For upgrade, rollback, uninstall, and recovery procedures, see [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ### `hl-tui` Controls
 
@@ -168,7 +169,13 @@ See [docs/VERIFY_LIVE.md](docs/VERIFY_LIVE.md) for the full security model, chec
 
 ### Operator Web Console (`hl-web`)
 
-`homelab-d` serves a zero-build operator web console. By default, the console binds to the node Tailscale IP on port `8443`. Set `HOMELAB_WEB_ADDR` to override the address. The daemon rejects any address that is not loopback, inside Tailscale CGNAT (`100.64.0.0/10`), or on a Docker bridge (`172.16.0.0/12`) unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set; wildcard addresses are always rejected. When the console binds a Tailscale address, the daemon also listens on `127.0.0.1:8443` for the unauthenticated `GET /healthz` readiness probe, which returns `403 Forbidden` to every non-loopback peer. All `/api/*` endpoints require a `Bearer` token configured via `WEB_API_TOKEN` in `vault.age` or the `HOMELAB_WEB_TOKEN` environment variable. Mutating actions (`rollback` and `restore`) require a current 6-digit TOTP code. Log reads through `/api/logs` and `/api/logs/stream` are bounded by 64 KiB rolling-tail caps and redacted before emission; see [docs/OPERATIONS.md](docs/OPERATIONS.md) Section 6 for the runtime bounds, Cloudflare API timeouts, and auth persistence behavior.
+`homelab-d` serves a zero-build operator web console across three guarded listeners. The daemon rejects any bind address that is not loopback, inside Tailscale CGNAT (`100.64.0.0/10`), or on a Docker bridge (`172.16.0.0/12`) unless `HOMELAB_ALLOW_NON_PRIVATE_BIND=1` is set; wildcard addresses are always rejected.
+
+- **Tailscale console** (`HOMELAB_WEB_ADDR`, default `<tailscale_ip>:8443`): the full operator console reachable over the mesh interface. When it binds a Tailscale address the daemon also binds `127.0.0.1:8443` for the unauthenticated `GET /healthz` readiness probe, which returns `403 Forbidden` to every non-loopback peer.
+- **Internal console** (`HOMELAB_WEB_INTERNAL_ADDR`, default `172.17.0.1:8443`): the Docker-bridge listener Traefik proxies `https://control.<domain>` to through the Cloudflare Tunnel. It serves the full console router, but `/healthz` stays loopback-only, so `hl-cli doctor` expects a `403` here. Cloudflare Access guards the hostname: an allow policy built from `ingress.access_emails` protects the console, and an empty list fails closed until identities are configured. The `/webhooks` path uses a bypass policy instead.
+- **Webhook receiver** (`HOMELAB_D_WEBHOOK_ADDR`, code default `127.0.0.1:8787`; the shipped unit sets `172.17.0.1:8787`): the `/webhooks/{github,forgejo,registry,generic}` endpoints. These routes bypass Cloudflare Access, but every request must still carry a valid HMAC signature.
+
+All `/api/*` endpoints require a `Bearer` token configured via `WEB_API_TOKEN` in `vault.age` or the `HOMELAB_WEB_TOKEN` environment variable. Unverified `Cf-Access-*` headers are never trusted, so Cloudflare Access alone cannot unlock a mutating endpoint. Mutating actions (`rollback` and `restore`) require a current 6-digit TOTP code. Log reads through `/api/logs` and `/api/logs/stream` are bounded by 64 KiB rolling-tail caps and redacted before emission; see [docs/OPERATIONS.md](docs/OPERATIONS.md) Section 6 for the runtime bounds, Cloudflare API timeouts, and auth persistence behavior.
 
 ### Model Context Protocol Server (`hl-mcp`)
 
