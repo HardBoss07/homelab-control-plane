@@ -38,6 +38,8 @@ mod security_access;
 mod security_ui;
 #[path = "web_console/sessions.rs"]
 mod sessions;
+#[path = "web_console/stacks.rs"]
+mod stacks;
 #[path = "web_console/status.rs"]
 mod status;
 #[path = "web_console/update.rs"]

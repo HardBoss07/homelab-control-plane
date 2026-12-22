@@ -75,6 +75,14 @@ pub(super) async fn remove(
         .await
         .map_err(ApiError::from)?;
 
+    // The snapshot above predates the compose run, which can take minutes.
+    // Re-read the manifest under the vault lock so a concurrent CLI or wizard
+    // write that landed during the stop is not clobbered by this removal.
+    // CLI writers do not take this lock, so the window shrinks to the
+    // read-write interval instead of closing completely.
+    let _guard = state.vault_lock.lock().await;
+    state.context.refresh_manifest().await;
+    let manifest = state.context.manifest_snapshot().await;
     let mut updated = (*manifest).clone();
     updated.stacks.remove(&stack);
     updated
