@@ -14,6 +14,7 @@ pub enum ComposeAction {
     Pull,
     Build,
     Down,
+    Restart,
 }
 
 impl ComposeAction {
@@ -25,6 +26,7 @@ impl ComposeAction {
             Self::Pull => "pull",
             Self::Build => "build",
             Self::Down => "down",
+            Self::Restart => "restart",
         }
     }
 
@@ -34,7 +36,7 @@ impl ComposeAction {
         match self {
             Self::Up => hl_core::COMPOSE_UP_FLAGS,
             Self::Down => &["--remove-orphans"],
-            Self::Pull | Self::Build => &[],
+            Self::Pull | Self::Build | Self::Restart => &[],
         }
     }
 }

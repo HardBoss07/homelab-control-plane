@@ -6,16 +6,22 @@
 //! and creates the missing directories before Compose starts. Sources outside
 //! the data directory are left to Docker, which reports them itself.
 
+mod validate;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use hl_core::{HOMELAB_USER, PathLayout, host::user_uid_gid};
+use hl_core::{
+    HOMELAB_USER, PathLayout,
+    host::{process_is_root, user_uid_gid},
+};
 use serde::Deserialize;
 use serde_yaml_ng::Value;
 
 use crate::compose_runner::ComposeInvocation;
 use crate::error::{DockerError, DockerResult};
+use validate::bind_source_target;
 
 /// A bind-mount host source declared by one Compose service.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,74 +94,6 @@ fn is_bind_host(segment: &str) -> bool {
     segment.starts_with('/') || segment.starts_with('.') || segment.starts_with('~')
 }
 
-/// Resolves a raw bind source against the Compose project directory.
-///
-/// Returns `None` for `~` sources when the home directory is unknown.
-fn resolve_source(base_dir: &Path, raw: &str) -> Option<PathBuf> {
-    if let Some(rest) = raw.strip_prefix('~') {
-        let home = std::env::var_os("HOME")?;
-        let trimmed = rest.trim_start_matches('/');
-        Some(if trimmed.is_empty() {
-            PathBuf::from(home)
-        } else {
-            PathBuf::from(home).join(trimmed)
-        })
-    } else if Path::new(raw).is_absolute() {
-        Some(PathBuf::from(raw))
-    } else {
-        Some(base_dir.join(raw))
-    }
-}
-
-/// Validates one bind source and returns the path that must exist on the host.
-///
-/// Returns `Ok(None)` when the source lives outside the data directory. Errors
-/// when the source escapes the data directory through `..` components or
-/// symlinks.
-fn bind_source_target(
-    layout: &PathLayout,
-    source: &BindSource,
-    base_dir: &Path,
-) -> DockerResult<Option<PathBuf>> {
-    let Some(resolved) = resolve_source(base_dir, &source.source) else {
-        return Ok(None);
-    };
-    if !resolved.starts_with(layout.data_dir()) {
-        return Ok(None);
-    }
-    if resolved
-        .components()
-        .any(|component| component == Component::ParentDir)
-    {
-        return Err(DockerError::BindMountRejected {
-            raw_source: source.source.clone(),
-            reason: "contains '..' which could escape the data directory".to_owned(),
-        });
-    }
-    if let Some(existing) = longest_existing_ancestor(&resolved)
-        && let (Ok(existing_canon), Ok(data_canon)) =
-            (existing.canonicalize(), layout.data_dir().canonicalize())
-        && !existing_canon.starts_with(&data_canon)
-    {
-        return Err(DockerError::BindMountRejected {
-            raw_source: source.source.clone(),
-            reason: "resolves outside the data directory through a symlink".to_owned(),
-        });
-    }
-    Ok(Some(resolved))
-}
-
-/// Returns the longest existing ancestor of a path, including the path itself.
-fn longest_existing_ancestor(path: &Path) -> Option<&Path> {
-    let mut cursor: &Path = path;
-    loop {
-        if cursor.exists() {
-            return Some(cursor);
-        }
-        cursor = cursor.parent()?;
-    }
-}
-
 /// Creates missing bind source directories declared by a rendered Compose file.
 ///
 /// The rendered Compose file is the last entry of `invocation.files`. Sources
@@ -185,23 +123,31 @@ pub fn ensure_bind_mount_dirs(
         let Some(target) = bind_source_target(layout, &source, base_dir)? else {
             continue;
         };
-        if target.exists() {
+        if target.symlink_metadata().is_ok() {
             continue;
         }
         fs::create_dir_all(&target).map_err(|source| DockerError::Io {
             path: target.clone(),
             source,
         })?;
-        if let Some((uid, gid)) = user_uid_gid(HOMELAB_USER)
-            && let Err(source) = std::os::unix::fs::chown(&target, Some(uid), Some(gid))
-        {
-            // Unprivileged runs defer ownership to the init-perms container.
-            if source.kind() != std::io::ErrorKind::PermissionDenied {
-                return Err(DockerError::Io {
-                    path: target,
-                    source,
-                });
+        if let Some((uid, gid)) = user_uid_gid(HOMELAB_USER) {
+            if let Err(source) = std::os::unix::fs::chown(&target, Some(uid), Some(gid)) {
+                // Unprivileged runs defer ownership to the init-perms container.
+                if source.kind() != std::io::ErrorKind::PermissionDenied {
+                    return Err(DockerError::Io {
+                        path: target,
+                        source,
+                    });
+                }
             }
+        } else if process_is_root() {
+            return Err(DockerError::Io {
+                path: target,
+                source: std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("user `{HOMELAB_USER}` could not be resolved"),
+                ),
+            });
         }
         created.push(target);
     }
@@ -224,7 +170,7 @@ pub fn missing_bind_dirs(
     let mut missing = BTreeSet::new();
     for source in sources {
         match bind_source_target(layout, &source, base_dir) {
-            Ok(Some(target)) if !target.exists() => {
+            Ok(Some(target)) if target.symlink_metadata().is_err() => {
                 missing.insert(target.display().to_string());
             }
             _ => {}

@@ -10,10 +10,11 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use hl_core::PathLayout;
-use hl_docker::{
-    ComposeInvocation, bind_sources, ensure_bind_mount_dirs, host_path, missing_bind_dirs,
-};
+use hl_docker::{ComposeInvocation, bind_sources, ensure_bind_mount_dirs, host_path};
 use homelab_tests::TestEnv;
+
+#[path = "docker_bind_mounts/missing.rs"]
+mod missing;
 
 /// Writes a Compose file into the runtime stack directory and returns the
 /// invocation that points at it, mirroring `invocation_for_stack`.
@@ -207,27 +208,29 @@ fn ensure_rejects_symlink_escape_out_of_the_data_root() -> Result<()> {
 }
 
 #[test]
-fn missing_dirs_reports_only_missing_data_root_sources() -> Result<()> {
+fn ensure_rejects_dangling_symlink_under_the_data_root() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
-    let www = data_sub(layout, "nextcloud", "var-www-html");
-    let db = data_sub(layout, "nextcloud", "db");
-    std::fs::create_dir_all(&db)?; // db already exists, only www is missing
+    let nextcloud = layout.data_dir().join("nextcloud");
+    std::fs::create_dir_all(&nextcloud)?;
+    let missing_target = layout.root().join("does-not-exist");
+    std::os::unix::fs::symlink(&missing_target, nextcloud.join("dangling"))?;
+    let dangling = nextcloud.join("dangling");
 
     let yaml = format!(
-        "services:\n  nextcloud:\n    image: nextcloud\n    volumes:\n      - {}:/var/www/html\n      - {}:/db\n      - /var/run/docker.sock:/sock\n",
-        host_path(&www),
-        host_path(&db)
+        "services:\n  web:\n    image: nginx\n    volumes:\n      - {}:/data\n",
+        host_path(&dangling)
     );
-    let base_dir = layout.runtime_stack_dir("nextcloud");
-    std::fs::create_dir_all(&base_dir)?;
+    let invocation = write_compose(layout, "web", &yaml)?;
+    let result = ensure_bind_mount_dirs(layout, &invocation);
 
-    let missing = missing_bind_dirs(layout, &yaml, &base_dir)?;
-    assert_eq!(
-        missing.len(),
-        1,
-        "only the missing www directory is reported"
+    assert!(
+        result.is_err(),
+        "a dangling symlink under the data root must be rejected"
     );
-    assert_eq!(missing[0], www.display().to_string());
+    match result {
+        Err(err) => assert!(err.to_string().contains("symlink"), "symlink named"),
+        Ok(_) => anyhow::bail!("dangling symlink must be rejected"),
+    }
     Ok(())
 }
