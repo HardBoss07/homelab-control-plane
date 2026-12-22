@@ -18,8 +18,22 @@ pub const WIZARD_DATA_JS: &str = include_str!("ui/wizard-data.js");
 pub const STACKS_JS: &str = include_str!("ui/stacks.js");
 /// Secret key listing, write-only entry, and TOTP-gated rotation.
 pub const SECRETS_JS: &str = include_str!("ui/secrets.js");
-/// Doctor, plan, backup, routes, logs, rollback, restore, journal, status.
+/// Doctor, plan, apply, and backup panels with formatted output.
 pub const PANELS_JS: &str = include_str!("ui/panels.js");
+/// Shared console helpers: time formatting, stack dropdowns, quick ranges.
+pub const HELPERS_JS: &str = include_str!("ui/helpers.js");
+/// Maintenance and OS status summary cards with quick actions.
+pub const STATUS_JS: &str = include_str!("ui/status.js");
+/// Readable route table with a collapsed raw config panel.
+pub const ROUTES_JS: &str = include_str!("ui/routes.js");
+/// Log snapshots and SSE streaming with time-window pickers.
+pub const LOGS_JS: &str = include_str!("ui/logs.js");
+/// Audit journal query with time-window pickers and stack dropdown.
+pub const JOURNAL_JS: &str = include_str!("ui/journal.js");
+/// Snapshot listing and TOTP-gated restore with confirmation.
+pub const RESTORE_JS: &str = include_str!("ui/restore.js");
+/// TOTP-gated rollback with confirmation dialog.
+pub const ROLLBACK_JS: &str = include_str!("ui/rollback.js");
 /// Console entry point that wires the panel modules together.
 pub const APP_JS: &str = include_str!("ui/app.js");
 /// Guided wizard form rendering and interrupted-session recovery.
@@ -39,6 +53,13 @@ pub fn router() -> Router {
         .route("/stacks.js", get(stacks))
         .route("/secrets.js", get(secrets))
         .route("/panels.js", get(panels))
+        .route("/helpers.js", get(helpers))
+        .route("/status.js", get(status))
+        .route("/routes.js", get(routes))
+        .route("/logs.js", get(logs))
+        .route("/journal.js", get(journal))
+        .route("/restore.js", get(restore))
+        .route("/rollback.js", get(rollback))
         .route("/app.js", get(app))
         .route("/wizard.js", get(wizard))
 }
@@ -81,6 +102,34 @@ async fn secrets() -> Response {
 
 async fn panels() -> Response {
     asset(PANELS_JS, "text/javascript; charset=utf-8")
+}
+
+async fn helpers() -> Response {
+    asset(HELPERS_JS, "text/javascript; charset=utf-8")
+}
+
+async fn status() -> Response {
+    asset(STATUS_JS, "text/javascript; charset=utf-8")
+}
+
+async fn routes() -> Response {
+    asset(ROUTES_JS, "text/javascript; charset=utf-8")
+}
+
+async fn logs() -> Response {
+    asset(LOGS_JS, "text/javascript; charset=utf-8")
+}
+
+async fn journal() -> Response {
+    asset(JOURNAL_JS, "text/javascript; charset=utf-8")
+}
+
+async fn restore() -> Response {
+    asset(RESTORE_JS, "text/javascript; charset=utf-8")
+}
+
+async fn rollback() -> Response {
+    asset(ROLLBACK_JS, "text/javascript; charset=utf-8")
 }
 
 async fn app() -> Response {
