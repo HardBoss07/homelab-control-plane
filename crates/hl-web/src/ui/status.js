@@ -202,11 +202,7 @@
       if (!value.changed) return "Plan: everything is up to date.";
       const names = pending.map((entry) => entry.stack);
       return (
-        "Plan: " +
-        names.length +
-        " change(s) queued: " +
-        names.join(", ") +
-        "."
+        "Plan: " + names.length + " change(s) queued: " + names.join(", ") + "."
       );
     }
 

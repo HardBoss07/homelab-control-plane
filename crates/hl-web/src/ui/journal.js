@@ -18,7 +18,9 @@
     hl.registerRefresher("journal", refreshStackDropdown);
 
     function refreshStackDropdown() {
-      hl.stackSelect("journal-stack", true).catch((error) => hl.notifyError(error));
+      hl.stackSelect("journal-stack", true).catch((error) =>
+        hl.notifyError(error),
+      );
     }
 
     function journalQuery() {

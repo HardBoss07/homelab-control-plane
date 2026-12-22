@@ -12,7 +12,19 @@
     }
     return;
   }
-  const modules = ["hlHelpers", "hlWizard", "hlStacks", "hlSecrets", "hlStatus", "hlRoutes", "hlLogs", "hlJournal", "hlRestore", "hlRollback", "hlPanels"];
+  const modules = [
+    "hlHelpers",
+    "hlWizard",
+    "hlStacks",
+    "hlSecrets",
+    "hlStatus",
+    "hlRoutes",
+    "hlLogs",
+    "hlJournal",
+    "hlRestore",
+    "hlRollback",
+    "hlPanels",
+  ];
   const missing = modules.filter((name) => typeof window[name] !== "function");
   if (missing.length) {
     hl.notify("Console modules failed to load: " + missing.join(", "), false);

@@ -11,16 +11,20 @@
     const snapshotButton = document.getElementById("load-snapshots");
     const restoreButton = document.getElementById("do-restore");
 
-    document.getElementById("load-snapshots").addEventListener("click", loadSnapshots);
+    document
+      .getElementById("load-snapshots")
+      .addEventListener("click", loadSnapshots);
     document.getElementById("do-restore").addEventListener("click", doRestore);
-    hl.registerRefresher(
-      "restore",
-      () => hl.stackSelect("restore-stack", false).catch((error) => hl.notifyError(error)),
+    hl.registerRefresher("restore", () =>
+      hl
+        .stackSelect("restore-stack", false)
+        .catch((error) => hl.notifyError(error)),
     );
 
     function selectedStack() {
       const stack = document.getElementById("restore-stack").value.trim();
-      if (!stack) throw hl.validationError("restore-stack", "choose a stack to restore");
+      if (!stack)
+        throw hl.validationError("restore-stack", "choose a stack to restore");
       return stack;
     }
 
@@ -28,7 +32,9 @@
       hl.setBusy(snapshotButton, true);
       try {
         const stack = selectedStack();
-        const value = await hl.api("/api/snapshots/" + encodeURIComponent(stack));
+        const value = await hl.api(
+          "/api/snapshots/" + encodeURIComponent(stack),
+        );
         populateSnapshots(value.snapshots || [], hl);
         const count = (value.snapshots || []).length;
         output.textContent = count
@@ -63,31 +69,53 @@
       hl.setBusy(restoreButton, true);
       try {
         const stack = selectedStack();
-        const snapshot = document.getElementById("restore-snapshot").value.trim();
-        const actor = document.getElementById("restore-actor").value.trim() || hl.DEFAULT_ACTOR;
+        const snapshot = document
+          .getElementById("restore-snapshot")
+          .value.trim();
+        const actor =
+          document.getElementById("restore-actor").value.trim() ||
+          hl.DEFAULT_ACTOR;
         const confirmed = await hl.confirmDialog({
           title: "Restore stack " + stack,
           message:
             "This replaces the live stack state with the selected snapshot. " +
             "A safety snapshot of the current state is taken first.",
           fields: [
-            { name: "confirm", label: "Type the stack name exactly", require: stack }
-          ]
+            {
+              name: "confirm",
+              label: "Type the stack name exactly",
+              require: stack,
+            },
+          ],
         });
         if (!confirmed) {
           hl.notify("Restore cancelled.", true);
           return;
         }
-        const code = hl.requireTotp(document.getElementById("restore-code").value);
-        const body = snapshot ? { code: code, snapshot: snapshot } : { code: code };
-        const value = await hl.api("/api/restore/" + encodeURIComponent(stack), {
-          method: "POST", headers: { [hl.HEADER_ACTOR]: actor }, body: JSON.stringify(body)
-        });
+        const code = hl.requireTotp(
+          document.getElementById("restore-code").value,
+        );
+        const body = snapshot
+          ? { code: code, snapshot: snapshot }
+          : { code: code };
+        const value = await hl.api(
+          "/api/restore/" + encodeURIComponent(stack),
+          {
+            method: "POST",
+            headers: { [hl.HEADER_ACTOR]: actor },
+            body: JSON.stringify(body),
+          },
+        );
         output.textContent =
-          "Restored stack " + (value.stack || stack) +
-          (value.snapshot ? " from snapshot " + value.snapshot : " from the latest snapshot") +
-          " by " + (value.actor || actor) +
-          (value.image ? " at image " + value.image : "") + ".";
+          "Restored stack " +
+          (value.stack || stack) +
+          (value.snapshot
+            ? " from snapshot " + value.snapshot
+            : " from the latest snapshot") +
+          " by " +
+          (value.actor || actor) +
+          (value.image ? " at image " + value.image : "") +
+          ".";
         hl.notify("Restore applied.", true);
       } catch (error) {
         hl.notifyError(error);

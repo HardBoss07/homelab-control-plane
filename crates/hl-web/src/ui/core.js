@@ -177,7 +177,9 @@
           input.maxLength = 6;
         }
         box.appendChild(input);
-        input.addEventListener("input", () => input.classList.remove("field-error"));
+        input.addEventListener("input", () =>
+          input.classList.remove("field-error"),
+        );
         fields.push({ spec: spec, node: input });
       }
       const row = el("div", "row");
@@ -241,7 +243,8 @@
   function show(view) {
     // Clear stale inline errors and the previous status banner so switching
     // tabs never carries an outdated message into the next view.
-    for (const node of document.querySelectorAll(".field-error")) node.classList.remove("field-error");
+    for (const node of document.querySelectorAll(".field-error"))
+      node.classList.remove("field-error");
     statusLine.textContent = "";
     statusLine.className = "muted";
     for (const section of document.querySelectorAll("main > section")) {
