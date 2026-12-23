@@ -56,6 +56,32 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
     Ok(Json(json!({ "admin": admin, "stacks": stacks })))
 }
 
+/// Resolves the request scope and, for admin scope only, verifies a fresh
+/// TOTP code. Stack scope skips the second factor to match the hl-cli secret
+/// commands.
+///
+/// Callers validate the key, and the value for set, before calling this so a
+/// malformed request is rejected without burning a TOTP window.
+async fn resolve_scope_and_gate_admin(
+    state: &WebState,
+    scope: &str,
+    stack: Option<&str>,
+    totp: Option<&str>,
+) -> Result<Scope, ApiError> {
+    let manifest = state.context.manifest_snapshot().await;
+    let resolved = resolve_scope(scope, stack, &manifest)?;
+    if matches!(resolved, Scope::Admin) {
+        let code = totp
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            .ok_or_else(|| {
+                ApiError::validation("totp", "a 6-digit TOTP code is required for admin scope")
+            })?;
+        verify_totp(state, code).await?;
+    }
+    Ok(resolved)
+}
+
 pub(super) async fn set(
     State(state): State<Arc<WebState>>,
     headers: HeaderMap,
@@ -77,8 +103,13 @@ pub(super) async fn set(
             ));
         }
     };
-    let manifest = state.context.manifest_snapshot().await;
-    let scope = resolve_scope(&body.scope, body.stack.as_deref(), &manifest)?;
+    let scope = resolve_scope_and_gate_admin(
+        &state,
+        &body.scope,
+        body.stack.as_deref(),
+        body.totp.as_deref(),
+    )
+    .await?;
 
     let layout = state.layout().clone();
     let vault_guard = state.vault_lock.lock().await;
@@ -144,15 +175,13 @@ pub(super) async fn rotate(
             format!("secret key '{key}' must match [A-Za-z_][A-Za-z0-9_]*"),
         ));
     }
-    let manifest = state.context.manifest_snapshot().await;
-    let scope = resolve_scope(&body.scope, body.stack.as_deref(), &manifest)?;
-    let code = body
-        .totp
-        .as_deref()
-        .map(str::trim)
-        .filter(|code| !code.is_empty())
-        .ok_or_else(|| ApiError::validation("totp", "a 6-digit TOTP code is required to rotate"))?;
-    verify_totp(&state, code).await?;
+    let scope = resolve_scope_and_gate_admin(
+        &state,
+        &body.scope,
+        body.stack.as_deref(),
+        body.totp.as_deref(),
+    )
+    .await?;
 
     let layout = state.layout().clone();
     let vault_guard = state.vault_lock.lock().await;
@@ -165,8 +194,7 @@ pub(super) async fn rotate(
             if !exists(&vault, &scope, &key) {
                 return Ok(false);
             }
-            let generated =
-                hl_inspect::generate_safe_password(hl_inspect::GENERATED_PASSWORD_LENGTH);
+            let generated = hl_wizard::generate_secret(32);
             match &scope {
                 Scope::Admin => vault.set_admin(key.clone(), generated.as_str()),
                 Scope::Stack(name) => {

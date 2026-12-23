@@ -66,19 +66,40 @@ fn check_root(layout: &PathLayout) -> Value {
     }
 }
 
-/// Checks that the master identity file is readable and carries mode `0600`.
+/// Checks that the master identity file is a regular file, readable, and
+/// carries mode `0600`. The link itself is inspected with `symlink_metadata`
+/// so a substituted symlink is rejected before anything opens it.
 fn check_identity(layout: &PathLayout) -> Value {
     let path = hl_secrets::identity_path(layout);
-    if std::fs::File::open(&path).is_err() {
-        return check_json(
+    match std::fs::symlink_metadata(&path) {
+        Err(error) => check_json(
             "identity key",
             false,
-            format!("{} is missing or unreadable", path.display()),
-        );
-    }
-    match mode_of(&path, 0o600) {
-        Ok(detail) => check_json("identity key", true, detail),
-        Err(detail) => check_json("identity key", false, detail),
+            format!("{} is missing or unreadable ({error})", path.display()),
+        ),
+        Ok(meta) if meta.file_type().is_symlink() => check_json(
+            "identity key",
+            false,
+            format!("{} is a symlink", path.display()),
+        ),
+        Ok(meta) if !meta.file_type().is_file() => check_json(
+            "identity key",
+            false,
+            format!("{} is not a regular file", path.display()),
+        ),
+        Ok(_) => {
+            if std::fs::File::open(&path).is_err() {
+                return check_json(
+                    "identity key",
+                    false,
+                    format!("{} is unreadable", path.display()),
+                );
+            }
+            match mode_of(&path, 0o600) {
+                Ok(detail) => check_json("identity key", true, detail),
+                Err(detail) => check_json("identity key", false, detail),
+            }
+        }
     }
 }
 
@@ -96,14 +117,16 @@ fn check_vault(layout: &PathLayout) -> Value {
     }
 }
 
-/// Reports whether a path carries the expected POSIX mode.
+/// Reports whether a path carries the expected POSIX mode. Symlinks are
+/// rejected because a link target can hide the real path permissions.
 fn mode_of(path: &std::path::Path, expected: u32) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?
-        .permissions()
-        .mode()
-        & 0o777;
+    let meta =
+        std::fs::symlink_metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("{} is a symlink", path.display()));
+    }
+    let mode = meta.permissions().mode() & 0o777;
     if mode == expected {
         Ok(format!("{} has mode {mode:04o}", path.display()))
     } else {
