@@ -3,6 +3,7 @@ use hl_core::PathLayout;
 use hl_secrets::VaultData;
 use hl_wizard::{PendingTransaction, WizardEngine, discard_transaction, list_pending_transactions};
 
+use super::vault::load_vault_optional;
 use crate::identity::load_identity;
 use crate::prompts::Prompt;
 use crate::wizard;
@@ -78,7 +79,7 @@ pub async fn resume(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> 
 
     let mut engine = WizardEngine::resume(layout.clone(), &transaction.path)?;
     let vault = if engine.session().add_stack_data().is_some() {
-        load_vault(layout)?
+        load_vault_optional(layout)?
     } else {
         VaultData::new()
     };
@@ -134,12 +135,4 @@ fn describe(session: &hl_wizard::WizardSession) -> String {
         session.created_at,
         session.current_step().map_or("commit", |step| step.label())
     )
-}
-
-fn load_vault(layout: &PathLayout) -> Result<VaultData> {
-    if !layout.vault_path().is_file() {
-        return Ok(VaultData::new());
-    }
-    let identity = load_identity(layout)?;
-    Ok(hl_secrets::load_vault_or_default(layout, &identity)?)
 }

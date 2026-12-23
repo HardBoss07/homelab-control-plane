@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use hl_core::PathLayout;
-use hl_secrets::VaultData;
 use hl_wizard::WizardEngine;
 
+use super::vault::load_vault_optional;
 use crate::identity::load_identity;
 use crate::prompts::Prompt;
 use crate::util::{new_session_id, now_unix, read_manifest};
@@ -12,7 +12,7 @@ use crate::wizard;
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     read_manifest(layout).context("initialize the node before adding a stack")?;
     let identity = load_identity(layout)?;
-    let vault = load_vault(layout)?;
+    let vault = load_vault_optional(layout)?;
 
     if let Some(session) = crate::commands::session::offer_resume(layout, prompt)? {
         let mut engine = WizardEngine::resume(layout.clone(), &session.path)?;
@@ -49,12 +49,4 @@ async fn offer_apply(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()>
         prompt.message("Run `hl-cli apply` when you are ready to start or restart services.")?;
     }
     Ok(())
-}
-
-fn load_vault(layout: &PathLayout) -> Result<VaultData> {
-    if !layout.vault_path().is_file() {
-        return Ok(VaultData::new());
-    }
-    let identity = load_identity(layout)?;
-    Ok(hl_secrets::load_vault_or_default(layout, &identity)?)
 }

@@ -12,6 +12,12 @@ use crate::wizard;
 
 /// Runs the guided node initialization flow and commits the manifest and vault.
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+    if !prompt.is_interactive() {
+        bail!(
+            "non-interactive session: `hl-cli init` collects master key confirmations, \
+             TOTP enrollment, and admin credentials, so it must run in a terminal"
+        );
+    }
     if let Some(transaction) = crate::commands::session::offer_init_resume(layout, prompt)? {
         layout.ensure_base_dirs()?;
         let identity = ensure_identity(layout, prompt)?;

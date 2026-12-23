@@ -10,7 +10,7 @@ use hl_docker::{
 };
 use hl_secrets::{StackEnvGuard, VaultData};
 
-use crate::identity::load_identity;
+use super::vault::load_vault_optional;
 use crate::prompts::Prompt;
 use crate::util::read_manifest;
 
@@ -26,18 +26,6 @@ pub struct ApplyReport {
     pub stacks: Vec<String>,
     pub env_files: usize,
     pub warnings: Vec<String>,
-}
-
-/// Loads the vault when it exists and returns an empty vault otherwise.
-///
-/// A missing `vault.age` must not require an age identity, so the identity
-/// load stays inside the existing-vault branch.
-fn load_vault(layout: &PathLayout) -> Result<VaultData> {
-    if !layout.vault_path().is_file() {
-        return Ok(VaultData::new());
-    }
-    let identity = load_identity(layout)?;
-    Ok(hl_secrets::load_vault_or_default(layout, &identity)?)
 }
 
 /// Renders Compose files, scoped `.env` files, and `dynamic.yml` without touching containers.
@@ -114,7 +102,7 @@ fn render_runtime_files(
 /// Reconciles local runtime files and starts every stack unless `no_start` is set.
 pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: bool) -> Result<()> {
     let manifest = read_manifest(layout)?;
-    let vault = load_vault(layout)?;
+    let vault = load_vault_optional(layout)?;
 
     let report = render_runtime(layout, &manifest, &vault)?;
     let _env_guards: Vec<StackEnvGuard> = manifest
@@ -160,7 +148,6 @@ pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: b
     Ok(())
 }
 
-/// Copies the current Compose file to a `.previous` sibling when it already exists.
 /// Copies the current Compose file to a `.previous` sibling when it already exists.
 pub fn restore_previous(layout: &PathLayout, stack: &str) -> Result<PathBuf> {
     let candidate = rollback::restore_candidate(layout, stack).with_context(|| {

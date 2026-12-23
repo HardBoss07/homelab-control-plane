@@ -14,6 +14,7 @@ use hl_ipc::{
     pinned_image,
 };
 
+use crate::commands::vault::load_vault_optional;
 use crate::error::CliError;
 use crate::prompts::Prompt;
 use crate::util::read_manifest;
@@ -70,7 +71,7 @@ pub async fn run_rollback(
         return Ok(());
     }
 
-    let vault = super::load_vault(layout)?;
+    let vault = load_vault_optional(layout)?;
     let values = vault.stack_values(stack);
     let keys: Vec<String> = config
         .secrets

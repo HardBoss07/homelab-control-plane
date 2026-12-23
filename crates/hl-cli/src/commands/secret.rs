@@ -3,6 +3,7 @@ use hl_core::PathLayout;
 use hl_secrets::{VaultData, save_vault};
 use hl_wizard::gates::generate_secret;
 
+use super::vault::load_vault_with_identity;
 use crate::cli::SecretCommand;
 use crate::identity::load_identity;
 use crate::prompts::Prompt;
@@ -24,7 +25,7 @@ pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt, command: &SecretCommand
 
 fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let identity = load_identity(layout)?;
-    let mut vault = load_vault(layout, &identity)?;
+    let mut vault = load_vault_with_identity(layout, &identity)?;
     let scope = choose_scope(layout, prompt)?;
     require_admin_totp(layout, &identity, &scope, prompt)?;
     let key = prompt.text("Secret key", None)?;
@@ -46,7 +47,7 @@ fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
 
 fn rotate(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let identity = load_identity(layout)?;
-    let mut vault = load_vault(layout, &identity)?;
+    let mut vault = load_vault_with_identity(layout, &identity)?;
     let scope = choose_scope(layout, prompt)?;
     require_admin_totp(layout, &identity, &scope, prompt)?;
     let keys = keys_for(&vault, &scope);
@@ -68,7 +69,7 @@ fn rotate(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
 
 fn list(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let identity = load_identity(layout)?;
-    let vault = load_vault(layout, &identity)?;
+    let vault = load_vault_with_identity(layout, &identity)?;
     prompt.message("Admin keys:")?;
     for key in vault.admin.keys() {
         prompt.message(&format!("  {key}"))?;
@@ -124,10 +125,6 @@ fn choose_scope(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<Scope> {
         .context("selected stack disappeared")?
         .clone();
     Ok(Scope::Stack(stack))
-}
-
-fn load_vault(layout: &PathLayout, identity: &hl_secrets::VaultIdentity) -> Result<VaultData> {
-    Ok(hl_secrets::load_vault_or_default(layout, identity)?)
 }
 
 fn apply(vault: &mut VaultData, scope: &Scope, key: &str, value: &str) {
