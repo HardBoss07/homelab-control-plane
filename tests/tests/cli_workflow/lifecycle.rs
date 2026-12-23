@@ -1,11 +1,13 @@
 //! Scoped `.env` lifecycle for CLI apply rendering and command cleanup.
 
 use anyhow::{Context, Result};
-use hl_cli::commands::{add, apply};
-use hl_secrets::VaultData;
+use hl_cli::commands::{add, apply, backup};
+use hl_secrets::{TotpSeed, VaultData, export_recovery_bundle};
 use homelab_d::{DaemonState, DeploymentRecord, TriggerSource};
+use homelab_tests::TestEnv;
+use zeroize::Zeroizing;
 
-use super::common::{ScriptedPrompt, add_script, initialized};
+use super::common::{Reply, ScriptedPrompt, add_script, initialized};
 
 #[tokio::test]
 async fn apply_no_start_unlinks_scoped_env_after_render() -> Result<()> {
@@ -105,6 +107,59 @@ async fn rollback_restart_unlinks_scoped_env_when_compose_fails() -> Result<()> 
     assert!(
         !layout.runtime_env_dir().join("media.env").exists(),
         "StackEnvGuard must unlink the scoped .env when the compose restart fails: {err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn backup_rejects_missing_vault_instead_of_treating_it_as_empty() -> Result<()> {
+    let (env, _) = initialized()?;
+    let layout = env.layout();
+    std::fs::remove_file(layout.vault_path())?;
+    let mut prompt = ScriptedPrompt::new(Vec::new());
+    let error = backup::run_backup_command(layout, &mut prompt)
+        .expect_err("a missing vault must fail the backup command");
+    let detail = format!("{error:#}");
+    assert!(
+        detail.contains("vault") || detail.contains("No such file"),
+        "backup must report the missing vault: {detail}"
+    );
+    assert!(
+        !layout.vault_path().exists(),
+        "backup must not recreate an empty vault"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn bootstrap_rejects_missing_vault_after_bundle_import() -> Result<()> {
+    let (source, identity) = initialized()?;
+    std::fs::remove_file(source.layout().vault_path())?;
+    let workspace = tempfile::TempDir::new()?;
+    let bundle = workspace.path().join("recovery.age");
+    let passphrase = Zeroizing::new("bootstrap-passphrase".to_owned());
+    let now = hl_cli::util::now_unix();
+    let seed = TotpSeed::from_slice(&[7_u8; 20])?;
+    let code = seed.generate_code(hl_wizard::TOTP_ISSUER, hl_wizard::TOTP_ACCOUNT, now)?;
+    export_recovery_bundle(source.layout(), &identity, &passphrase, &code, now, &bundle)?;
+
+    let target = TestEnv::new()?;
+    let mut prompt = ScriptedPrompt::new(vec![
+        Reply::Password(passphrase.as_str().to_owned()),
+        Reply::Text(code),
+        Reply::Password(identity.secret_key().as_str().to_owned()),
+    ]);
+    let error = backup::bootstrap(target.layout(), &mut prompt, &bundle, None)
+        .await
+        .expect_err("bootstrap must fail when vault.age is missing after import");
+    let detail = format!("{error:#}");
+    assert!(
+        detail.contains("failed to decrypt the vault"),
+        "bootstrap must report the missing vault: {detail}"
+    );
+    assert!(
+        !target.layout().vault_path().exists(),
+        "bootstrap must not recreate an empty vault"
     );
     Ok(())
 }

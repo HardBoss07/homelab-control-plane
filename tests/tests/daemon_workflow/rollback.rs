@@ -115,6 +115,99 @@ async fn unhealthy_deploy_reverts_to_persisted_previous_digest() -> Result<()> {
 }
 
 #[tokio::test]
+async fn rollback_without_target_leaves_live_compose_untouched() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let manifest = test_manifest(true);
+    std::fs::write(layout.manifest_path(), manifest.to_toml_string()?)?;
+    let compose = hl_docker::standalone_file_path(layout, "web_app");
+    if let Some(parent) = compose.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let previous = homelab_d::health::previous_path(&compose);
+    std::fs::write(&compose, "services: live\n")?;
+    std::fs::write(&previous, "services: stale\n")?;
+
+    let context = DaemonContext::new(
+        layout.clone(),
+        manifest,
+        Arc::new(RecordingDeployer::default()),
+    )?;
+    let outcome = context.rollback_stack("web_app", "web", true).await;
+    assert!(
+        outcome.is_err(),
+        "a stack with no prior deployment must fail rollback"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&compose)?,
+        "services: live\n",
+        "failed rollback must not rewrite the live Compose file"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn rollback_checkout_failure_leaves_live_compose_untouched() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let mut manifest = test_manifest(false);
+    let stack = manifest
+        .stacks
+        .get_mut("web_app")
+        .ok_or_else(|| anyhow::anyhow!("web_app stack missing from test manifest"))?;
+    stack.build_mode = hl_core::BuildMode::Local;
+    std::fs::write(layout.manifest_path(), manifest.to_toml_string()?)?;
+    let compose = hl_docker::standalone_file_path(layout, "web_app");
+    if let Some(parent) = compose.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let previous = homelab_d::health::previous_path(&compose);
+    std::fs::write(&compose, "services: live\n")?;
+    std::fs::write(&previous, "services: stale\n")?;
+    std::fs::create_dir_all(layout.stack_source_dir("web_app"))?;
+
+    let mut state = DaemonState::load(layout)?;
+    state.save_deployment(
+        layout,
+        "web_app",
+        DeploymentRecord {
+            image: "local/web_app".to_owned(),
+            digest: "main branch".to_owned(),
+            timestamp: 1,
+            trigger: TriggerSource::Manual,
+        },
+    )?;
+    state.save_deployment(
+        layout,
+        "web_app",
+        DeploymentRecord {
+            image: "local/web_app".to_owned(),
+            digest: "latest-build".to_owned(),
+            timestamp: 2,
+            trigger: TriggerSource::Manual,
+        },
+    )?;
+
+    let context = DaemonContext::new(
+        layout.clone(),
+        manifest,
+        Arc::new(RecordingDeployer::default()),
+    )?;
+    let outcome = context.rollback_stack("web_app", "web", true).await;
+    assert!(
+        outcome.is_err(),
+        "an invalid recorded commit must fail rollback during pinning"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&compose)?,
+        "services: live\n",
+        "a failed rollback must not restore .previous over the live Compose file"
+    );
+    assert_eq!(std::fs::read_to_string(&previous)?, "services: stale\n");
+    Ok(())
+}
+
+#[tokio::test]
 async fn healthy_deploy_clears_rollback_target_without_reverting() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();

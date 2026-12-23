@@ -137,3 +137,49 @@ async fn restore_requires_totp_takes_safety_snapshot_and_journals() -> Result<()
     assert_eq!(event.actor.as_deref(), Some("alice"));
     Ok(())
 }
+
+#[tokio::test]
+async fn restore_actor_header_strips_controls_and_caps_length() -> Result<()> {
+    let env = TestEnv::new()?;
+    let (deployer, runner, seed) = setup(&env)?;
+    let context = context(&env, deployer.clone())?
+        .with_backup(
+            BackupCredentials::new("file:///tmp/repo", "pw")?,
+            Duration::ZERO,
+        )
+        .with_backup_runner(runner.clone());
+    let app = app(context);
+
+    let code = seed.generate_code(&manifest().node.name, "admin", now_unix())?;
+    let mut builder = request(
+        "POST",
+        "/api/restore/web_app",
+        Some("test-token"),
+        Some(json!({ "code": code, "snapshot": "abc" })),
+    )?;
+    // A tab is a control character and the suffix exceeds the 64 char cap.
+    let raw = format!("ali\tce{}", "b".repeat(80));
+    builder
+        .headers_mut()
+        .insert("x-homelab-actor", raw.parse()?);
+    let (status, body) = call(&app, builder).await?;
+    assert_eq!(status, StatusCode::OK);
+
+    let actor = body["actor"]
+        .as_str()
+        .context("actor missing from response")?;
+    assert_eq!(actor, format!("alice{}", "b".repeat(59)));
+    assert_eq!(actor.chars().count(), 64);
+    assert!(
+        !actor.chars().any(|character| character.is_control()),
+        "control characters must be stripped from the actor"
+    );
+
+    let journal = homelab_d::AuditLogger::for_layout(env.layout()).read_all()?;
+    let event = journal
+        .iter()
+        .find(|event| event.kind == homelab_d::AuditKind::Restore)
+        .context("restore journal entry missing")?;
+    assert_eq!(event.actor.as_deref(), Some(actor));
+    Ok(())
+}

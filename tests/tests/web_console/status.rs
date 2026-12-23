@@ -6,7 +6,7 @@ use anyhow::Result;
 use axum::http::StatusCode;
 use homelab_tests::TestEnv;
 
-use super::common::{ImageDeployer, app, call, context, request, request_from};
+use super::common::{ImageDeployer, app, call, context, manifest, request, request_from};
 
 #[tokio::test]
 async fn status_reports_the_last_integrity_check() -> Result<()> {
@@ -29,6 +29,40 @@ async fn status_reports_the_last_integrity_check() -> Result<()> {
         body["backup_interval_secs"],
         homelab_d::scheduler::FALLBACK_BACKUP_INTERVAL_SECS
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn status_reports_drift_rollback_and_health_fields() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    hl_cli::commands::apply::render_runtime(layout, &manifest(), &hl_secrets::VaultData::new())?;
+    let target = hl_docker::standalone_file_path(layout, "web_app");
+    let previous = target.with_file_name("compose.yml.previous");
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&target, "services: {}\n")?;
+    std::fs::write(&previous, "services: {}\n")?;
+    std::fs::write(
+        layout.traefik_dynamic_path(),
+        "http:\n  routers: {}\n  services: {}\n  middlewares: {}\n",
+    )?;
+
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/status", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "status response: {body}");
+    assert_eq!(body["drift"]["status"], "drifted");
+    assert_eq!(body["drift"]["needs_repair"], true);
+    assert_eq!(body["rollback"]["web_app"]["available"], true);
+    assert!(body["rollback"]["web_app"]["snapshot"].is_string());
+    assert_eq!(body["health"]["skipped"], false);
+    assert!(body["health"]["available"].is_boolean());
+    assert!(body["health"]["stacks"].is_array());
     Ok(())
 }
 

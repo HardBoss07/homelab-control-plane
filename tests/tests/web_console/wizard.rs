@@ -1,3 +1,8 @@
+//! Console wizard session lifecycle: host identity gate, bearer auth,
+//! step journaling, and resume conflict behavior. The master key backup
+//! and TOTP enrollment tests live in wizard_master_key.rs and
+//! wizard_totp.rs.
+
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -84,7 +89,8 @@ async fn wizard_requires_bearer_and_journals_each_step() -> Result<()> {
             Some(json!({
                 "session_id": id,
                 "step": "master-key-backup",
-                "confirmed": true
+                "secret_saved": true,
+                "recipient_saved": true
             })),
         )?,
     )

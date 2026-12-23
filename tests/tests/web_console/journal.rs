@@ -39,6 +39,44 @@ async fn journal_endpoint_returns_recorded_events() -> Result<()> {
 }
 
 #[tokio::test]
+async fn journal_endpoint_rejects_invalid_stack_and_mode() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/journal?stack=../bad", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "invalid_request");
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("invalid stack name"))
+    );
+
+    let (status, body) = call(
+        &app,
+        request(
+            "GET",
+            "/api/journal?pattern=snapshot&mode=bogus",
+            Some("test-token"),
+            None,
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "invalid_request");
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("unknown search mode 'bogus'"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn journal_endpoint_filters_by_stack_kind_window_and_substring() -> Result<()> {
     let env = TestEnv::new()?;
     let context = context(&env, Arc::new(ImageDeployer::default()))?;

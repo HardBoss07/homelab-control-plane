@@ -1,4 +1,5 @@
-//! Console response security headers and CSP nonce binding.
+//! Console response security headers and CSP nonce binding. The bearer
+//! token cooldown tests live in security_auth.rs.
 
 use std::sync::Arc;
 
@@ -8,9 +9,7 @@ use axum::http::{Request, StatusCode};
 use homelab_tests::TestEnv;
 use tower::ServiceExt;
 
-use homelab_d::web::AUTH_MAX_FAILURES;
-
-use super::common::{ImageDeployer, app, call, context, request};
+use super::common::{ImageDeployer, app, context};
 
 /// Collapses whitespace runs so Prettier line wraps cannot break exact
 /// matches, and unifies the `... />` and `.../>` self-closing forms.
@@ -70,8 +69,12 @@ async fn console_responses_carry_security_headers_and_bound_nonce() -> Result<()
         "console must load /app.js with the bound CSP nonce"
     );
     assert!(
-        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/wizard.js\""]),
-        "console must load /wizard.js with the bound CSP nonce"
+        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/wizard-session.js\""]),
+        "console must load /wizard-session.js with the bound CSP nonce"
+    );
+    assert!(
+        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/core-api.js\""]),
+        "console must load /core-api.js with the bound CSP nonce"
     );
     // Prettier may self-close the void link with or without a space before `/>`.
     assert!(
@@ -150,67 +153,6 @@ async fn console_exposes_restore_journal_and_status_views() -> Result<()> {
 
     assert!(!body.contains("onclick="));
     assert!(!body.contains("style="));
-    Ok(())
-}
-
-#[tokio::test]
-async fn repeated_bad_tokens_trigger_a_cooldown() -> Result<()> {
-    let env = TestEnv::new()?;
-    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
-
-    let (status, _) = call(
-        &app,
-        request("GET", "/api/routes", Some("test-token"), None)?,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::OK);
-
-    for _ in 0..AUTH_MAX_FAILURES {
-        let (status, _) = call(&app, request("GET", "/api/routes", Some("wrong"), None)?).await?;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-    }
-
-    let (status, _) = call(
-        &app,
-        request("GET", "/api/routes", Some("test-token"), None)?,
-    )
-    .await?;
-    assert_eq!(
-        status,
-        StatusCode::TOO_MANY_REQUESTS,
-        "valid traffic must be throttled after repeated failures"
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn bearer_failure_count_survives_a_restart() -> Result<()> {
-    let env = TestEnv::new()?;
-    let first = app(context(&env, Arc::new(ImageDeployer::default()))?);
-
-    for _ in 0..AUTH_MAX_FAILURES - 1 {
-        let (status, _) = call(&first, request("GET", "/api/routes", Some("wrong"), None)?).await?;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-    }
-
-    let restarted = app(context(&env, Arc::new(ImageDeployer::default()))?);
-    let (status, _) = call(
-        &restarted,
-        request("GET", "/api/routes", Some("wrong"), None)?,
-    )
-    .await?;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    let (status, _) = call(
-        &restarted,
-        request("GET", "/api/routes", Some("test-token"), None)?,
-    )
-    .await?;
-    assert_eq!(
-        status,
-        StatusCode::TOO_MANY_REQUESTS,
-        "the failure count must survive the restart"
-    );
     Ok(())
 }
 
