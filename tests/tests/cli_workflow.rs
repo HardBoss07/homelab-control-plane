@@ -12,6 +12,8 @@ mod doctor;
 mod firewall;
 #[path = "cli_workflow/flows.rs"]
 mod flows;
+#[path = "cli_workflow/init.rs"]
+mod init;
 #[path = "cli_workflow/lifecycle.rs"]
 mod lifecycle;
 #[path = "cli_workflow/master_key_backup.rs"]

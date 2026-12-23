@@ -1,5 +1,13 @@
 //! Operator console JSON endpoints: wizard sessions, logs, and TOTP rollback.
 
+#[path = "web_console/access_emails.rs"]
+mod access_emails;
+#[path = "web_console/admin_credentials.rs"]
+mod admin_credentials;
+#[path = "web_console/admin_credentials_restic.rs"]
+mod admin_credentials_restic;
+#[path = "web_console/apply.rs"]
+mod apply;
 #[path = "web_console/auth_concurrency.rs"]
 mod auth_concurrency;
 #[path = "web_console/auth_persistence.rs"]
@@ -8,10 +16,20 @@ mod auth_persistence;
 mod auth_persistence_recovery;
 #[path = "web_console/auth_state.rs"]
 mod auth_state;
+#[path = "web_console/backup_policy.rs"]
+mod backup_policy;
+#[path = "web_console/backup_serialization.rs"]
+mod backup_serialization;
 #[path = "web_console/common.rs"]
 mod common;
+#[path = "web_console/doctor.rs"]
+mod doctor;
+#[path = "web_console/error_codes.rs"]
+mod error_codes;
 #[path = "web_console/journal.rs"]
 mod journal;
+#[path = "web_console/lifecycle.rs"]
+mod lifecycle;
 #[path = "web_console/log_hardening.rs"]
 mod log_hardening;
 #[path = "web_console/log_snapshot_perf.rs"]
@@ -26,14 +44,22 @@ mod logs;
 mod parity;
 #[path = "web_console/parity_secrets.rs"]
 mod parity_secrets;
+#[path = "web_console/plan.rs"]
+mod plan;
 #[path = "web_console/restore.rs"]
 mod restore;
 #[path = "web_console/rollback.rs"]
 mod rollback;
+#[path = "web_console/rollback_actor.rs"]
+mod rollback_actor;
+#[path = "web_console/secret_gating.rs"]
+mod secret_gating;
 #[path = "web_console/security.rs"]
 mod security;
 #[path = "web_console/security_access.rs"]
 mod security_access;
+#[path = "web_console/security_auth.rs"]
+mod security_auth;
 #[path = "web_console/security_ui.rs"]
 mod security_ui;
 #[path = "web_console/sessions.rs"]
@@ -42,7 +68,15 @@ mod sessions;
 mod stacks;
 #[path = "web_console/status.rs"]
 mod status;
+#[path = "web_console/tunnel_setup.rs"]
+mod tunnel_setup;
+#[path = "web_console/tunnel_setup_cloudflare.rs"]
+mod tunnel_setup_cloudflare;
 #[path = "web_console/update.rs"]
 mod update;
 #[path = "web_console/wizard.rs"]
 mod wizard;
+#[path = "web_console/wizard_master_key.rs"]
+mod wizard_master_key;
+#[path = "web_console/wizard_totp.rs"]
+mod wizard_totp;

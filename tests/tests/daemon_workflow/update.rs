@@ -120,7 +120,7 @@ async fn pinned_digest_update_tracks_previous_digest_and_audits() -> Result<()> 
     context
         .deploy_stack("web_app", TriggerSource::Manual)
         .await?;
-    let outcome = context.update_stack("web_app").await?;
+    let outcome = context.update_stack("web_app", "test").await?;
 
     assert!(outcome.changed);
     assert!(!outcome.rolled_back);
@@ -151,7 +151,7 @@ async fn unhealthy_update_rolls_back_to_previous_digest() -> Result<()> {
         .deploy_stack("web_app", TriggerSource::Manual)
         .await?;
     deployer.healthy.store(false, Ordering::SeqCst);
-    let outcome = context.update_stack("web_app").await?;
+    let outcome = context.update_stack("web_app", "test").await?;
 
     assert!(outcome.rolled_back);
     assert!(!outcome.changed);
@@ -170,6 +170,6 @@ async fn manual_mode_rejects_automatic_updates() -> Result<()> {
         manifest(UpdateMode::Manual),
         Arc::new(SwitchingDeployer::new(true)),
     )?;
-    assert!(context.update_stack("web_app").await.is_err());
+    assert!(context.update_stack("web_app", "test").await.is_err());
     Ok(())
 }
