@@ -15,7 +15,7 @@ These eight diff parts introduce:
 
 ### Coverage Status
 
-All previously missing files from the `parts 1–5` snapshot have now been reviewed in `parts 5–8`, including:
+All previously missing files from the `parts 1-5` snapshot have now been reviewed in `parts 5-8`, including:
 
 - `crates/hl-inspect/src/presets/builtin/secrets.rs` (complete)
 - `crates/hl-web/src/ui/wizard-data.js`
@@ -34,7 +34,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 1. Symlink-following privilege escalation & silent chown failure in ACME repair
 
-- [x] **Status:** Fixed — `crates/hl-core/src/layout/acme.rs`; `cargo test -p homelab-tests --test core_acme` passed (5 passed)
+- [x] **Status:** Fixed: `crates/hl-core/src/layout/acme.rs`; `cargo test -p homelab-tests --test core_acme` passed (5 passed)
 
 - **File:** `crates/hl-core/src/layout/acme.rs`
 - **Functions:** `ensure_acme_file`, `repair_acme_file`
@@ -49,7 +49,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 2. Interrupted wizard journal deleted on rejected resume & mutex held across disk I/O
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web/wizard/pending.rs`, `crates/homelab-d/src/web/sessions.rs`; `cargo check -p homelab-d` passed
+- [x] **Status:** Fixed: `crates/homelab-d/src/web/wizard/pending.rs`, `crates/homelab-d/src/web/sessions.rs`; `cargo check -p homelab-d` passed
 
 - **File:** `crates/homelab-d/src/web/wizard/pending.rs`
 - **Function:** `resume`
@@ -64,7 +64,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 3. Real UID vs. effective UID mismatch & duplicated parser
 
-- [x] **Status:** Fixed — `crates/hl-core/src/host.rs`, `crates/hl-cli/src/commands/wipe.rs`; `cargo check -p hl-cli` passed
+- [x] **Status:** Fixed: `crates/hl-core/src/host.rs`, `crates/hl-cli/src/commands/wipe.rs`; `cargo check -p hl-cli` passed
 
 - **Files:** `crates/hl-core/src/host.rs` (`process_is_root`), `crates/hl-cli/src/commands/wipe.rs` (`effective_uid_is_root`)
 - **Issues:**
@@ -77,7 +77,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 4. Contradictory `access_emails` documentation & wizard prompt
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/wizard/init.rs`, `docs/STARTUP.md`; `cargo check -p hl-cli` passed and wording verified with grep
+- [x] **Status:** Fixed: `crates/hl-cli/src/wizard/init.rs`, `docs/STARTUP.md`; `cargo check -p hl-cli` passed and wording verified with grep
 
 - **Files:** `crates/hl-cli/src/wizard/init.rs` (`AccessEmails`), `docs/STARTUP.md` (Step 10)
 - **Issues:**
@@ -88,7 +88,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 5. Unsafe secret rotation placeholder & TOTP window burned on invalid requests
 
-- [x] **Status:** Fixed — `crates/hl-web/src/ui/index.html`, `crates/homelab-d/src/web/secrets.rs`, `tests/tests/web_console/parity_secrets.rs`; `cargo test -p homelab-tests --test web_console parity` passed (8 passed)
+- [x] **Status:** Fixed: `crates/hl-web/src/ui/index.html`, `crates/homelab-d/src/web/secrets.rs`, `tests/tests/web_console/parity_secrets.rs`; `cargo test -p homelab-tests --test web_console parity` passed (8 passed)
 
 - **Files:** `crates/hl-web/src/ui/index.html` (`view-secrets` Rotate form), `crates/homelab-d/src/web/secrets.rs` (`rotate`)
 - **Issues:**
@@ -100,7 +100,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 6. Command injection via `sh -c` with unescaped user-supplied Restic path
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/firewall.rs`, `tests/tests/cli_workflow/firewall.rs`; `cargo test -p homelab-tests --test cli_workflow firewall` passed (9 passed)
+- [x] **Status:** Fixed: `crates/hl-cli/src/firewall.rs`, `tests/tests/cli_workflow/firewall.rs`; `cargo test -p homelab-tests --test cli_workflow firewall` passed (9 passed)
 
 - **File:** `crates/hl-cli/src/firewall.rs`
 - **Functions:** `create_dir`, `run_sh`, `prepare_commands`, `prepare_restic`
@@ -118,7 +118,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 7. Loose `ufw` rule parsing accepts wrong direction, protocol, interface, and IP prefixes
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/firewall/ufw.rs`, `tests/tests/cli_workflow/firewall.rs`; `cargo test -p homelab-tests --test cli_workflow firewall` passed (14 passed)
+- [x] **Status:** Fixed: `crates/hl-cli/src/firewall/ufw.rs`, `tests/tests/cli_workflow/firewall.rs`; `cargo test -p homelab-tests --test cli_workflow firewall` passed (14 passed)
 
 - **File:** `crates/hl-cli/src/firewall/ufw.rs`
 - **Functions:** `is_allow`, `mentions_port`, `console_allowed`, `webhook_allowed`, `internal_console_allowed`
@@ -133,7 +133,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 8. Prefix-based container matching excludes unrelated containers during wipe
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/wipe/plan.rs`, `tests/tests/wipe_workflow/plan.rs`; `cargo test -p homelab-tests --test wipe_workflow plan` passed (6 passed)
+- [x] **Status:** Fixed: `crates/hl-cli/src/wipe/plan.rs`, `tests/tests/wipe_workflow/plan.rs`; `cargo test -p homelab-tests --test wipe_workflow plan` passed (6 passed)
 
 - **File:** `crates/hl-cli/src/wipe/plan.rs`
 - **Function:** `is_tracked_container`
@@ -145,7 +145,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 9. Compose override precedence inversion, missing-file fallback, ignored volumes, and missing `TAILSCALE_IP`
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/wipe/host.rs` (preserved config-file order, filtered missing files, volume fallback, verified `deploy/core-ingress/compose.yml` interpolation and passed `TAILSCALE_IP`); `cargo check -p hl-cli` and `cargo test -p homelab-tests --test wipe_workflow` passed (12 passed)
+- [x] **Status:** Fixed: `crates/hl-cli/src/wipe/host.rs` (preserved config-file order, filtered missing files, volume fallback, verified `deploy/core-ingress/compose.yml` interpolation and passed `TAILSCALE_IP`); `cargo check -p hl-cli` and `cargo test -p homelab-tests --test wipe_workflow` passed (12 passed)
 
 - **File:** `crates/hl-cli/src/wipe/host.rs`
 - **Functions:** `managed_projects`, `compose_down`, `remove_project_containers`
@@ -162,7 +162,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 10. Incomplete `/api/doctor` checks & wrong HTTP status for `JoinError`
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web/doctor.rs`, `crates/hl-web/src/ui/index.html`; mapped `JoinError` via `DaemonError::Task` to 500 and chose the scoped documentation path (host-filesystem + vault checks only, with UI/doc wording updated); `cargo test -p homelab-tests --test web_console parity::doctor` passed (1 passed)
+- [x] **Status:** Fixed: `crates/homelab-d/src/web/doctor.rs`, `crates/hl-web/src/ui/index.html`; mapped `JoinError` via `DaemonError::Task` to 500 and chose the scoped documentation path (host-filesystem + vault checks only, with UI/doc wording updated); `cargo test -p homelab-tests --test web_console parity::doctor` passed (1 passed)
 
 - **File:** `crates/homelab-d/src/web/doctor.rs`
 - **Issues:**
@@ -174,7 +174,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 11. Unserialized vault mutations, unnecessary plaintext clones, and sync vault decryption on async thread
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web.rs`, `crates/homelab-d/src/web/secrets.rs`, `crates/homelab-d/src/web/plan.rs`, `crates/homelab-d/src/web/wizard.rs` (serialized vault mutations with `WebState.vault_lock`, moved `Zeroizing<String>` without extra clones and rejected whitespace-only values, moved plan vault decryption into `spawn_blocking` without cloning vault); `cargo test -p homelab-tests --test web_console` passed (65 passed)
+- [x] **Status:** Fixed: `crates/homelab-d/src/web.rs`, `crates/homelab-d/src/web/secrets.rs`, `crates/homelab-d/src/web/plan.rs`, `crates/homelab-d/src/web/wizard.rs` (serialized vault mutations with `WebState.vault_lock`, moved `Zeroizing<String>` without extra clones and rejected whitespace-only values, moved plan vault decryption into `spawn_blocking` without cloning vault); `cargo test -p homelab-tests --test web_console` passed (65 passed)
 
 - **Files:** `crates/homelab-d/src/web/secrets.rs` (`set`, `rotate`), `crates/homelab-d/src/web/plan.rs` (`build`)
 - **Issues:**
@@ -188,7 +188,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 12. False-positive `PASS` in `L1-BACKUP-DROPIN`
 
-- [x] **Status:** Fixed — `scripts/verify-live.sh` (missing drop-in now reports `SKIP` with vault-inspection caveat); `bash -n scripts/verify-live.sh` passed (shellcheck not installed)
+- [x] **Status:** Fixed: `scripts/verify-live.sh` (missing drop-in now reports `SKIP` with vault-inspection caveat); `bash -n scripts/verify-live.sh` passed (shellcheck not installed)
 
 - **File:** `scripts/verify-live.sh`
 - **Check:** `L1-BACKUP-DROPIN`
@@ -199,7 +199,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 13. Missing save confirmation for `GITHUB_WEBHOOK_SECRET`
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/wizard/init.rs` (added save-confirmation prompt matching `WEB_API_TOKEN`; kept `docs/STARTUP.md` Step 9 wording accurate); `cargo check -p hl-cli` passed
+- [x] **Status:** Fixed: `crates/hl-cli/src/wizard/init.rs` (added save-confirmation prompt matching `WEB_API_TOKEN`; kept `docs/STARTUP.md` Step 9 wording accurate); `cargo check -p hl-cli` passed
 
 - **File:** `crates/hl-cli/src/wizard/init.rs` (`AdminCredentials`)
 - **Issues:**
@@ -209,12 +209,12 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 14. Missing `ensure_bind_mount_dirs` in `/api/lifecycle` `start`/`restart` & symlink-following `exists()` check
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web/lifecycle.rs`, `crates/hl-docker/src/bind_mounts.rs`, `tests/tests/docker_bind_mounts.rs`; `cargo test -p homelab-tests --test docker_bind_mounts` passed (8 passed) and `cargo check -p homelab-d` passed
+- [x] **Status:** Fixed: `crates/homelab-d/src/web/lifecycle.rs`, `crates/hl-docker/src/bind_mounts.rs`, `tests/tests/docker_bind_mounts.rs`; `cargo test -p homelab-tests --test docker_bind_mounts` passed (8 passed) and `cargo check -p homelab-d` passed
 
 - **Files:** `crates/homelab-d/src/web/lifecycle.rs`, `crates/hl-docker/src/bind_mounts.rs`
 - **Issues:**
   - `lifecycle::start` and `lifecycle::restart` invoke `hl_docker::run_compose` directly without calling `ensure_bind_mount_dirs`, unlike `DockerDeployer::deploy` and `hl-cli apply`.
-  - In `bind_mounts.rs`, `ensure_bind_mount_dirs` does not reject a symlink leaf inside `data_dir` pointing to an existing directory outside `data_dir` if `longest_existing_ancestor` returns the symlink path whose `canonicalize()` differs (note: it checks `canonicalize()` for `longest_existing_ancestor`, which catches it, _but_ `if target.exists()` returns `false` for a dangling symlink—causing `create_dir_all` to fail or behave unexpectedly on dangling symlinks).
+  - In `bind_mounts.rs`, `ensure_bind_mount_dirs` does not reject a symlink leaf inside `data_dir` pointing to an existing directory outside `data_dir` if `longest_existing_ancestor` returns the symlink path whose `canonicalize()` differs (note: it checks `canonicalize()` for `longest_existing_ancestor`, which catches it, _but_ `if target.exists()` returns `false` for a dangling symlink, causing `create_dir_all` to fail or behave unexpectedly on dangling symlinks).
   - Also in `bind_mounts.rs`, `ensure_bind_mount_dirs` silently ignores `user_uid_gid` returning `None` even when running as root.
 - **Recommended Fix:**
   - Call `hl_docker::ensure_bind_mount_dirs` before `Up` in `lifecycle::start`.
@@ -222,7 +222,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 15. `remove()` in `stacks.rs` checks `verify_totp` before verifying the stack exists
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web/stacks.rs`; `cargo test -p homelab-tests --test web_console parity::stack` passed (2 passed)
+- [x] **Status:** Fixed: `crates/homelab-d/src/web/stacks.rs`; `cargo test -p homelab-tests --test web_console parity::stack` passed (2 passed)
 
 - **File:** `crates/homelab-d/src/web/stacks.rs`
 - **Function:** `remove`
@@ -234,7 +234,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 16. `probe::exchange` uses `read_to_string` without bounding response size or disabling keep-alive
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/commands/doctor/probe.rs` (bounded reads via `stream.take(MAX_PROBE_BYTES)`; confirmed all callers in `checks.rs` and `webhook_test.rs` send `Connection: close`); `cargo check -p hl-cli` passed
+- [x] **Status:** Fixed: `crates/hl-cli/src/commands/doctor/probe.rs` (bounded reads via `stream.take(MAX_PROBE_BYTES)`; confirmed all callers in `checks.rs` and `webhook_test.rs` send `Connection: close`); `cargo check -p hl-cli` passed
 
 - **File:** `crates/hl-cli/src/commands/doctor/probe.rs`
 - **Function:** `exchange`
@@ -250,24 +250,24 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 17. Direct `stdin().is_terminal()` call instead of prompt helper
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/service_activation.rs` (uses `prompt.is_interactive()` and removed unused `IsTerminal` import); `cargo check -p hl-cli` passed
+- [x] **Status:** Fixed: `crates/hl-cli/src/service_activation.rs` (uses `prompt.is_interactive()` and removed unused `IsTerminal` import); `cargo check -p hl-cli` passed
 
 - **File:** `crates/hl-cli/src/service_activation.rs`
 - **Issue:** Uses `std::io::stdin().is_terminal()` directly instead of `prompt.is_interactive()` added in `prompts.rs`.
 
 ### 18. Duplicated `actor_header()` across 5 web handlers
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web.rs`, `crates/homelab-d/src/web/{apply,backup,lifecycle,secrets,stacks}.rs`, `tests/tests/web_console/parity_secrets.rs` (shared `actor_header()` strips control characters, caps at 64 characters, falls back to `web`, and is reused by all five handlers; left `/api/backup` TOTP and `staging/` concurrency-lock decisions untouched for explicit operator confirmation); `cargo test -p homelab-tests --test web_console parity` passed (9 passed)
+- [x] **Status:** Fixed: `crates/homelab-d/src/web.rs`, `crates/homelab-d/src/web/{apply,backup,lifecycle,secrets,stacks}.rs`, `tests/tests/web_console/parity_secrets.rs` (shared `actor_header()` strips control characters, caps at 64 characters, falls back to `web`, and is reused by all five handlers; the deferred `/api/backup` TOTP gate and backup serialization lock were added by WEB-10, see `prompts/web_gaps_notes.txt`); `cargo test -p homelab-tests --test web_console parity` passed (9 passed)
 
 - **Files:** `crates/homelab-d/src/web/{apply,backup,lifecycle,secrets,stacks}.rs`
 - **Issues:**
   - `actor_header()` is duplicated verbatim in `apply.rs`, `lifecycle.rs`, `stacks.rs`, `backup.rs`, and `secrets.rs`, with no length capping or control-character stripping.
   - `POST /api/backup` lacks a TOTP check (unlike `hl-mcp`'s `trigger_backup` documented in `README.md`) and has no visible concurrency lock around `staging/` purge.
-- **Recommended Fix:** Extract `actor_header()` into a shared helper in `crates/homelab-d/src/web.rs` that strips control characters and caps length (e.g., 64 chars). Confirm separately before adding TOTP to `/api/backup`.
+- **Recommended Fix:** Extract `actor_header()` into a shared helper in `crates/homelab-d/src/web.rs` that strips control characters and caps length (e.g., 64 chars). Confirm separately before adding TOTP to `/api/backup`. Done by WEB-10: `/api/backup` now requires a current 6-digit TOTP code in the JSON body and shares one in-process lock with the scheduler backup pass and the update pre-backup.
 
 ### 19. Inconsistent HTTP status mappings in `api_error.rs`
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web/api_error.rs`, `tests/tests/web_console/parity_secrets.rs` (mapped `SecretsError::MissingKey` to `400 missing_credential`, `DockerError::InvalidStack` and `BindMountRejected` to `400 validation_failed`, and delegated `DaemonError` Docker/Secrets variants through the same mappings); `cargo test -p homelab-tests --test web_console parity` passed (10 passed)
+- [x] **Status:** Fixed: `crates/homelab-d/src/web/api_error.rs`, `tests/tests/web_console/parity_secrets.rs` (mapped `SecretsError::MissingKey` to `400 missing_credential`, `DockerError::InvalidStack` and `BindMountRejected` to `400 validation_failed`, and delegated `DaemonError` Docker/Secrets variants through the same mappings); `cargo test -p homelab-tests --test web_console parity` passed (10 passed)
 
 - **File:** `crates/homelab-d/src/web/api_error.rs`
 - **Issues:**
@@ -276,28 +276,28 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 20. Stale doc comment on `presets.rs`
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web/presets.rs` (corrected endpoint to `POST /api/presets/password` and "validated" wording); `cargo check -p homelab-d` passed
+- [x] **Status:** Fixed: `crates/homelab-d/src/web/presets.rs` (corrected endpoint to `POST /api/presets/password` and "validated" wording); `cargo check -p homelab-d` passed
 
 - **File:** `crates/homelab-d/src/web/presets.rs`
 - **Issue:** Doc comment says `POST /api/password` while `router.rs` mounts `/api/presets/password`.
 
 ### 21. Empty/whitespace env var not handled in `default_internal_addr()`
 
-- [x] **Status:** Fixed — `crates/hl-cli/src/commands/doctor/checks.rs`, `tests/tests/cli_workflow/doctor.rs` (trims `HOMELAB_WEB_INTERNAL_ADDR` and falls back to `DEFAULT_INTERNAL_ADDR` when empty/whitespace); `cargo test -p homelab-tests --test cli_workflow doctor::default_internal_addr_falls_back_for_blank_override` passed (1 passed)
+- [x] **Status:** Fixed: `crates/hl-cli/src/commands/doctor/checks.rs`, `tests/tests/cli_workflow/doctor.rs` (trims `HOMELAB_WEB_INTERNAL_ADDR` and falls back to `DEFAULT_INTERNAL_ADDR` when empty/whitespace); `cargo test -p homelab-tests --test cli_workflow doctor::default_internal_addr_falls_back_for_blank_override` passed (1 passed)
 
 - **File:** `crates/hl-cli/src/commands/doctor/checks.rs`
 - **Issue:** `default_internal_addr()` does not fall back to `DEFAULT_INTERNAL_ADDR` when `HOMELAB_WEB_INTERNAL_ADDR` is set to an empty or whitespace-only string.
 
 ### 22. Missing `/run/homelab-d` path in wipe documentation
 
-- [x] **Status:** Fixed — `docs/OPERATIONS.md` (Section 3.8 Item 4 now lists `/run/homelab-d` alongside the root state directories); grep verified the updated wording
+- [x] **Status:** Fixed: `docs/OPERATIONS.md` (Section 3.8 Item 4 now lists `/run/homelab-d` alongside the root state directories); grep verified the updated wording
 
 - **File:** `docs/OPERATIONS.md` (Section 3.8, Item 4)
 - **Issue:** Omits `/run/homelab-d` from the deleted paths list even though `wipe/discovery.rs` deletes `RUNTIME_STATE_DIR`.
 
 ### 23. Minor Web UI JS bugs
 
-- [x] **Status:** Fixed — `crates/hl-web/src/ui/{wizard.js,app.js,stacks.js,core.js,panels.js}`, `tests/tests/web_console/security_ui.rs` (named `VOLUME_SPEC_PARTS` constant, failure styling for `needs_cloudflare`, guarded missing `hlCore`, cleared `field-error` on retry/input, reset `streamController` in `finally`); all UI scripts passed `node --check` and `cargo test -p homelab-tests --test web_console security_ui::console_scripts_apply_ui_regression_fixes` passed (1 passed)
+- [x] **Status:** Fixed: `crates/hl-web/src/ui/{wizard.js,app.js,stacks.js,core.js,panels.js}`, `tests/tests/web_console/security_ui.rs` (named `VOLUME_SPEC_PARTS` constant, failure styling for `needs_cloudflare`, guarded missing `hlCore`, cleared `field-error` on retry/input, reset `streamController` in `finally`); all UI scripts passed `node --check` and `cargo test -p homelab-tests --test web_console security_ui::console_scripts_apply_ui_regression_fixes` passed (1 passed)
 
 - **Files:** `crates/hl-web/src/ui/{wizard.js,app.js,stacks.js,core.js,panels.js}`
 - **Issues:**
@@ -309,7 +309,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 24. Dangling symlink edge case & `chown -R` in `install.sh`
 
-- [x] **Status:** Fixed — `scripts/install.sh`, `tests/tests/deploy_units.rs` (guarded ACME creation with `[ ! -e ] && [ ! -L ]`, normalized trailing slashes in `--root` before building `ACME_FILE`, and replaced recursive root `chown -R` with `find ... -path "$ACME_FILE" -prune -o -exec chown -h homelab:homelab {} +` so `find` never dereferences symlinks); `bash -n scripts/install.sh` and `cargo test -p homelab-tests --test deploy_units` passed (6 passed; shellcheck not installed)
+- [x] **Status:** Fixed: `scripts/install.sh`, `tests/tests/deploy_units.rs` (guarded ACME creation with `[ ! -e ] && [ ! -L ]`, normalized trailing slashes in `--root` before building `ACME_FILE`, and replaced recursive root `chown -R` with `find ... -path "$ACME_FILE" -prune -o -exec chown -h homelab:homelab {} +` so `find` never dereferences symlinks); `bash -n scripts/install.sh` and `cargo test -p homelab-tests --test deploy_units` passed (6 passed; shellcheck not installed)
 
 - **File:** `scripts/install.sh`
 - **Issues:**
@@ -318,7 +318,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 25. `structured_errors` middleware checks `starts_with("application/json")` case-sensitively
 
-- [x] **Status:** Fixed — `crates/homelab-d/src/web/structured.rs`, `tests/tests/web_console/parity.rs` (`is_json` trims and lowercases the content type before matching); `cargo test -p homelab-tests --test web_console parity::structured_error_content_type_matching_is_case_insensitive` passed (1 passed)
+- [x] **Status:** Fixed: `crates/homelab-d/src/web/structured.rs`, `tests/tests/web_console/parity.rs` (`is_json` trims and lowercases the content type before matching); `cargo test -p homelab-tests --test web_console parity::structured_error_content_type_matching_is_case_insensitive` passed (1 passed)
 
 - **File:** `crates/homelab-d/src/web/structured.rs`
 - **Function:** `is_json`
@@ -326,7 +326,7 @@ All previously missing files from the `parts 1–5` snapshot have now been revie
 
 ### 26. `restore-drill.sh` ignores `HOMELAB_WEB_INTERNAL_ADDR` fallback & `core_acme.rs` unused import
 
-- [x] **Status:** Fixed — `scripts/restore-drill.sh`, `tests/tests/deploy_units.rs`, `tests/tests/core_acme.rs` (honored `HOMELAB_WEB_INTERNAL_ADDR` default, tracked readiness and failed fast on daemon exit/30-second timeout, switched `mode_of` to `PermissionsExt` and removed unused `MetadataExt`); `bash -n scripts/restore-drill.sh`, `cargo test -p homelab-tests --test core_acme` (5 passed), and `cargo test -p homelab-tests --test deploy_units restore_drill_script_is_valid` (1 passed) passed (shellcheck not installed)
+- [x] **Status:** Fixed: `scripts/restore-drill.sh`, `tests/tests/deploy_units.rs`, `tests/tests/core_acme.rs` (honored `HOMELAB_WEB_INTERNAL_ADDR` default, tracked readiness and failed fast on daemon exit/30-second timeout, switched `mode_of` to `PermissionsExt` and removed unused `MetadataExt`); `bash -n scripts/restore-drill.sh`, `cargo test -p homelab-tests --test core_acme` (5 passed), and `cargo test -p homelab-tests --test deploy_units restore_drill_script_is_valid` (1 passed) passed (shellcheck not installed)
 
 - **Files:** `scripts/restore-drill.sh`, `tests/tests/core_acme.rs`
 - **Issues:**

@@ -165,7 +165,7 @@
   - `crates/hl-mcp/src/identity.rs:18-22` (plain path, plain `String` read).
   - `crates/hl-mcp/src/redact.rs:139-141` (inline `layout.secrets_dir().join("identity.key")`).
 - **Target:** Existing public `hl_secrets::identity_path` and `hl_secrets::load_identity` (`crates/hl-secrets/src/lib.rs:17`).
-- **Evidence:** Five sites resolve `secrets/identity.key` with two divergences: (1) `hl-secrets` and `homelab-d` prefer `$CREDENTIALS_DIRECTORY/age-identity` (systemd `LoadCredentialEncrypted`), while `hl-cli` and `hl-mcp` read only the plain file—so on a credential-provisioned host, `hl-cli doctor`, `hl-mcp` TOTP gating, and the redactor silently diverge from the daemon; (2) `hl-secrets` and `homelab-d` wrap the identity in `Zeroizing` per `AGENTS.md` rule 7, while `hl-cli` and `hl-mcp` use plain `String`.
+- **Evidence:** Five sites resolve `secrets/identity.key` with two divergences: (1) `hl-secrets` and `homelab-d` prefer `$CREDENTIALS_DIRECTORY/age-identity` (systemd `LoadCredentialEncrypted`), while `hl-cli` and `hl-mcp` read only the plain file, so on a credential-provisioned host, `hl-cli doctor`, `hl-mcp` TOTP gating, and the redactor silently diverge from the daemon; (2) `hl-secrets` and `homelab-d` wrap the identity in `Zeroizing` per `AGENTS.md` rule 7, while `hl-cli` and `hl-mcp` use plain `String`.
 - **Action:**
   - In `homelab-d`: rewire `src/web.rs:167` and `src/web/wizard.rs:82,195` to `hl_secrets::identity_path`/`load_identity` (`DaemonError::Secrets` already exists at `crates/homelab-d/src/error.rs:32`) and delete `CREDENTIAL_NAME`/`credential_path_from_env`/`resolve_identity_path` in `crates/homelab-d/src/identity.rs:12-42`.
   - In `hl-cli`: keep `save_identity` and `identity_exists` (writes must stay targeted at `secrets/identity.key`), and delegate `load_identity`/`identity_path` to `hl_secrets` while preserving the `"Run hl-cli init first"` error context.
@@ -191,7 +191,7 @@
 - **Priority:** P3
 - **Source:** Six copies of `if layout.vault_path().is_file() { hl_secrets::load_vault(layout, identity) } else { VaultData::new() }`: `crates/hl-cli/src/commands/add.rs:56-63`, `crates/hl-cli/src/commands/session.rs:139-146`, `crates/hl-cli/src/commands/secret.rs:129-135`, `crates/hl-cli/src/commands/apply.rs:94-98`, `crates/hl-cli/src/commands/plan.rs:138-144`, and `crates/hl-wizard/src/commit.rs:75-81` (`load_or_new_vault`).
 - **Target:** `crates/hl-secrets/src/vault.rs` (`pub fn load_vault_or_default(layout: &PathLayout, identity: &VaultIdentity) -> SecretsResult<VaultData>`), re-exported from `crates/hl-secrets/src/lib.rs:21-24`.
-- **Evidence:** All six copies behave identically today but have forked into four stylistic variants. (Two `homelab-d` sites—`context/secrets.rs:48-57` and `context/env.rs:15-16`—are different contracts and must not be merged.)
+- **Evidence:** All six copies behave identically today but have forked into four stylistic variants. (Two `homelab-d` sites, `context/secrets.rs:48-57` and `context/env.rs:15-16`, are different contracts and must not be merged.)
 - **Action:** Add and re-export `load_vault_or_default` in `hl-secrets`, then replace the six call sites. Run `cargo xtask ci`.
 - **Rule / Risk Check:** No new dependencies or cycles (`hl-cli` and `hl-wizard` already depend on `hl-secrets`).
 
@@ -306,7 +306,7 @@
 
 ### LEAF-025: Unify the three admin-key lookup variants in `homelab-d/src/context/secrets.rs`
 
-- **Category:** IN-FILE-REFACTOR _(reclassified from `SUBMODULE`—stays inside one 148-line file)_
+- **Category:** IN-FILE-REFACTOR _(reclassified from `SUBMODULE`: stays inside one 148-line file)_
 - **Priority:** P3
 - **Source:** `crates/homelab-d/src/context/secrets.rs` (`lookup_admin` lines 26-31: declared/uppercase/lowercase; `with_secret_bytes` lines 80-84: declared/lowercase; `with_webhook_secret_bytes` line 61: explicit pair; `admin_secret` lines 90-92: exact only) plus manual fallback at `crates/homelab-d/src/web.rs:75-78`.
 - **Target:** One private helper inside `crates/homelab-d/src/context/secrets.rs`.

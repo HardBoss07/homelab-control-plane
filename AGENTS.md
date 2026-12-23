@@ -143,7 +143,7 @@ cargo xtask ci
 
 Any change to `hl-backup`, `hl-secrets`, or `hl-core` must pass the deterministic wipe-and-restore integration test without requiring root privileges or live external network access.
 
-## Codebase Navigation (Graphify — Optional / Desktop Only)
+## Codebase Navigation (Graphify: Optional / Desktop Only)
 
 Before using any Graphify command, verify that **both** conditions are true:
 
@@ -154,7 +154,7 @@ If **either** is missing (e.g., on the laptop), **skip Graphify completely** wit
 
 Only when **both** are available:
 
-- Skip Graphify and its precondition checks completely when the prompt already names specific files, commits, or audit findings—read those files directly instead.
+- Skip Graphify and its precondition checks completely when the prompt already names specific files, commits, or audit findings, read those files directly instead.
 - When `graphify-out/graph.json` exists, run `graphify query "<question>"` before your first grep, search, or source-file read for a codebase question (and include this rule in subagent prompts).
 - Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts.
 - If `graphify-out/wiki/index.md` exists, use it for broad navigation instead of raw source browsing.
