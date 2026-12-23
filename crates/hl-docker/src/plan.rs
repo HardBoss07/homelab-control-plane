@@ -7,7 +7,7 @@ use hl_secrets::VaultData;
 use serde::Serialize;
 
 use crate::bind_mounts::missing_bind_dirs;
-use crate::error::DockerResult;
+use crate::error::{DockerError, DockerResult};
 use crate::render::yaml::{override_file_path, standalone_file_path};
 use crate::render::{ComposeStrategy, render_compose_yaml};
 
@@ -35,7 +35,7 @@ pub fn plan_stack(
         ComposeStrategy::Override => override_file_path(layout, name),
         ComposeStrategy::Standalone => standalone_file_path(layout, name),
     };
-    let compose_changed = read(&target).as_deref() != Some(yaml.as_str());
+    let compose_changed = read(&target)?.as_deref() != Some(yaml.as_str());
     let env_changed = env_changed(layout, name, stack, vault)?;
     // The rendered Compose file lives in the runtime stack directory, so
     // that directory is the base for resolving relative bind sources.
@@ -66,6 +66,13 @@ where
 }
 
 /// Compares the scoped `.env` on disk with the vault-rendered expectation.
+///
+/// The scoped `.env` is a deploy-time artifact: apply re-materializes it
+/// from the vault and the guard unlinks it after every compose run. A
+/// missing file is therefore the steady state after a run and never counts
+/// as drift; only a present file whose contents differ is drift. The
+/// unlink also hides vault secret rotation while no stale `.env` remains;
+/// rotation surfaces as drift only once a later apply leaves the file.
 fn env_changed(
     layout: &PathLayout,
     name: &str,
@@ -84,9 +91,18 @@ fn env_changed(
         .collect();
     let expected = hl_secrets::render_env_file(&entries)?;
     let target = layout.stack_env_file(name);
-    Ok(read(&target).as_deref() != Some(expected.as_str()))
+    Ok(read(&target)?.is_some_and(|actual| actual != expected))
 }
 
-fn read(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path).ok()
+/// Reads a runtime file. A missing file is the steady state; other I/O
+/// failures propagate instead of being mistaken for a missing file.
+fn read(path: &Path) -> DockerResult<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(DockerError::Io {
+            path: path.to_owned(),
+            source: error,
+        }),
+        Ok(text) => Ok(Some(text)),
+    }
 }
