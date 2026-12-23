@@ -1,6 +1,7 @@
 use std::net::Ipv4Addr;
 use std::process::Command;
 
+use crate::firewall::MANAGED_ROOT;
 use anyhow::{Context, Result, bail};
 use hl_core::{
     PROXY_NETWORK, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
@@ -28,7 +29,7 @@ impl HostStatus {
         let homelab_in_docker_group = output("id", &["-nG", "homelab"])
             .is_some_and(|groups| groups.split_whitespace().any(|group| group == "docker"));
         let root_owned_by_homelab =
-            output("stat", &["-c", "%U", "/srv/homelab"]).is_some_and(|owner| owner == "homelab");
+            output("stat", &["-c", "%U", MANAGED_ROOT]).is_some_and(|owner| owner == "homelab");
         let proxy_net_exists = Command::new("docker")
             .args(["network", "inspect", PROXY_NETWORK])
             .output()
@@ -96,8 +97,9 @@ impl HostStatus {
         if !self.homelab_user_exists {
             missing.push((
                 "homelab user".to_owned(),
-                "useradd --system --home-dir /srv/homelab --shell /usr/sbin/nologin homelab"
-                    .to_owned(),
+                format!(
+                    "useradd --system --home-dir {MANAGED_ROOT} --shell /usr/sbin/nologin homelab"
+                ),
             ));
         }
         if !self.homelab_in_docker_group {
@@ -108,8 +110,8 @@ impl HostStatus {
         }
         if !self.root_owned_by_homelab {
             missing.push((
-                "/srv/homelab ownership".to_owned(),
-                "mkdir -p /srv/homelab && chown -R homelab:homelab /srv/homelab".to_owned(),
+                format!("{MANAGED_ROOT} ownership"),
+                root_ownership_command(),
             ));
         }
         if !self.proxy_net_exists {
@@ -142,7 +144,7 @@ pub fn auto_install(status: &HostStatus) -> Result<()> {
             &[
                 "--system",
                 "--home-dir",
-                "/srv/homelab",
+                MANAGED_ROOT,
                 "--shell",
                 "/usr/sbin/nologin",
                 "homelab",
@@ -153,13 +155,8 @@ pub fn auto_install(status: &HostStatus) -> Result<()> {
         run("usermod", &["-aG", "docker", "homelab"])?;
     }
     if !status.root_owned_by_homelab {
-        run(
-            "sh",
-            &[
-                "-c",
-                "mkdir -p /srv/homelab && chown -R homelab:homelab /srv/homelab",
-            ],
-        )?;
+        let command = root_ownership_command();
+        run("sh", &["-c", &command])?;
     }
     if !status.proxy_net_exists {
         run("docker", &["network", "create", PROXY_NETWORK])?;
@@ -169,7 +166,13 @@ pub fn auto_install(status: &HostStatus) -> Result<()> {
 
 /// Gives the homelab user ownership of the control plane root.
 pub fn chown_homelab_root() -> Result<()> {
-    run("chown", &["-R", "homelab:homelab", "/srv/homelab"])
+    run("chown", &["-R", "homelab:homelab", MANAGED_ROOT])
+}
+
+/// Returns the shell command that creates the control plane root and gives
+/// the homelab user ownership of it.
+fn root_ownership_command() -> String {
+    format!("mkdir -p {MANAGED_ROOT} && chown -R homelab:homelab {MANAGED_ROOT}")
 }
 
 /// Returns the sudo command that fixes one missing prerequisite.

@@ -14,6 +14,12 @@ use crate::service_activation;
 use crate::util::{now_unix, read_manifest};
 
 /// Runs pre-hooks, the Restic snapshot, staging purge, and retention pruning.
+///
+/// This command stays prompt-free by design: the web backup endpoint is
+/// remotely reachable and TOTP-gated, while `hl-cli backup` runs locally for
+/// the operator and the documented non-interactive scheduled pass, where a
+/// TOTP prompt would break automation. Cross-process serialization of the
+/// staging purge happens inside `hl_backup::run_backup`.
 pub fn run_backup_command(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let manifest = read_manifest(layout)?;
     let policy = manifest
@@ -25,7 +31,7 @@ pub fn run_backup_command(layout: &PathLayout, prompt: &mut dyn Prompt) -> Resul
     }
 
     let identity = load_identity(layout)?;
-    let vault = load_vault(layout, &identity)?;
+    let vault = hl_secrets::load_vault(layout, &identity).context("failed to decrypt the vault")?;
     let credentials = credentials(
         &vault,
         policy.repository_key.as_str(),
@@ -90,7 +96,7 @@ pub async fn bootstrap(
     save_identity(layout, &identity)?;
 
     let manifest = read_manifest(layout)?;
-    let vault = load_vault(layout, &identity)?;
+    let vault = hl_secrets::load_vault(layout, &identity).context("failed to decrypt the vault")?;
     restore_core_ingress(layout, &manifest, &vault)?;
     let engine = DockerEngine::connect_local()
         .context("failed to connect to the Docker Engine for bootstrap")?;
@@ -133,10 +139,6 @@ pub fn restore_core_ingress(
 ) -> Result<()> {
     hl_ingress::finalize_core_ingress(layout, manifest, vault)?;
     Ok(())
-}
-
-fn load_vault(layout: &PathLayout, identity: &VaultIdentity) -> Result<VaultData> {
-    hl_secrets::load_vault(layout, identity).context("failed to decrypt the vault")
 }
 
 fn credentials(

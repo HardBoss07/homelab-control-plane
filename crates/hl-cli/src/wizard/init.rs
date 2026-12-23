@@ -120,7 +120,7 @@ pub async fn next_event(
 
             let repository = loop {
                 let candidate = prompt.text(
-                    "Restic repository (for example /srv/homelab/backups/restic; \
+                    "Restic repository (for example a path under the configured homelab root; \
                      blank to disable backups)",
                     None,
                 )?;
