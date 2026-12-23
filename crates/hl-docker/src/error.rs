@@ -40,6 +40,9 @@ pub enum DockerError {
 
     #[error(transparent)]
     Core(#[from] hl_core::CoreError),
+
+    #[error(transparent)]
+    Secrets(#[from] hl_secrets::SecretsError),
 }
 
 /// Convenience result alias for `hl-docker`.

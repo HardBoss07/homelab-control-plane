@@ -18,3 +18,4 @@ tokio.workspace = true
 futures-util.workspace = true
 hl-core.workspace = true
 hl-inspect.workspace = true
+hl-secrets.workspace = true
