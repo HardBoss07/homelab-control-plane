@@ -96,10 +96,13 @@ fn ensure_env_dir(layout: &PathLayout) -> SecretsResult<()> {
 }
 
 /// Renders validated environment key-value pairs into Docker Compose `.env` syntax.
-pub fn render_env_file(entries: &[(String, String)]) -> SecretsResult<String> {
+///
+/// Values may be plain strings or zeroizing wrappers; each entry is borrowed
+/// for the duration of rendering.
+pub fn render_env_file<S: AsRef<str>>(entries: &[(String, S)]) -> SecretsResult<String> {
     let pairs: Vec<(&str, &str)> = entries
         .iter()
-        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .map(|(key, value)| (key.as_str(), value.as_ref()))
         .collect();
     render_pairs(&pairs)
 }
