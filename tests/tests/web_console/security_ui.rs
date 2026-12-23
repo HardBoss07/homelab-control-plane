@@ -36,17 +36,17 @@ async fn console_scripts_apply_ui_regression_fixes() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
     let cases = [
-        ("/wizard.js", "const VOLUME_SPEC_PARTS = 3;"),
-        ("/wizard.js", "parts.length !== VOLUME_SPEC_PARTS"),
-        ("/wizard.js", "will be verified live.\", false)"),
+        ("/wizard-collect.js", "const VOLUME_SPEC_PARTS = 3;"),
+        ("/wizard-collect.js", "parts.length !== VOLUME_SPEC_PARTS"),
+        ("/wizard-session.js", "will be verified live.\", false)"),
         ("/app.js", "if (!hl)"),
         ("/stacks.js", "input.classList.remove(\"field-error\")"),
         (
-            "/core.js",
+            "/core-dom.js",
             "input.addEventListener(\"input\", () => input.classList.remove(\"field-error\"))",
         ),
         (
-            "/core.js",
+            "/core-dom.js",
             "for (const entry of fields) entry.node.classList.remove(\"field-error\")",
         ),
         ("/logs.js", "} finally {"),
@@ -78,26 +78,58 @@ async fn console_scripts_apply_ui_regression_fixes() -> Result<()> {
 }
 
 #[tokio::test]
+async fn console_scripts_avoid_shadowing_and_client_restic_gate() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    for (path, forbidden) in [
+        ("/status-cards.js", "const card = card("),
+        (
+            "/wizard-collect.js",
+            "body.restic_repository && !body.restic_password",
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
+        let text = String::from_utf8(body.to_vec())?;
+        assert!(
+            !normalize_script(&text).contains(&normalize_script(forbidden)),
+            "{path} still contains {forbidden}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn split_console_assets_are_embedded_and_served() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
 
     for (path, marker) in [
         ("/styles.css", "text/css"),
-        ("/core.js", "text/javascript"),
+        ("/styles-components.css", "text/css"),
+        ("/core-api.js", "text/javascript"),
+        ("/core-dom.js", "text/javascript"),
         ("/wizard-data.js", "text/javascript"),
         ("/stacks.js", "text/javascript"),
         ("/secrets.js", "text/javascript"),
         ("/panels.js", "text/javascript"),
         ("/helpers.js", "text/javascript"),
         ("/status.js", "text/javascript"),
+        ("/status-cards.js", "text/javascript"),
         ("/routes.js", "text/javascript"),
         ("/logs.js", "text/javascript"),
         ("/journal.js", "text/javascript"),
         ("/restore.js", "text/javascript"),
         ("/rollback.js", "text/javascript"),
         ("/app.js", "text/javascript"),
-        ("/wizard.js", "text/javascript"),
+        ("/wizard-form.js", "text/javascript"),
+        ("/wizard-collect.js", "text/javascript"),
+        ("/wizard-session.js", "text/javascript"),
     ] {
         let response = app
             .clone()
