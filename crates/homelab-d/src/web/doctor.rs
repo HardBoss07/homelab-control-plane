@@ -87,7 +87,7 @@ fn check_identity(layout: &PathLayout) -> Value {
             false,
             format!("{} is not a regular file", path.display()),
         ),
-        Ok(_) => {
+        Ok(meta) => {
             if std::fs::File::open(&path).is_err() {
                 return check_json(
                     "identity key",
@@ -95,7 +95,9 @@ fn check_identity(layout: &PathLayout) -> Value {
                     format!("{} is unreadable", path.display()),
                 );
             }
-            match mode_of(&path, 0o600) {
+            // The mode verdict reuses the metadata inspected above, so the
+            // identity path is not stat-ed a second time.
+            match mode_verdict(&meta, &path, 0o600) {
                 Ok(detail) => check_json("identity key", true, detail),
                 Err(detail) => check_json("identity key", false, detail),
             }
@@ -120,12 +122,21 @@ fn check_vault(layout: &PathLayout) -> Value {
 /// Reports whether a path carries the expected POSIX mode. Symlinks are
 /// rejected because a link target can hide the real path permissions.
 fn mode_of(path: &std::path::Path, expected: u32) -> Result<String, String> {
-    use std::os::unix::fs::PermissionsExt;
     let meta =
         std::fs::symlink_metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
     if meta.file_type().is_symlink() {
         return Err(format!("{} is a symlink", path.display()));
     }
+    mode_verdict(&meta, path, expected)
+}
+
+/// Formats the mode verdict for metadata of an already inspected file.
+fn mode_verdict(
+    meta: &std::fs::Metadata,
+    path: &std::path::Path,
+    expected: u32,
+) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
     let mode = meta.permissions().mode() & 0o777;
     if mode == expected {
         Ok(format!("{} has mode {mode:04o}", path.display()))
