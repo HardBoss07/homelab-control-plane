@@ -36,8 +36,13 @@ window.hlWizardData = {
     ],
     "master-key-backup": [
       {
-        name: "confirmed",
-        label: "I saved the master age encryption key in a safe place",
+        name: "secret_saved",
+        label: "I saved the master age secret key in a safe place",
+        type: "checkbox",
+      },
+      {
+        name: "recipient_saved",
+        label: "I saved the public recipient for vault encryption",
         type: "checkbox",
       },
     ],
@@ -53,14 +58,34 @@ window.hlWizardData = {
       },
     ],
     "tunnel-setup": [
-      { name: "tunnel_id", label: "Cloudflare Tunnel ID" },
+      {
+        name: "mode",
+        label: "Tunnel setup mode",
+        type: "select",
+        options: ["create", "reuse", "manual"],
+      },
+      {
+        name: "tunnel_name",
+        label:
+          "New tunnel name (create mode only; blank uses the node name)",
+      },
+      {
+        name: "tunnel_id",
+        label: "Cloudflare Tunnel ID (reuse or manual mode)",
+      },
       {
         name: "credentials_json",
-        label: "Tunnel credentials JSON",
+        label:
+          "Tunnel credentials JSON with AccountTag, TunnelSecret, TunnelID (reuse or manual mode)",
         type: "lines",
       },
     ],
     "totp-enrollment": [
+      {
+        name: "backup_confirmed",
+        label: "I have scanned and saved the TOTP seed in my authenticator app",
+        type: "checkbox",
+      },
       {
         name: "code",
         label: "Current 6-digit code from your authenticator app",
@@ -70,16 +95,36 @@ window.hlWizardData = {
     ],
     "admin-credentials": [
       {
-        name: "secrets",
-        label: "Admin secrets (KEY=value per line)",
-        type: "lines",
+        name: "web_api_token_saved",
+        label: "I saved the generated WEB_API_TOKEN to my password manager",
+        type: "checkbox",
       },
-      { name: "restic_repository", label: "Restic repository (optional)" },
+      {
+        name: "webhook_secret_saved",
+        label: "I saved the generated GITHUB_WEBHOOK_SECRET to my password manager",
+        type: "checkbox",
+      },
+      {
+        name: "restic_repository",
+        label:
+          "Restic repository (optional; absolute local path or s3:, b2:, rest:, sftp:, rclone:, gs:, or azure: URI)",
+      },
+      {
+        name: "restic_password",
+        label: "Restic repository password (required when a repository is set)",
+        type: "password",
+      },
     ],
     "access-emails": [
       {
         name: "emails",
         label: "Operator emails allowed on the admin console (comma-separated)",
+      },
+      {
+        name: "confirm_empty",
+        label:
+          "I understand an empty list fails closed: Cloudflare Access creates no policy and denies every request to control.<domain> until emails are configured",
+        type: "checkbox",
       },
     ],
     "source-selection": [
@@ -120,7 +165,7 @@ window.hlWizardData = {
       {
         name: "secrets",
         label:
-          "CF_API_TOKEN, CF_ACCOUNT_ID, CF_ZONE_ID, CF_TUNNEL_ID (KEY=value per line)",
+          "CF_API_TOKEN, CF_ACCOUNT_ID, CF_ZONE_ID (KEY=value per line)",
         type: "lines",
       },
     ],

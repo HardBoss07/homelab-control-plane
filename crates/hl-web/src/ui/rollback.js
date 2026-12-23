@@ -17,27 +17,22 @@
         .catch((error) => hl.notifyError(error)),
     );
 
-    function selectedStack() {
-      const stack = document.getElementById("rollback-stack").value.trim();
-      if (!stack)
-        throw hl.validationError(
+    function doRollback() {
+      hl.withBusy(button, async () => {
+        const stack = hl.requireSelectedStack(
+          "rollback-stack",
           "rollback-stack",
           "choose a stack to roll back",
         );
-      return stack;
-    }
-
-    async function doRollback() {
-      hl.setBusy(button, true);
-      try {
-        const stack = selectedStack();
         const actor =
           document.getElementById("rollback-actor").value.trim() ||
           hl.DEFAULT_ACTOR;
+        const noStart = document.getElementById("rollback-no-start").checked;
         const confirmed = await hl.confirmDialog({
           title: "Roll back stack " + stack,
-          message:
-            "This redeploys the last known good image for the stack. Containers are restarted.",
+          message: noStart
+            ? "This restores the previous Compose snapshot and pins the last known good digest without starting containers."
+            : "This redeploys the last known good image for the stack. Containers are restarted.",
           fields: [
             {
               name: "confirm",
@@ -58,23 +53,20 @@
           {
             method: "POST",
             headers: { [hl.HEADER_ACTOR]: actor },
-            body: JSON.stringify({ code }),
+            body: JSON.stringify({ code, no_start: noStart }),
           },
         );
+        const pinned = value.no_start || noStart;
         output.textContent =
-          "Rolled back stack " +
+          (pinned ? "Pinned stack " : "Rolled back stack ") +
           (value.stack || stack) +
           (value.image ? " to image " + value.image : "") +
           (value.digest ? " (digest " + value.digest + ")" : "") +
           " by " +
           (value.actor || actor) +
-          ".";
-        hl.notify("Rollback applied.", true);
-      } catch (error) {
-        hl.notifyError(error);
-      } finally {
-        hl.setBusy(button, false);
-      }
+          (pinned ? " without starting containers." : ".");
+        hl.notify(pinned ? "Rollback pinned." : "Rollback applied.", true);
+      });
     }
   };
 })();

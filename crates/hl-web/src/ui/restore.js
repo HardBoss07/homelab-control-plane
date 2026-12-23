@@ -21,17 +21,13 @@
         .catch((error) => hl.notifyError(error)),
     );
 
-    function selectedStack() {
-      const stack = document.getElementById("restore-stack").value.trim();
-      if (!stack)
-        throw hl.validationError("restore-stack", "choose a stack to restore");
-      return stack;
-    }
-
-    async function loadSnapshots() {
-      hl.setBusy(snapshotButton, true);
-      try {
-        const stack = selectedStack();
+    function loadSnapshots() {
+      hl.withBusy(snapshotButton, async () => {
+        const stack = hl.requireSelectedStack(
+          "restore-stack",
+          "restore-stack",
+          "choose a stack to restore",
+        );
         const value = await hl.api(
           "/api/snapshots/" + encodeURIComponent(stack),
         );
@@ -41,11 +37,7 @@
           ? "Loaded " + count + " snapshot(s) for stack " + stack + "."
           : "No snapshots found for stack " + stack + ".";
         hl.notify("Snapshots loaded.", true);
-      } catch (error) {
-        hl.notifyError(error);
-      } finally {
-        hl.setBusy(snapshotButton, false);
-      }
+      });
     }
 
     function populateSnapshots(snapshots, hl) {
@@ -65,10 +57,13 @@
       }
     }
 
-    async function doRestore() {
-      hl.setBusy(restoreButton, true);
-      try {
-        const stack = selectedStack();
+    function doRestore() {
+      hl.withBusy(restoreButton, async () => {
+        const stack = hl.requireSelectedStack(
+          "restore-stack",
+          "restore-stack",
+          "choose a stack to restore",
+        );
         const snapshot = document
           .getElementById("restore-snapshot")
           .value.trim();
@@ -117,11 +112,7 @@
           (value.image ? " at image " + value.image : "") +
           ".";
         hl.notify("Restore applied.", true);
-      } catch (error) {
-        hl.notifyError(error);
-      } finally {
-        hl.setBusy(restoreButton, false);
-      }
+      });
     }
   };
 })();

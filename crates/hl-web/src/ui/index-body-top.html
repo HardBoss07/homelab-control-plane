@@ -1,0 +1,33 @@
+  <body>
+    <header>
+      <h1>Homelab Control Plane</h1>
+      <label for="token" class="inline">API token</label>
+      <input
+        id="token"
+        type="password"
+        placeholder="HOMELAB_WEB_TOKEN"
+        autocomplete="off"
+      />
+      <nav>
+        <button data-view="onboarding" type="button">Onboarding</button>
+        <button data-view="stacks" type="button">Stacks</button>
+        <button data-view="secrets" type="button">Secrets</button>
+        <button data-view="doctor" type="button">Doctor</button>
+        <button data-view="plan" type="button">Plan</button>
+        <button data-view="backup" type="button">Backup</button>
+        <button data-view="routes" type="button">Routes</button>
+        <button data-view="logs" type="button">Logs</button>
+        <button data-view="rollback" type="button">Rollback</button>
+        <button data-view="restore" type="button">Restore</button>
+        <button data-view="journal" type="button">Journal</button>
+        <button data-view="status" type="button">Status</button>
+      </nav>
+    </header>
+    <main>
+      <p id="status" class="muted">
+        Enter the daemon API token. All data requests require it, including
+        requests that arrive through Cloudflare Access. The daemon does not
+        trust unverified Access headers, so the token stays mandatory.
+      </p>
+      <div id="toasts" aria-live="polite"></div>
+

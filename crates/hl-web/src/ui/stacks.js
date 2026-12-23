@@ -114,10 +114,20 @@
       const button = hl.el("button", "", "update image");
       button.type = "button";
       button.addEventListener("click", async () => {
+        const values = await hl.confirmDialog({
+          title: "Update image for " + stack,
+          message:
+            "This redeploys the stack at its pinned digest and runs the pre-update backup when configured. A current 6-digit TOTP code is required.",
+          fields: [{ name: "code", label: "TOTP code", totp: true }],
+        });
+        if (!values) return;
         try {
           const value = await hl.api(
             "/api/update/" + encodeURIComponent(stack),
-            { method: "POST" },
+            {
+              method: "POST",
+              body: JSON.stringify({ code: values.code }),
+            },
           );
           const label = value.changed
             ? "updated to " + value.digest

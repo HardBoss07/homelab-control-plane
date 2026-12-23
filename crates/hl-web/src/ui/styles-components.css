@@ -1,0 +1,203 @@
+/* Console component layer: tables, toasts, the confirmation modal, secret
+chips, status cards, badges, quick-range buttons, and the raw inspection
+panel. Loads after styles.css so these rules override the base layer. */
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid #26313c;
+}
+.data-table th {
+  color: #8fb4d8;
+  font-weight: 600;
+}
+.stack-actions {
+  white-space: nowrap;
+}
+.stack-actions button {
+  font-size: 11px;
+  padding: 4px 6px;
+  margin-right: 4px;
+}
+#toasts {
+  display: grid;
+  gap: 6px;
+}
+.toast {
+  background: #1d2b36;
+  border: 1px solid #33414f;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.toast-ok {
+  border-color: #3d6b4a;
+}
+.toast-error {
+  border-color: #8c3b4a;
+}
+.field-error {
+  outline: 2px solid #8c3b4a;
+}
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 11, 14, 0.75);
+  display: grid;
+  place-items: center;
+  z-index: 10;
+}
+.modal-box {
+  background: #161d24;
+  border: 1px solid #33414f;
+  border-radius: 8px;
+  padding: 16px;
+  max-width: 420px;
+  display: grid;
+  gap: 8px;
+}
+.modal-box input {
+  min-width: 0;
+  width: 100%;
+}
+.warn {
+  color: #d8b46a;
+}
+.secret-group h4 {
+  font-size: 12px;
+  margin: 10px 0 4px;
+  color: #9fb0c0;
+  font-weight: 600;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  background: #0d1116;
+  border: 1px solid #33414f;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.secret-value {
+  color: #86d99b;
+  letter-spacing: 1px;
+}
+#doctor-health {
+  font-weight: 600;
+}
+/* Lower-contrast placeholder text so example values never look filled in. */
+input::placeholder,
+textarea::placeholder {
+  color: #5c6b78;
+  opacity: 0.75;
+}
+/* Visible required-field marker. */
+.req {
+  color: #ff8f8f;
+  margin-left: 3px;
+  font-weight: 600;
+}
+/* Busy state for buttons while an action is in flight. */
+button.busy {
+  opacity: 0.55;
+  cursor: progress;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+/* Quick-range buttons for time-window pickers. */
+.quick-range {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+}
+.quick-range button {
+  font-size: 11px;
+  padding: 4px 8px;
+  margin-right: 0;
+}
+/* Status summary cards with severity badges. */
+.status-card {
+  background: #0d1116;
+  border: 1px solid #33414f;
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+.status-card h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: #8fb4d8;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.card-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.card-label {
+  color: #9fb0c0;
+  min-width: 150px;
+}
+.card-value {
+  color: #d5dde5;
+}
+.badge {
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 1px solid;
+}
+.badge-ok {
+  color: #86d99b;
+  border-color: #3d6b4a;
+  background: #12261a;
+}
+.badge-warn {
+  color: #d8b46a;
+  border-color: #8a6d3b;
+  background: #262012;
+}
+.badge-error {
+  color: #ff8f8f;
+  border-color: #8c3b4a;
+  background: #261216;
+}
+/* Collapsible raw JSON inspection panel. */
+.raw-details {
+  border: 1px solid #33414f;
+  border-radius: 4px;
+  padding: 8px 10px;
+  background: #161d24;
+  margin-top: 8px;
+}
+.raw-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #9fb0c0;
+}
+.raw-details pre {
+  margin-top: 8px;
+}
+.rule-cell {
+  font-family: inherit;
+  word-break: break-all;
+}
+#stream-state {
+  margin: 4px 0 8px;
+}

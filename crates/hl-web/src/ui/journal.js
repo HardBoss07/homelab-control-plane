@@ -55,20 +55,15 @@
       ].join(" ");
     }
 
-    async function loadJournal() {
-      hl.setBusy(button, true);
-      try {
+    function loadJournal() {
+      hl.withBusy(button, async () => {
         const value = await hl.api("/api/journal?" + journalQuery().toString());
         const events = value.events || [];
         output.textContent =
           events.map((event) => formatEvent(event, hl)).join("\n") ||
           JOURNAL_EMPTY_TEXT;
         hl.notify("Journal loaded.", true);
-      } catch (error) {
-        hl.notifyError(error);
-      } finally {
-        hl.setBusy(button, false);
-      }
+      });
     }
   };
 })();

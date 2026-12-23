@@ -87,12 +87,108 @@
     );
   }
 
+  function ingressSummary(ingress) {
+    if (!ingress) return "Traefik ingress: unavailable.";
+    const count = (key) => (ingress[key] || []).length;
+    const added = count("routers_added") + count("services_added") + count("middlewares_added");
+    const changed = count("routers_changed") + count("services_changed") + count("middlewares_changed");
+    const removed = count("routers_removed") + count("services_removed") + count("middlewares_removed");
+    let text =
+      "Traefik ingress: " +
+      added +
+      " added, " +
+      changed +
+      " changed, " +
+      removed +
+      " removed.";
+    if (!ingress.current_present) text += " dynamic.yml does not exist yet.";
+    return text;
+  }
+
+  function dnsSummary(dns) {
+    if (!dns) return "Cloudflare DNS: unavailable.";
+    if (dns.skipped) {
+      return "Cloudflare DNS: skipped (" + (dns.reason || "unavailable") + ").";
+    }
+    return "Cloudflare DNS: " + (dns.changes || []).length + " change(s).";
+  }
+
+  function healthStackText(stack) {
+    if (stack.error) return stack.stack + ": " + stack.error;
+    const containers = stack.containers || [];
+    if (!containers.length) return stack.stack + ": no containers reported";
+    return containers
+      .map(
+        (container) =>
+          container.name +
+          ": " +
+          container.status +
+          " health=" +
+          (container.health || "none") +
+          " cpu=" +
+          Number(container.cpu_percent || 0).toFixed(1) +
+          "% mem=" +
+          (container.memory_mib || 0) +
+          " MiB",
+      )
+      .join("; ");
+  }
+
+  function healthStackState(stack) {
+    if (stack.error) return "warn";
+    const containers = stack.containers || [];
+    if (!containers.length) return "warn";
+    const ok = containers.every(
+      (container) =>
+        container.status === "running" &&
+        (!container.health || container.health === "healthy"),
+    );
+    return ok ? "ok" : "warn";
+  }
+
+  function healthLines(health) {
+    if (!health) return ["Health: unavailable."];
+    if (health.skipped) return ["Health: skipped (no start)."];
+    if (!health.available) {
+      const detail = health.error ? ": " + health.error : "";
+      return ["Docker health unavailable" + detail + "."];
+    }
+    const stacks = health.stacks || [];
+    if (!stacks.length) return ["Health summary: no stacks."];
+    return ["Health summary:"].concat(stacks.map(healthStackText));
+  }
+
+  function driftLabel(drift) {
+    if (!drift) return "unavailable";
+    if (drift.status === "in_sync") return "in sync";
+    if (drift.status === "missing") return "missing";
+    if (drift.status === "drifted") return "drifted";
+    return drift.error ? "unavailable (" + drift.error + ")" : "unavailable";
+  }
+
+  function driftState(drift) {
+    return drift && drift.status === "in_sync" ? "ok" : "warn";
+  }
+
+  function rollbackAvailable(entry) {
+    if (typeof entry === "boolean") return entry;
+    return Boolean(entry && entry.available);
+  }
+
   window.hlHelpers = function (hl) {
     hl.formatTime = formatTime;
     hl.relativeTime = relativeTime;
     hl.datetimeLocalToIso = datetimeLocalToIso;
     hl.datetimeLocalToUnix = datetimeLocalToUnix;
     hl.toDatetimeLocal = toDatetimeLocal;
+    hl.ingressSummary = ingressSummary;
+    hl.dnsSummary = dnsSummary;
+    hl.healthLines = healthLines;
+    hl.healthStackText = healthStackText;
+    hl.healthStackState = healthStackState;
+    hl.driftLabel = driftLabel;
+    hl.driftState = driftState;
+    hl.rollbackAvailable = rollbackAvailable;
 
     // Populates a <select> with deployed stack names. Optional selects get an
     // empty "All stacks" entry so blank means "no filter"; required selects

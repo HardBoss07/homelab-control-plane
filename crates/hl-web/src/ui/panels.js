@@ -15,143 +15,128 @@
     hl.registerRefresher("plan", loadPlan);
 
     function wire(id, fn) {
-      document.getElementById(id).addEventListener("click", async () => {
-        try {
-          await fn();
-        } catch (error) {
-          hl.notifyError(error);
-        }
+      document.getElementById(id).addEventListener("click", () => {
+        hl.withBusy(document.getElementById(id), fn);
       });
     }
 
     async function loadDoctor() {
-      const button = document.getElementById("load-doctor");
-      hl.setBusy(button, true);
-      try {
-        const value = await hl.api("/api/doctor");
-        const checks = (value.checks || []).map((check) => [
-          check.name,
-          check.status,
-          check.detail,
-        ]);
-        document
-          .getElementById("doctor-table")
-          .replaceChildren(hl.table(["check", "status", "detail"], checks));
-        const health = document.getElementById("doctor-health");
-        health.textContent = value.healthy ? "healthy" : "not healthy";
-        health.className = value.healthy ? "ok" : "error";
-        hl.notify(
-          value.healthy
-            ? "Doctor: healthy."
-            : "Doctor: not healthy. See the check table.",
-          Boolean(value.healthy),
-        );
-      } finally {
-        hl.setBusy(button, false);
-      }
+      const value = await hl.api("/api/doctor");
+      const checks = (value.checks || []).map((check) => [
+        check.name,
+        check.status,
+        check.detail,
+      ]);
+      document
+        .getElementById("doctor-table")
+        .replaceChildren(hl.table(["check", "status", "detail"], checks));
+      const health = document.getElementById("doctor-health");
+      health.textContent = value.healthy ? "healthy" : "not healthy";
+      health.className = value.healthy ? "ok" : "error";
+      hl.notify(
+        value.healthy
+          ? "Doctor: healthy."
+          : "Doctor: not healthy. See the check table.",
+        Boolean(value.healthy),
+      );
     }
 
     async function loadPlan() {
-      const button = document.getElementById("load-plan");
-      hl.setBusy(button, true);
-      try {
-        const value = await hl.api("/api/plan");
-        const rows = (value.stacks || []).map((entry) => [
-          entry.stack,
-          entry.compose_changed,
-          entry.env_changed,
-          entry.recreate,
-          (entry.missing_bind_dirs || []).join(", "),
-        ]);
-        document
-          .getElementById("plan-table")
-          .replaceChildren(
-            hl.table(
-              ["stack", "compose", "env", "recreate", "missing dirs"],
-              rows,
-            ),
-          );
-        const summary = document.getElementById("plan-summary");
-        summary.textContent = value.changed
-          ? "Planned changes are listed above."
-          : "Everything is up to date.";
-        summary.className = value.changed ? "warn" : "ok";
-        hl.notify(
-          value.changed
-            ? "Plan built: changes pending."
-            : "Plan built: everything is up to date.",
-          true,
+      const value = await hl.api("/api/plan");
+      const rows = (value.stacks || []).map((entry) => [
+        entry.stack,
+        entry.compose_changed,
+        entry.env_changed,
+        entry.recreate,
+        (entry.missing_bind_dirs || []).join(", "),
+      ]);
+      document
+        .getElementById("plan-table")
+        .replaceChildren(
+          hl.table(
+            ["stack", "compose", "env", "recreate", "missing dirs"],
+            rows,
+          ),
         );
-      } finally {
-        hl.setBusy(button, false);
-      }
+      const summary = document.getElementById("plan-summary");
+      summary.textContent = formatPlanSummary(value);
+      summary.className = value.changed ? "warn" : "ok";
+      hl.notify(
+        value.changed
+          ? "Plan built: changes pending."
+          : "Plan built: everything is up to date.",
+        true,
+      );
     }
 
     async function applyPlan() {
-      const button = document.getElementById("apply-plan");
-      hl.setBusy(button, true);
-      try {
-        const stack = document.getElementById("apply-stack").value.trim();
-        const body = stack ? { stack: stack } : {};
-        const value = await hl.api("/api/apply", {
-          method: "POST",
-          body: JSON.stringify(body),
-        });
-        document.getElementById("apply-output").textContent =
-          formatApply(value);
-        const failed = (value.failed || []).length;
-        hl.notify(
-          failed
-            ? failed + " stack(s) failed; see the report."
+      const stack = document.getElementById("apply-stack").value.trim();
+      const body = stack ? { stack: stack } : {};
+      const noStart = document.getElementById("apply-no-start");
+      if (noStart && noStart.checked) body.no_start = true;
+      const value = await hl.api("/api/apply", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      document.getElementById("apply-output").textContent =
+        formatApply(value);
+      const failed = (value.failed || []).length;
+      hl.notify(
+        failed
+          ? failed + " stack(s) failed; see the report."
+          : value.no_start
+            ? "Render complete; containers were not started."
             : "Apply complete.",
-          !failed,
-        );
-      } finally {
-        hl.setBusy(button, false);
-      }
+        !failed,
+      );
     }
 
     function formatApply(value) {
       const lines = [];
+      for (const name of value.rendered || [])
+        lines.push(name + " rendered (not started)");
       for (const entry of value.applied || [])
         lines.push(
           entry.stack + " -> " + entry.image + " (" + entry.digest + ")",
         );
       for (const entry of value.failed || [])
         lines.push(entry.stack + " FAILED: " + entry.error);
-      const header = value.complete
-        ? "All stacks applied."
-        : (value.failed || []).length + " stack(s) failed.";
+      for (const warning of value.warnings || [])
+        lines.push("WARNING: " + warning);
+      lines.push(...hl.healthLines(value.health));
+      const header = value.no_start
+        ? "Render complete; containers were not started."
+        : value.complete
+          ? "All stacks applied."
+          : (value.failed || []).length + " stack(s) failed.";
       return header + (lines.length ? "\n" + lines.join("\n") : "");
     }
 
     async function runBackup() {
-      const button = document.getElementById("run-backup");
-      hl.setBusy(button, true);
-      try {
-        const value = await hl.api("/api/backup", { method: "POST" });
-        document.getElementById("backup-output").textContent =
-          formatBackup(value);
-        hl.notify("Backup finished.", true);
-      } finally {
-        hl.setBusy(button, false);
-      }
+      // The server gate matches hl-mcp trigger_backup: a current 6-digit
+      // TOTP code is required, so read it before the request goes out.
+      const code = hl.requireTotp(document.getElementById("backup-totp").value);
+      const value = await hl.api("/api/backup", {
+        method: "POST",
+        body: JSON.stringify({ totp: code }),
+      });
+      document.getElementById("backup-output").textContent =
+        hl.formatBackupSummary(value);
+      document.getElementById("backup-totp").value = "";
+      hl.notify("Backup finished.", true);
     }
 
-    function formatBackup(value) {
+    function formatPlanSummary(value) {
+      const header = value.changed
+        ? "Planned changes are pending."
+        : "Everything is up to date.";
       return (
-        "Backup complete: " +
-        displayOr(value.stacks_hooked, 0) +
-        " stack(s) hooked, " +
-        displayOr(value.pruned, 0) +
-        " pruned by " +
-        displayOr(value.actor, "web") +
-        "."
+        header +
+        " " +
+        hl.ingressSummary(value.ingress) +
+        " " +
+        hl.dnsSummary(value.dns)
       );
-    }
-
-    function displayOr(value, fallback) {
-      return value == null ? fallback : String(value);
     }
   };
 })();

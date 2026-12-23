@@ -24,7 +24,7 @@
     for (const prefix of ["secret-set", "secret-rotate"]) {
       document
         .getElementById(prefix + "-scope")
-        .addEventListener("change", () => toggleStackField(prefix));
+        .addEventListener("change", () => toggleScopeFields(prefix));
     }
     hl.registerRefresher("secrets", refreshAll);
 
@@ -73,13 +73,18 @@
       }
     }
 
-    function toggleStackField(prefix) {
+    // Show the stack picker only for stack scope and the TOTP field only for
+    // admin scope, matching the server gate that only admin mutations need a
+    // second factor.
+    function toggleScopeFields(prefix) {
       const scope = document.getElementById(prefix + "-scope").value;
-      const wrapper = document.getElementById(prefix + "-stack-wrap");
-      wrapper.classList.toggle("hidden", scope !== "stack");
+      const stackWrap = document.getElementById(prefix + "-stack-wrap");
+      stackWrap.classList.toggle("hidden", scope !== "stack");
+      const codeWrap = document.getElementById(prefix + "-code-wrap");
+      codeWrap.classList.toggle("hidden", scope !== "admin");
     }
 
-    function collectBody(prefix, withTotp) {
+    function collectBody(prefix, isRotate) {
       const scope = document.getElementById(prefix + "-scope").value;
       const key = document.getElementById(prefix + "-key").value.trim();
       const body = { scope: scope };
@@ -97,11 +102,14 @@
           "keys use letters, digits, and underscore, and start with a letter or underscore",
         );
       body.key = key;
-      if (withTotp) {
+      // Admin scope requires a TOTP code for both set and rotate, matching the
+      // server gate. Stack scope skips it. The value is only sent for set.
+      if (scope === "admin") {
         body.totp = hl.requireTotp(
           document.getElementById(prefix + "-code").value,
         );
-      } else {
+      }
+      if (!isRotate) {
         const value = document.getElementById(prefix + "-value").value;
         if (!value) throw hl.validationError("value", "enter the secret value");
         body.value = value;
@@ -109,10 +117,10 @@
       return body;
     }
 
-    async function submitSecret(path, withTotp) {
-      const prefix = withTotp ? "secret-rotate" : "secret-set";
+    async function submitSecret(path, isRotate) {
+      const prefix = isRotate ? "secret-rotate" : "secret-set";
       try {
-        const body = collectBody(prefix, withTotp);
+        const body = collectBody(prefix, isRotate);
         const value = await hl.api(path, {
           method: "POST",
           body: JSON.stringify(body),
@@ -122,7 +130,7 @@
         if (valueInput) valueInput.value = "";
         const codeInput = document.getElementById(prefix + "-code");
         if (codeInput) codeInput.value = "";
-        hl.notify(withTotp ? "Secret rotated." : "Secret stored.", true);
+        hl.notify(isRotate ? "Secret rotated." : "Secret stored.", true);
         loadSecrets();
       } catch (error) {
         // Store and Rotate share data-name="key" in one section, so scope

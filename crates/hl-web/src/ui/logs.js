@@ -64,18 +64,13 @@
       ].join(" ");
     }
 
-    async function loadLogs() {
-      hl.setBusy(snapshotButton, true);
-      try {
+    function loadLogs() {
+      hl.withBusy(snapshotButton, async () => {
         const value = await hl.api("/api/logs?" + logQuery().toString());
         const lines = (value.lines || []).map(formatLine);
         output.textContent = lines.join("\n") || LOGS_EMPTY_TEXT;
         hl.notify("Log snapshot loaded.", true);
-      } catch (error) {
-        hl.notifyError(error);
-      } finally {
-        hl.setBusy(snapshotButton, false);
-      }
+      });
     }
 
     async function streamLogs() {

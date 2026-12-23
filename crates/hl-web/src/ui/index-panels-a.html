@@ -1,0 +1,220 @@
+      <section id="view-onboarding">
+        <h2>Service onboarding</h2>
+        <div class="row">
+          <div>
+            <label for="flow">Flow</label>
+            <select id="flow">
+              <option value="add">add stack</option>
+              <option value="init">init node</option>
+            </select>
+          </div>
+          <button id="start-wizard" type="button">Start session</button>
+          <button id="abort-wizard" class="secondary" type="button">
+            Abort session
+          </button>
+          <button id="commit-wizard" type="button">Commit session</button>
+          <button id="load-pending" class="secondary" type="button">
+            Check interrupted sessions
+          </button>
+        </div>
+        <p class="muted">
+          Session: <span id="wizard-id">none</span> | Step:
+          <span id="wizard-step">none</span>
+        </p>
+        <div id="wizard-pending">
+          <p class="muted">
+            Press Check interrupted sessions to scan for unfinished wizard
+            transactions.
+          </p>
+        </div>
+        <form id="wizard-form" class="hidden" autocomplete="off">
+          <div id="wizard-fields"></div>
+          <div class="row">
+            <button id="submit-step" type="submit">Submit step</button>
+            <button id="wizard-back" class="secondary" type="button">
+              Back
+            </button>
+          </div>
+        </form>
+        <pre id="wizard-output">No wizard session yet.</pre>
+      </section>
+
+      <section id="view-stacks" class="hidden">
+        <h2>Stack inventory</h2>
+        <p class="muted">
+          Image updates require a current 6-digit TOTP code and are recorded in
+          the event journal with the sanitized X-Homelab-Actor header (default
+          web). Start and restart are web-only lifecycle actions; both
+          materialize the stack scoped .env for the compose run and remove it
+          afterward.
+        </p>
+        <button id="load-stacks" type="button">Refresh stacks</button>
+        <div id="stacks-table"><p class="muted">Press Refresh stacks.</p></div>
+        <h3>Preset catalog</h3>
+        <button id="load-presets" class="secondary" type="button">
+          Refresh presets
+        </button>
+        <div id="presets-table">
+          <p class="muted">Press Refresh presets.</p>
+        </div>
+        <h3>Password generator</h3>
+        <div class="row">
+          <div>
+            <label for="password-length"
+              >Length (12 to 128, blank uses the default)</label
+            >
+            <input
+              id="password-length"
+              type="number"
+              step="1"
+              data-name="length"
+              placeholder="32"
+            />
+          </div>
+          <button id="generate-password" type="button">Generate</button>
+        </div>
+        <p class="muted">
+          Generated values are suggested replacements. Copy one into the secrets
+          tab; nothing is stored automatically.
+        </p>
+        <pre id="password-output" class="secret-value">Press Generate.</pre>
+      </section>
+
+      <section id="view-secrets" class="hidden">
+        <h2>Secret vault</h2>
+        <p class="muted">
+          Only key names are read back from the vault. Value inputs are
+          write-only.
+        </p>
+        <button id="load-secrets" type="button">Refresh key names</button>
+        <div id="secrets-list">
+          <p class="muted">Press Refresh key names.</p>
+        </div>
+        <h3>Store a value</h3>
+        <div class="row">
+          <div>
+            <label for="secret-set-scope">Scope</label>
+            <select id="secret-set-scope">
+              <option value="admin" selected>admin</option>
+              <option value="stack">stack</option>
+            </select>
+          </div>
+          <div id="secret-set-stack-wrap" class="hidden">
+            <label for="secret-set-stack">Stack</label>
+            <select id="secret-set-stack"></select>
+          </div>
+          <div>
+            <label for="secret-set-key">Key</label
+            ><input
+              id="secret-set-key"
+              data-name="key"
+              placeholder="CF_API_TOKEN"
+              autocomplete="off"
+            />
+          </div>
+          <div>
+            <label for="secret-set-value">Value</label
+            ><input
+              id="secret-set-value"
+              type="password"
+              data-name="value"
+              autocomplete="off"
+            />
+          </div>
+          <div id="secret-set-code-wrap">
+            <label for="secret-set-code">TOTP code</label
+            ><input id="secret-set-code" class="totp" autocomplete="off" />
+          </div>
+          <button id="do-secret-set" type="button">Store secret</button>
+        </div>
+        <h3>Rotate a value</h3>
+        <p class="muted">
+          Rotation generates a random replacement value and never returns or
+          displays it. Rotate only secrets that accept a generated password (for
+          example NEXTCLOUD_ADMIN_PASSWORD); rotating CF_API_TOKEN or
+          WEB_API_TOKEN will break Cloudflare ingress or lock you out.
+        </p>
+        <div class="row">
+          <div>
+            <label for="secret-rotate-scope">Scope</label>
+            <select id="secret-rotate-scope">
+              <option value="admin" selected>admin</option>
+              <option value="stack">stack</option>
+            </select>
+          </div>
+          <div id="secret-rotate-stack-wrap" class="hidden">
+            <label for="secret-rotate-stack">Stack</label>
+            <select id="secret-rotate-stack"></select>
+          </div>
+          <div>
+            <label for="secret-rotate-key">Key</label
+            ><input
+              id="secret-rotate-key"
+              data-name="key"
+              placeholder="NEXTCLOUD_ADMIN_PASSWORD"
+              autocomplete="off"
+            />
+          </div>
+          <div id="secret-rotate-code-wrap">
+            <label for="secret-rotate-code">TOTP code</label
+            ><input id="secret-rotate-code" class="totp" autocomplete="off" />
+          </div>
+          <button id="do-secret-rotate" type="button">Rotate secret</button>
+        </div>
+        <pre id="secrets-output">No secret written yet.</pre>
+      </section>
+
+      <section id="view-doctor" class="hidden">
+        <h2>Host readiness</h2>
+        <p class="muted">
+          Runs host-filesystem and vault checks only (root layout, identity key,
+          vault decryption). Run <code>hl-cli doctor</code> on the host for
+          daemon binary, loopback health, internal console guard, and webhook
+          reachability checks.
+        </p>
+        <button id="load-doctor" type="button">Run doctor</button>
+        <p>Health: <span id="doctor-health" class="muted">not run</span></p>
+        <div id="doctor-table"><p class="muted">Press Run doctor.</p></div>
+      </section>
+
+      <section id="view-plan" class="hidden">
+        <h2>Deployment plan</h2>
+        <button id="load-plan" type="button">Build plan</button>
+        <p id="plan-summary" class="muted">No plan built.</p>
+        <div id="plan-table"><p class="muted">Press Build plan.</p></div>
+        <div class="row">
+          <div>
+            <label for="apply-stack">Stack (blank applies all)</label
+            ><input id="apply-stack" placeholder="web_app" />
+          </div>
+          <div>
+            <label for="apply-no-start"
+              ><input id="apply-no-start" type="checkbox" /> Render only (no
+              start)</label
+            >
+          </div>
+          <button id="apply-plan" type="button">Apply plan</button>
+        </div>
+        <pre id="apply-output">No plan applied.</pre>
+      </section>
+
+      <section id="view-backup" class="hidden">
+        <h2>Backup</h2>
+        <p class="muted">
+          Backups require a current 6-digit TOTP code, matching the
+          hl-mcp trigger_backup gate.
+        </p>
+        <div class="row">
+          <div>
+            <label for="backup-totp">TOTP code</label
+            ><input
+              id="backup-totp"
+              class="totp"
+              data-name="totp"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+        <button id="run-backup" type="button">Run backup</button>
+        <pre id="backup-output">No backup run yet.</pre>
+      </section>

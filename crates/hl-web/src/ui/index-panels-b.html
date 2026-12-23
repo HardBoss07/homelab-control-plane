@@ -1,0 +1,248 @@
+
+      <section id="view-routes" class="hidden">
+        <h2>Route inspection</h2>
+        <button id="load-routes" type="button">Refresh routes</button>
+        <div id="routes-output"><p class="muted">Press Refresh routes.</p></div>
+      </section>
+
+      <section id="view-logs" class="hidden">
+        <h2>Log streaming</h2>
+        <div class="row">
+          <div>
+            <label for="log-stack">Stack (blank means all)</label
+            ><select id="log-stack"></select>
+          </div>
+          <div>
+            <label for="log-container">Container (blank means all)</label
+            ><input id="log-container" placeholder="web_app-web-1" />
+          </div>
+          <div>
+            <label for="log-level">Minimum level</label>
+            <select id="log-level">
+              <option>TRACE</option>
+              <option>DEBUG</option>
+              <option selected>INFO</option>
+              <option>WARN</option>
+              <option>ERROR</option>
+            </select>
+          </div>
+          <div>
+            <label for="log-pattern">Search (optional)</label
+            ><input id="log-pattern" placeholder="error|timeout" />
+          </div>
+          <div>
+            <label for="log-mode">Search mode</label>
+            <select id="log-mode">
+              <option value="regex" selected>regex</option>
+              <option value="substring">substring</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div
+            id="log-quick"
+            class="quick-range"
+            aria-label="Quick time ranges"
+          >
+            <button type="button" class="secondary" data-range="15m">
+              15m
+            </button>
+            <button type="button" class="secondary" data-range="1h">1h</button>
+            <button type="button" class="secondary" data-range="24h">
+              24h
+            </button>
+            <button type="button" class="secondary" data-range="7d">7d</button>
+          </div>
+          <div>
+            <label for="log-since">Since (local time)</label
+            ><input id="log-since" type="datetime-local" />
+          </div>
+          <div>
+            <label for="log-until">Until (local time)</label
+            ><input id="log-until" type="datetime-local" />
+          </div>
+          <button id="load-logs" type="button">Snapshot</button>
+          <button id="stream-logs" class="secondary" type="button">
+            Start stream
+          </button>
+          <button id="stop-logs" class="secondary" type="button" disabled>
+            Stop
+          </button>
+        </div>
+        <p class="muted" id="stream-state">Stream idle.</p>
+        <pre id="logs-output">No log lines loaded.</pre>
+      </section>
+
+      <section id="view-rollback" class="hidden">
+        <h2>TOTP-approved rollback</h2>
+        <p class="muted">
+          Rollback restores the previous Compose snapshot and pins the last
+          known good digest. Select Pin only (no start) to write the Compose
+          file without starting containers, matching hl-cli rollback --no-start.
+        </p>
+        <div class="row">
+          <div>
+            <label for="rollback-stack">Stack<span class="req">*</span></label
+            ><select id="rollback-stack" required></select>
+          </div>
+          <div>
+            <label for="rollback-actor">Actor<span class="req">*</span></label
+            ><input id="rollback-actor" placeholder="web" required />
+          </div>
+          <div>
+            <label for="rollback-code"
+              >TOTP code<span class="req">*</span></label
+            ><input
+              id="rollback-code"
+              class="totp"
+              pattern="[0-9]{6}"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="off"
+              required
+            />
+          </div>
+          <div>
+            <label for="rollback-no-start"
+              ><input id="rollback-no-start" type="checkbox" /> Pin only (no
+              start)</label
+            >
+          </div>
+          <button id="do-rollback" type="button">Roll back</button>
+        </div>
+        <pre id="rollback-output">No rollback requested.</pre>
+      </section>
+
+      <section id="view-restore" class="hidden">
+        <h2>TOTP-approved per-stack restore</h2>
+        <div class="row">
+          <div>
+            <label for="restore-stack">Stack<span class="req">*</span></label
+            ><select id="restore-stack" required></select>
+          </div>
+          <button id="load-snapshots" class="secondary" type="button">
+            Load snapshots
+          </button>
+          <div>
+            <label for="restore-snapshot">Snapshot</label>
+            <select id="restore-snapshot">
+              <option value="">latest</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="restore-actor">Actor<span class="req">*</span></label
+            ><input id="restore-actor" placeholder="web" required />
+          </div>
+          <div>
+            <label for="restore-code">TOTP code<span class="req">*</span></label
+            ><input
+              id="restore-code"
+              class="totp"
+              pattern="[0-9]{6}"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="off"
+              required
+            />
+          </div>
+          <button id="do-restore" type="button">Restore stack</button>
+        </div>
+        <pre id="restore-output">No snapshots loaded.</pre>
+      </section>
+
+      <section id="view-journal" class="hidden">
+        <h2>Event journal</h2>
+        <div class="row">
+          <div>
+            <label for="journal-stack">Stack (optional)</label
+            ><select id="journal-stack"></select>
+          </div>
+          <div>
+            <label for="journal-kind">Event kind</label>
+            <select id="journal-kind">
+              <option value="">all</option>
+              <option value="drift-repair">drift-repair</option>
+              <option value="webhook-deploy">webhook-deploy</option>
+              <option value="reconcile">reconcile</option>
+              <option value="backup">backup</option>
+              <option value="rollback">rollback</option>
+              <option value="auto-rollback">auto-rollback</option>
+              <option value="image-update">image-update</option>
+              <option value="integrity-check">integrity-check</option>
+              <option value="restore">restore</option>
+              <option value="totp-action">totp-action</option>
+              <option value="stack-lifecycle">stack-lifecycle</option>
+              <option value="stack-removed">stack-removed</option>
+              <option value="secret-changed">secret-changed</option>
+            </select>
+          </div>
+          <div>
+            <label for="journal-pattern">Search (optional)</label
+            ><input id="journal-pattern" placeholder="error|timeout" />
+          </div>
+          <div>
+            <label for="journal-mode">Search mode</label>
+            <select id="journal-mode">
+              <option value="regex" selected>regex</option>
+              <option value="substring">substring</option>
+            </select>
+          </div>
+          <div
+            id="journal-quick"
+            class="quick-range"
+            aria-label="Quick time ranges"
+          >
+            <button type="button" class="secondary" data-range="15m">
+              15m
+            </button>
+            <button type="button" class="secondary" data-range="1h">1h</button>
+            <button type="button" class="secondary" data-range="24h">
+              24h
+            </button>
+            <button type="button" class="secondary" data-range="7d">7d</button>
+          </div>
+          <div>
+            <label for="journal-since">Since (local time)</label
+            ><input id="journal-since" type="datetime-local" />
+          </div>
+          <div>
+            <label for="journal-until">Until (local time)</label
+            ><input id="journal-until" type="datetime-local" />
+          </div>
+          <button id="load-journal" type="button">Load journal</button>
+        </div>
+        <pre id="journal-output">Press Load journal.</pre>
+      </section>
+
+      <section id="view-status" class="hidden">
+        <h2>Maintenance and host OS status</h2>
+        <div class="row">
+          <div>
+            <label for="status-totp">TOTP code (backup)</label
+            ><input
+              id="status-totp"
+              class="totp"
+              data-name="totp"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+        <div class="row">
+          <button id="load-status" type="button">Refresh status</button>
+          <button id="status-plan" class="secondary" type="button">Plan</button>
+          <button id="status-apply" class="secondary" type="button">
+            Apply
+          </button>
+          <button id="status-backup" class="secondary" type="button">
+            Backup
+          </button>
+          <button id="status-doctor" class="secondary" type="button">
+            Doctor
+          </button>
+        </div>
+        <div id="status-cards"><p class="muted">Press Refresh status.</p></div>
+        <pre id="status-output">Quick action summaries appear here.</pre>
+      </section>
+    </main>

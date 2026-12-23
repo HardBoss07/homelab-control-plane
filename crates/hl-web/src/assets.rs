@@ -1,0 +1,125 @@
+//! Embedded operator web console assets. No build step or external dependencies.
+
+use crate::headers::{ETAG_LEN, etag_bytes};
+
+/// Embedded console document, assembled from the index.html partials. It has
+/// no build step and no external dependencies.
+pub const INDEX_HTML: &str = concat!(
+    include_str!("ui/index-head.html"),
+    include_str!("ui/index-body-top.html"),
+    include_str!("ui/index-panels-a.html"),
+    include_str!("ui/index-panels-b.html"),
+    include_str!("ui/index-scripts.html"),
+    include_str!("ui/index-tail.html"),
+);
+/// Console base stylesheet: page skeleton, headings, and form controls.
+pub const STYLES_CSS: &str = include_str!("ui/styles.css");
+/// Console component stylesheet: tables, toasts, modal, cards, and badges.
+pub const STYLES_COMPONENTS_CSS: &str = include_str!("ui/styles-components.css");
+/// Core transport half: API token storage, the fetch wrapper, and TOTP checks.
+pub const CORE_API_JS: &str = include_str!("ui/core-api.js");
+/// Core DOM half: toasts, DOM builders, confirmation dialog, and navigation.
+pub const CORE_DOM_JS: &str = include_str!("ui/core-dom.js");
+/// Static wizard step data shared by the wizard panel.
+pub const WIZARD_DATA_JS: &str = include_str!("ui/wizard-data.js");
+/// Stack inventory, lifecycle actions, presets, and password generator.
+pub const STACKS_JS: &str = include_str!("ui/stacks.js");
+/// Secret key listing, write-only entry, and TOTP-gated rotation.
+pub const SECRETS_JS: &str = include_str!("ui/secrets.js");
+/// Doctor, plan, apply, and backup panels with formatted output.
+pub const PANELS_JS: &str = include_str!("ui/panels.js");
+/// Shared console helpers: time formatting, stack dropdowns, quick ranges.
+pub const HELPERS_JS: &str = include_str!("ui/helpers.js");
+/// Shared action helpers: busy-guarded actions, stack selection, backup summary.
+pub const UI_HELPERS_JS: &str = include_str!("ui/ui-helpers.js");
+/// Maintenance and OS status summary cards with quick actions.
+pub const STATUS_JS: &str = include_str!("ui/status.js");
+/// Maintenance, runtime, and OS update card rendering for the status view.
+pub const STATUS_CARDS_JS: &str = include_str!("ui/status-cards.js");
+/// Readable route table with a collapsed raw config panel.
+pub const ROUTES_JS: &str = include_str!("ui/routes.js");
+/// Log snapshots and SSE streaming with time-window pickers.
+pub const LOGS_JS: &str = include_str!("ui/logs.js");
+/// Audit journal query with time-window pickers and stack dropdown.
+pub const JOURNAL_JS: &str = include_str!("ui/journal.js");
+/// Snapshot listing and TOTP-gated restore with confirmation.
+pub const RESTORE_JS: &str = include_str!("ui/restore.js");
+/// TOTP-gated rollback with confirmation dialog.
+pub const ROLLBACK_JS: &str = include_str!("ui/rollback.js");
+/// Console entry point that wires the panel modules together.
+pub const APP_JS: &str = include_str!("ui/app.js");
+/// Guided wizard step fields, special-case blocks, and the tunnel selector.
+pub const WIZARD_FORM_JS: &str = include_str!("ui/wizard-form.js");
+/// Guided wizard payload collection with per-step confirmation gates.
+pub const WIZARD_COLLECT_JS: &str = include_str!("ui/wizard-collect.js");
+/// Guided wizard session control and interrupted-session recovery.
+pub const WIZARD_SESSION_JS: &str = include_str!("ui/wizard-session.js");
+
+/// Placeholder replaced with a per-response CSP nonce.
+pub(crate) const NONCE_PLACEHOLDER: &str = "__CSP_NONCE__";
+
+const CSS: &str = "text/css; charset=utf-8";
+const JS: &str = "text/javascript; charset=utf-8";
+
+pub(crate) struct StaticAsset {
+    pub(crate) path: &'static str,
+    pub(crate) content_type: &'static str,
+    pub(crate) body: &'static str,
+    pub(crate) etag: [u8; ETAG_LEN],
+}
+
+const fn entry(path: &'static str, content_type: &'static str, body: &'static str) -> StaticAsset {
+    StaticAsset {
+        path,
+        content_type,
+        body,
+        etag: etag_bytes(body.as_bytes()),
+    }
+}
+
+pub(crate) const ASSETS: &[StaticAsset] = &[
+    entry("/styles.css", CSS, STYLES_CSS),
+    entry("/styles-components.css", CSS, STYLES_COMPONENTS_CSS),
+    entry("/core-api.js", JS, CORE_API_JS),
+    entry("/core-dom.js", JS, CORE_DOM_JS),
+    entry("/wizard-data.js", JS, WIZARD_DATA_JS),
+    entry("/stacks.js", JS, STACKS_JS),
+    entry("/secrets.js", JS, SECRETS_JS),
+    entry("/panels.js", JS, PANELS_JS),
+    entry("/helpers.js", JS, HELPERS_JS),
+    entry("/ui-helpers.js", JS, UI_HELPERS_JS),
+    entry("/status.js", JS, STATUS_JS),
+    entry("/status-cards.js", JS, STATUS_CARDS_JS),
+    entry("/routes.js", JS, ROUTES_JS),
+    entry("/logs.js", JS, LOGS_JS),
+    entry("/journal.js", JS, JOURNAL_JS),
+    entry("/restore.js", JS, RESTORE_JS),
+    entry("/rollback.js", JS, ROLLBACK_JS),
+    entry("/app.js", JS, APP_JS),
+    entry("/wizard-form.js", JS, WIZARD_FORM_JS),
+    entry("/wizard-collect.js", JS, WIZARD_COLLECT_JS),
+    entry("/wizard-session.js", JS, WIZARD_SESSION_JS),
+];
+
+const _: () = assert!(
+    contains_bytes(INDEX_HTML.as_bytes(), NONCE_PLACEHOLDER.as_bytes()),
+    "INDEX_HTML must contain NONCE_PLACEHOLDER so CSP nonces are injected"
+);
+
+const fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return needle.is_empty();
+    }
+    let mut i = 0;
+    while i <= haystack.len() - needle.len() {
+        let mut j = 0;
+        while j < needle.len() && haystack[i + j] == needle[j] {
+            j += 1;
+        }
+        if j == needle.len() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}

@@ -14,7 +14,10 @@
   }
   const modules = [
     "hlHelpers",
-    "hlWizard",
+    "hlUiHelpers",
+    "hlWizardForm",
+    "hlWizardCollect",
+    "hlWizardSession",
     "hlStacks",
     "hlSecrets",
     "hlStatus",
