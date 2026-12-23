@@ -11,6 +11,7 @@ mod lifecycle;
 mod logs;
 mod plan;
 mod presets;
+mod query;
 mod redact;
 mod restore;
 mod rollback;
@@ -59,6 +60,7 @@ pub struct WebState {
     token: Zeroizing<String>,
     pub(crate) wizards: Mutex<sessions::WizardSessions>,
     pub(crate) totp_seeds: Mutex<sessions::TotpSeeds>,
+    pub(crate) admin_secrets: Mutex<sessions::AdminSecrets>,
     pub(crate) totp_guard: TotpGuard,
     pub(crate) vault_lock: Mutex<()>,
     auth_failures: AuthFailureStore,
@@ -102,6 +104,7 @@ impl WebState {
             token: Zeroizing::new(token.into()),
             wizards: Mutex::new(sessions::WizardSessions::default()),
             totp_seeds: Mutex::new(sessions::TotpSeeds::default()),
+            admin_secrets: Mutex::new(sessions::AdminSecrets::default()),
             totp_guard,
             vault_lock: Mutex::new(()),
             auth_failures,
