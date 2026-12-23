@@ -127,7 +127,10 @@ fn choose_port(inspected: &InspectedSource, prompt: &mut dyn Prompt) -> Result<u
     }
     let options = ports.iter().map(u16::to_string).collect::<Vec<_>>();
     let index = prompt.select("Published container port", &options)?;
-    Ok(ports.get(index).copied().unwrap_or(0))
+    ports
+        .get(index)
+        .copied()
+        .context("selected port disappeared from the inspected source")
 }
 
 fn exposure_selected(prompt: &mut dyn Prompt) -> Result<WizardEvent> {
