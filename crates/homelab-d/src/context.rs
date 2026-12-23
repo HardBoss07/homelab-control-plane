@@ -1,8 +1,10 @@
 //! Shared daemon context: manifest, state, audit, deployer, and credentials.
 
 mod access_emails;
+mod backup;
 mod deploy;
 mod env;
+mod ingress;
 mod marks;
 mod persist;
 mod refresh;
@@ -60,6 +62,8 @@ pub struct DaemonContext {
     cloudflare: Option<CloudflareRuntime>,
     backup_credentials: Option<BackupCredentials>,
     backup_runner: Arc<dyn CommandRunner>,
+    backup_lock: Mutex<()>,
+    ingress_lock: Mutex<()>,
     backup_interval: Duration,
     ephemeral: bool,
     access_emails_warned: access_emails::AccessEmailsWarned,
@@ -104,6 +108,8 @@ impl DaemonContext {
             cloudflare: None,
             backup_credentials: None,
             backup_runner: Arc::new(SystemRunner),
+            backup_lock: Mutex::new(()),
+            ingress_lock: Mutex::new(()),
             backup_interval: Duration::from_secs(crate::scheduler::FALLBACK_BACKUP_INTERVAL_SECS),
             ephemeral: false,
             access_emails_warned: access_emails::AccessEmailsWarned::default(),
