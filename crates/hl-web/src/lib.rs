@@ -1,163 +1,89 @@
 //! Self-contained operator web console assets served over the Tailscale listener.
 
+mod assets;
+mod headers;
+
 use axum::Router;
-use axum::http::header;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use hl_core::RANDOM_ID_BYTES;
 
-/// Embedded console document. It has no build step and no external dependencies.
-pub const INDEX_HTML: &str = include_str!("ui/index.html");
-/// Console stylesheet.
-pub const STYLES_CSS: &str = include_str!("ui/styles.css");
-/// Shared helpers: token handling, API calls, toasts, and DOM builders.
-pub const CORE_JS: &str = include_str!("ui/core.js");
-/// Static wizard step data shared by the wizard panel.
-pub const WIZARD_DATA_JS: &str = include_str!("ui/wizard-data.js");
-/// Stack inventory, lifecycle actions, presets, and password generator.
-pub const STACKS_JS: &str = include_str!("ui/stacks.js");
-/// Secret key listing, write-only entry, and TOTP-gated rotation.
-pub const SECRETS_JS: &str = include_str!("ui/secrets.js");
-/// Doctor, plan, apply, and backup panels with formatted output.
-pub const PANELS_JS: &str = include_str!("ui/panels.js");
-/// Shared console helpers: time formatting, stack dropdowns, quick ranges.
-pub const HELPERS_JS: &str = include_str!("ui/helpers.js");
-/// Maintenance and OS status summary cards with quick actions.
-pub const STATUS_JS: &str = include_str!("ui/status.js");
-/// Readable route table with a collapsed raw config panel.
-pub const ROUTES_JS: &str = include_str!("ui/routes.js");
-/// Log snapshots and SSE streaming with time-window pickers.
-pub const LOGS_JS: &str = include_str!("ui/logs.js");
-/// Audit journal query with time-window pickers and stack dropdown.
-pub const JOURNAL_JS: &str = include_str!("ui/journal.js");
-/// Snapshot listing and TOTP-gated restore with confirmation.
-pub const RESTORE_JS: &str = include_str!("ui/restore.js");
-/// TOTP-gated rollback with confirmation dialog.
-pub const ROLLBACK_JS: &str = include_str!("ui/rollback.js");
-/// Console entry point that wires the panel modules together.
-pub const APP_JS: &str = include_str!("ui/app.js");
-/// Guided wizard form rendering and interrupted-session recovery.
-pub const WIZARD_JS: &str = include_str!("ui/wizard.js");
+pub use assets::{
+    APP_JS, CORE_API_JS, CORE_DOM_JS, HELPERS_JS, INDEX_HTML, JOURNAL_JS, LOGS_JS, PANELS_JS,
+    RESTORE_JS, ROLLBACK_JS, ROUTES_JS, SECRETS_JS, STACKS_JS, STATUS_CARDS_JS, STATUS_JS,
+    STYLES_COMPONENTS_CSS, STYLES_CSS, UI_HELPERS_JS, WIZARD_COLLECT_JS, WIZARD_DATA_JS,
+    WIZARD_FORM_JS, WIZARD_SESSION_JS,
+};
 
-/// Placeholder replaced with a per-response CSP nonce.
-const NONCE_PLACEHOLDER: &str = "__CSP_NONCE__";
+const _: () = assert!(
+    RANDOM_ID_BYTES >= 16,
+    "CSP nonce requires at least 16 bytes (128 bits) of entropy"
+);
 
 /// Builds the static asset router. Data endpoints live in `homelab-d`.
 pub fn router() -> Router {
-    Router::new()
+    let mut router = Router::new()
         .route("/", get(index))
-        .route("/index.html", get(index))
-        .route("/styles.css", get(styles))
-        .route("/core.js", get(core))
-        .route("/wizard-data.js", get(wizard_data))
-        .route("/stacks.js", get(stacks))
-        .route("/secrets.js", get(secrets))
-        .route("/panels.js", get(panels))
-        .route("/helpers.js", get(helpers))
-        .route("/status.js", get(status))
-        .route("/routes.js", get(routes))
-        .route("/logs.js", get(logs))
-        .route("/journal.js", get(journal))
-        .route("/restore.js", get(restore))
-        .route("/rollback.js", get(rollback))
-        .route("/app.js", get(app))
-        .route("/wizard.js", get(wizard))
+        .route("/index.html", get(index));
+
+    for asset_def in assets::ASSETS {
+        let etag = HeaderValue::from_bytes(&asset_def.etag).ok();
+        router = router.route(
+            asset_def.path,
+            get(move |req_headers: HeaderMap| {
+                let etag = etag.clone();
+                async move { asset(asset_def.body, asset_def.content_type, etag, &req_headers) }
+            }),
+        );
+    }
+    router
 }
 
 async fn index() -> Response {
     let nonce: [u8; RANDOM_ID_BYTES] = rand::random();
     let nonce = hex::encode(nonce);
-    let html = INDEX_HTML.replace(NONCE_PLACEHOLDER, &nonce);
-    let csp = format!(
-        "default-src 'none'; style-src 'self' 'nonce-{nonce}'; \
-         script-src 'self' 'nonce-{nonce}'; connect-src 'self'; img-src 'self' data:; \
-         base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    );
+    let html = assets::INDEX_HTML.replace(assets::NONCE_PLACEHOLDER, &nonce);
+
+    let Some(csp_header) = headers::csp_header(&nonce) else {
+        let mut response = (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to build Content-Security-Policy header",
+        )
+            .into_response();
+        let res_headers = response.headers_mut();
+        res_headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'"),
+        );
+        headers::secure_headers(res_headers);
+        return response;
+    };
+
     let mut response = Html(html).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_SECURITY_POLICY, header_value(&csp));
-    secure_headers(headers);
+    let res_headers = response.headers_mut();
+    res_headers.insert(header::CONTENT_SECURITY_POLICY, csp_header);
+    headers::secure_headers(res_headers);
     response
 }
 
-async fn styles() -> Response {
-    asset(STYLES_CSS, "text/css; charset=utf-8")
-}
+fn asset(
+    body: &'static str,
+    content_type: &'static str,
+    etag: Option<HeaderValue>,
+    req_headers: &HeaderMap,
+) -> Response {
+    let not_modified = etag
+        .as_ref()
+        .and_then(|val| val.to_str().ok())
+        .is_some_and(|tag| headers::etag_matches(req_headers, tag));
 
-async fn core() -> Response {
-    asset(CORE_JS, "text/javascript; charset=utf-8")
-}
-
-async fn wizard_data() -> Response {
-    asset(WIZARD_DATA_JS, "text/javascript; charset=utf-8")
-}
-
-async fn stacks() -> Response {
-    asset(STACKS_JS, "text/javascript; charset=utf-8")
-}
-
-async fn secrets() -> Response {
-    asset(SECRETS_JS, "text/javascript; charset=utf-8")
-}
-
-async fn panels() -> Response {
-    asset(PANELS_JS, "text/javascript; charset=utf-8")
-}
-
-async fn helpers() -> Response {
-    asset(HELPERS_JS, "text/javascript; charset=utf-8")
-}
-
-async fn status() -> Response {
-    asset(STATUS_JS, "text/javascript; charset=utf-8")
-}
-
-async fn routes() -> Response {
-    asset(ROUTES_JS, "text/javascript; charset=utf-8")
-}
-
-async fn logs() -> Response {
-    asset(LOGS_JS, "text/javascript; charset=utf-8")
-}
-
-async fn journal() -> Response {
-    asset(JOURNAL_JS, "text/javascript; charset=utf-8")
-}
-
-async fn restore() -> Response {
-    asset(RESTORE_JS, "text/javascript; charset=utf-8")
-}
-
-async fn rollback() -> Response {
-    asset(ROLLBACK_JS, "text/javascript; charset=utf-8")
-}
-
-async fn app() -> Response {
-    asset(APP_JS, "text/javascript; charset=utf-8")
-}
-
-async fn wizard() -> Response {
-    asset(WIZARD_JS, "text/javascript; charset=utf-8")
-}
-
-fn asset(body: &'static str, content_type: &'static str) -> Response {
+    if not_modified {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        headers::asset_headers(response.headers_mut(), etag);
+        return response;
+    }
     let mut response = ([(header::CONTENT_TYPE, content_type)], body).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, header_value("nosniff"));
-    headers.insert(header::CACHE_CONTROL, header_value("no-store"));
+    headers::asset_headers(response.headers_mut(), etag);
     response
-}
-
-fn secure_headers(headers: &mut header::HeaderMap) {
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, header_value("nosniff"));
-    headers.insert(header::REFERRER_POLICY, header_value("no-referrer"));
-    headers.insert(header::X_FRAME_OPTIONS, header_value("DENY"));
-    headers.insert(header::CACHE_CONTROL, header_value("no-store"));
-}
-
-fn header_value(value: &str) -> axum::http::HeaderValue {
-    axum::http::HeaderValue::from_str(value).unwrap_or_else(|_| {
-        // CSP values are generated from hex and fixed text, so this is unreachable.
-        axum::http::HeaderValue::from_static("default-src 'none'")
-    })
 }
