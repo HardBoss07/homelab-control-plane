@@ -154,18 +154,18 @@
         hl.el(
           "p",
           "muted",
-          "The daemon generated both admin secrets. Copy each one into your password manager now; they are shown once and are never written to the journal or logs.",
+          "The daemon generated both admin secrets for this session. Copy each one into your password manager; the same values stay available until you commit or abort and are never written to the journal or logs.",
         ),
       );
       if (state.details.web_api_token) {
         fields.appendChild(
-          hl.el("p", "", "WEB_API_TOKEN (shown once, store it now):"),
+          hl.el("p", "", "WEB_API_TOKEN (generated for this session):"),
         );
         fields.appendChild(hl.el("pre", "", state.details.web_api_token));
       }
       if (state.details.github_webhook_secret) {
         fields.appendChild(
-          hl.el("p", "", "GITHUB_WEBHOOK_SECRET (shown once, store it now):"),
+          hl.el("p", "", "GITHUB_WEBHOOK_SECRET (generated for this session):"),
         );
         fields.appendChild(
           hl.el("pre", "", state.details.github_webhook_secret),

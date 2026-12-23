@@ -31,7 +31,7 @@
         const confirmed = await hl.confirmDialog({
           title: "Roll back stack " + stack,
           message: noStart
-            ? "This restores the previous Compose snapshot and pins the last known good digest without starting containers."
+            ? "This re-renders the stack Compose file for the last known good digest and pins it without starting containers."
             : "This redeploys the last known good image for the stack. Containers are restarted.",
           fields: [
             {

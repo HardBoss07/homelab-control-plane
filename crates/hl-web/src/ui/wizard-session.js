@@ -14,93 +14,104 @@
     const pendingBox = document.getElementById("wizard-pending");
     const abortButton = document.getElementById("abort-wizard");
     const commitButton = document.getElementById("commit-wizard");
+    const startButton = document.getElementById("start-wizard");
+    const backButton = document.getElementById("wizard-back");
+    const submitButton = document.getElementById("submit-step");
 
     // Abort and commit are meaningless without an active session, so both
     // buttons stay disabled until a session starts or resumes.
     abortButton.disabled = true;
     commitButton.disabled = true;
 
-    document
-      .getElementById("start-wizard")
-      .addEventListener("click", async () => {
-        try {
-          state.flow = document.getElementById("flow").value;
-          const value = await hl.api("/api/wizard", {
-            method: "POST",
-            body: JSON.stringify({ flow: state.flow }),
-          });
-          beginSession(value);
-          hl.notify("Wizard session started.", true);
-          refreshPending();
-        } catch (error) {
-          hl.notifyError(error);
-        }
+    // One in-flight wizard action at a time: every wizard button, including
+    // the Resume buttons rendered into the pending box, is disabled while
+    // busy and re-entrant clicks are ignored. The finally block re-asserts
+    // the disabled invariant because the busy cleanup re-enables buttons
+    // unconditionally, even when reset() cleared the session. Commit needs
+    // an active session whose flow is already complete: state.currentStep
+    // is null exactly when the daemon would accept a commit.
+    let busy = false;
+    function guarded(button, action) {
+      if (busy) return Promise.resolve();
+      busy = true;
+      const buttons = document.querySelectorAll(
+        "#start-wizard, #abort-wizard, #commit-wizard, #wizard-back, #submit-step, #wizard-pending button",
+      );
+      buttons.forEach((item) => (item.disabled = true));
+      return hl.withBusy(button, action).finally(() => {
+        busy = false;
+        buttons.forEach((item) => (item.disabled = false));
+        const active = Boolean(state.sessionId);
+        abortButton.disabled = !active;
+        commitButton.disabled = !(active && !state.currentStep);
       });
+    }
 
-    document
-      .getElementById("abort-wizard")
-      .addEventListener("click", async () => {
-        try {
-          if (!state.sessionId)
-            throw hl.validationError(
-              "session",
-              "start or resume a wizard session first",
-            );
-          const value = await hl.api(
-            "/api/wizard/" + encodeURIComponent(state.sessionId) + "/abort",
-            { method: "POST" },
+    startButton.addEventListener("click", () => {
+      guarded(startButton, async () => {
+        state.flow = document.getElementById("flow").value;
+        const value = await hl.api("/api/wizard", {
+          method: "POST",
+          body: JSON.stringify({ flow: state.flow }),
+        });
+        beginSession(value);
+        hl.notify("Wizard session started.", true);
+        refreshPending();
+      });
+    });
+
+    abortButton.addEventListener("click", () => {
+      guarded(abortButton, async () => {
+        if (!state.sessionId)
+          throw hl.validationError(
+            "session",
+            "start or resume a wizard session first",
           );
-          hl.print("wizard-output", value);
-          reset();
-          hl.notify("Session discarded.", true);
-          refreshPending();
-        } catch (error) {
-          hl.notifyError(error);
-        }
+        const value = await hl.api(
+          "/api/wizard/" + encodeURIComponent(state.sessionId) + "/abort",
+          { method: "POST" },
+        );
+        hl.print("wizard-output", value);
+        reset();
+        hl.notify("Session discarded.", true);
+        refreshPending();
       });
+    });
 
-    document
-      .getElementById("commit-wizard")
-      .addEventListener("click", async () => {
-        try {
-          if (!state.sessionId)
-            throw hl.validationError(
-              "session",
-              "start or resume a wizard session first",
-            );
-          const value = await hl.api(
-            "/api/wizard/" + encodeURIComponent(state.sessionId) + "/commit",
-            { method: "POST" },
+    commitButton.addEventListener("click", () => {
+      guarded(commitButton, async () => {
+        if (!state.sessionId)
+          throw hl.validationError(
+            "session",
+            "start or resume a wizard session first",
           );
-          hl.print("wizard-output", value);
-          reset();
-          hl.notify("Session committed.", true);
-          refreshPending();
-        } catch (error) {
-          hl.notifyError(error);
-        }
+        const value = await hl.api(
+          "/api/wizard/" + encodeURIComponent(state.sessionId) + "/commit",
+          { method: "POST" },
+        );
+        hl.print("wizard-output", value);
+        reset();
+        hl.notify("Session committed.", true);
+        refreshPending();
       });
+    });
 
-    document
-      .getElementById("wizard-back")
-      .addEventListener("click", async () => {
-        try {
-          if (!state.sessionId)
-            throw hl.validationError(
-              "session",
-              "start or resume a wizard session first",
-            );
-          const value = await hl.api("/api/wizard/" + state.flow + "/step", {
-            method: "POST",
-            body: JSON.stringify({ session_id: state.sessionId, step: "back" }),
-          });
-          render(value);
-        } catch (error) {
-          hl.notifyError(error);
-        }
+    backButton.addEventListener("click", () => {
+      guarded(backButton, async () => {
+        if (!state.sessionId)
+          throw hl.validationError(
+            "session",
+            "start or resume a wizard session first",
+          );
+        const value = await hl.api("/api/wizard/" + state.flow + "/step", {
+          method: "POST",
+          body: JSON.stringify({ session_id: state.sessionId, step: "back" }),
+        });
+        render(value);
       });
+    });
 
-    form.addEventListener("submit", async (event) => {
+    form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!state.sessionId) {
         hl.notifyError(
@@ -116,41 +127,42 @@
         return;
       }
       const submittingTotp = state.currentStep === "totp-enrollment";
-      let value;
-      try {
-        value = await hl.api("/api/wizard/" + state.flow + "/step", {
-          method: "POST",
-          body: JSON.stringify(body),
-        });
-      } catch (error) {
-        const totpRejected =
-          submittingTotp &&
-          error &&
-          error.status === 400 &&
-          error.code === "invalid_request" &&
-          typeof error.message === "string" &&
-          error.message.includes(
-            "TOTP verification failed: invalid TOTP code",
-          );
-        if (totpRejected)
-          hl.notifyError(
-            hl.validationError(
+      guarded(submitButton, async () => {
+        let value;
+        try {
+          value = await hl.api("/api/wizard/" + state.flow + "/step", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+        } catch (error) {
+          // A rejected TOTP code gets a targeted hint; every other failure
+          // is rethrown so the shared busy handler reports it.
+          const totpRejected =
+            submittingTotp &&
+            error &&
+            error.status === 400 &&
+            error.code === "invalid_request" &&
+            typeof error.message === "string" &&
+            error.message.includes(
+              "TOTP verification failed: invalid TOTP code",
+            );
+          if (totpRejected)
+            throw hl.validationError(
               "code",
               "Code rejected. Generate a fresh 6-digit code and try again.",
-            ),
+            );
+          throw error;
+        }
+        if (value.needs_cloudflare)
+          hl.notify(
+            "Cloudflare credentials are required and will be verified live.",
+            false,
           );
-        else hl.notifyError(error);
-        return;
-      }
-      if (value.needs_cloudflare)
-        hl.notify(
-          "Cloudflare credentials are required and will be verified live.",
-          false,
-        );
-      else if (submittingTotp)
-        hl.notify("Code accepted. The TOTP seed is stored securely.", true);
-      else hl.notify("Step accepted.", true);
-      render(value);
+        else if (submittingTotp)
+          hl.notify("Code accepted. The TOTP seed is stored securely.", true);
+        else hl.notify("Step accepted.", true);
+        render(value);
+      });
     });
 
     document
@@ -162,8 +174,6 @@
       state.sessionId = value.session_id;
       state.flow = flowPath(value.flow);
       document.getElementById("wizard-id").textContent = state.sessionId;
-      abortButton.disabled = false;
-      commitButton.disabled = false;
       render(value);
     }
 
@@ -204,8 +214,11 @@
       );
       const button = hl.el("button", "", "Resume");
       button.type = "button";
-      button.addEventListener("click", async () => {
-        try {
+      // Resume starts a live session, so it carries the same busy guard as
+      // the other wizard buttons: a double click must not fire two
+      // concurrent resume requests.
+      button.addEventListener("click", () => {
+        guarded(button, async () => {
           const value = await hl.api("/api/wizard/resume", {
             method: "POST",
             body: JSON.stringify({ id: entry.id }),
@@ -213,9 +226,7 @@
           beginSession(value);
           hl.notify("Session resumed.", true);
           refreshPending();
-        } catch (error) {
-          hl.notifyError(error);
-        }
+        });
       });
       row.appendChild(button);
       return row;

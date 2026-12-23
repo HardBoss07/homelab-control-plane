@@ -123,7 +123,12 @@
           </div>
           <div id="secret-set-code-wrap">
             <label for="secret-set-code">TOTP code</label
-            ><input id="secret-set-code" class="totp" autocomplete="off" />
+            ><input
+              id="secret-set-code"
+              class="totp"
+              data-name="totp"
+              autocomplete="off"
+            />
           </div>
           <button id="do-secret-set" type="button">Store secret</button>
         </div>
@@ -157,7 +162,12 @@
           </div>
           <div id="secret-rotate-code-wrap">
             <label for="secret-rotate-code">TOTP code</label
-            ><input id="secret-rotate-code" class="totp" autocomplete="off" />
+            ><input
+              id="secret-rotate-code"
+              class="totp"
+              data-name="totp"
+              autocomplete="off"
+            />
           </div>
           <button id="do-secret-rotate" type="button">Rotate secret</button>
         </div>
