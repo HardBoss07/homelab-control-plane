@@ -1,3 +1,5 @@
+mod checks;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -5,13 +7,26 @@ use anyhow::{Context, Result, bail};
 
 const MAX_SOURCE_LINES: usize = 250;
 
-/// Enforces workspace modularity and centralized testing rules across `crates/` and `tests/`.
+/// Assembled from parts so this lint source does not contain the forbidden
+/// attribute verbatim and never flags its own inline test detection.
+const INLINE_TEST_MARK: &str = concat!("#[cfg(", "test)]");
+
+/// Enforces workspace modularity and centralized testing rules across
+/// `crates/`, `tests/`, and `xtask/`, plus documentation style, platform
+/// gating, hardcoded root paths, and the UI asset budget.
 pub fn verify_architecture(workspace_root: &Path) -> Result<()> {
     let mut violations = Vec::new();
+
     let crates_dir = workspace_root.join("crates");
     visit_dir(&crates_dir, true, &mut violations)?;
     let tests_dir = workspace_root.join("tests");
     visit_dir(&tests_dir, false, &mut violations)?;
+    let xtask_dir = workspace_root.join("xtask");
+    visit_dir(&xtask_dir, false, &mut violations)?;
+
+    checks::check_hardcoded_roots(&crates_dir, &mut violations)?;
+    checks::check_markdown_style(workspace_root, &mut violations)?;
+    checks::check_ui_assets(workspace_root, &mut violations)?;
 
     if !violations.is_empty() {
         for item in &violations {
@@ -24,7 +39,7 @@ pub fn verify_architecture(workspace_root: &Path) -> Result<()> {
     }
 
     println!(
-        "Architecture check passed (SRP <= {MAX_SOURCE_LINES} lines, no mod.rs, centralized tests)."
+        "Architecture check passed (SRP <= {MAX_SOURCE_LINES} lines, no mod.rs, centralized tests, xtask rules, no platform gating, no hardcoded root paths, docs style, UI budget)."
     );
     Ok(())
 }
@@ -78,12 +93,15 @@ fn check_file(path: &PathBuf, violations: &mut Vec<String>) -> Result<()> {
         ));
     }
 
-    if content.contains("#[cfg(test)]") {
+    if content.contains(INLINE_TEST_MARK) {
         violations.push(format!(
-            "{}: inline #[cfg(test)] is forbidden; move tests to root tests/tests/",
+            "{}: inline test attribute is forbidden; move tests to root tests/tests/",
             path.display()
         ));
     }
+
+    checks::check_platform_gating(path, &content, violations)?;
+    checks::check_source_dashes(path, &content, violations)?;
 
     Ok(())
 }
