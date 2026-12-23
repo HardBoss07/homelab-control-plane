@@ -8,12 +8,14 @@ use axum::http::HeaderMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, WebState, verify_totp};
+use super::{ApiError, WebState, actor_header, verify_totp};
 
-/// Rollback request carrying the current 6-digit TOTP code.
+/// Rollback request carrying the current 6-digit TOTP code and optional pin-only mode.
 #[derive(Debug, Deserialize)]
 pub(super) struct RollbackRequest {
     code: String,
+    #[serde(default)]
+    no_start: bool,
 }
 
 pub(super) async fn apply(
@@ -22,18 +24,13 @@ pub(super) async fn apply(
     headers: HeaderMap,
     Json(body): Json<RollbackRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let actor = headers
-        .get("x-homelab-actor")
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("web")
-        .to_owned();
+    let actor = actor_header(&headers);
+    let no_start = body.no_start;
 
     verify_totp(&state, &body.code).await?;
     let record = state
         .context
-        .rollback_stack(&stack, &actor)
+        .rollback_stack(&stack, &actor, no_start)
         .await
         .map_err(ApiError::from)?;
     Ok(Json(json!({
@@ -42,5 +39,6 @@ pub(super) async fn apply(
         "image": record.image,
         "digest": record.digest,
         "rollback": true,
+        "no_start": no_start,
     })))
 }

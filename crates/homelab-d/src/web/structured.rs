@@ -10,6 +10,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use super::api_error::status_code;
+
 /// Upper bound for buffering one rejection body before re-wrapping it.
 const MAX_REJECTION_BYTES: usize = 64 * 1024;
 
@@ -43,7 +45,7 @@ pub async fn structured_errors(request: Request, next: Next) -> Response {
     };
     ApiRejection {
         status: parts.status,
-        code: rejection_code(parts.status),
+        code: status_code(parts.status),
         message,
     }
     .into_response()
@@ -80,22 +82,6 @@ fn is_json(headers: &HeaderMap) -> bool {
                 .to_ascii_lowercase()
                 .starts_with("application/json")
         })
-}
-
-/// Maps a rejection status to the stable error code the console expects.
-fn rejection_code(status: StatusCode) -> &'static str {
-    match status.as_u16() {
-        400 => "invalid_request",
-        401 => "unauthorized",
-        403 => "forbidden",
-        404 => "not_found",
-        405 => "method_not_allowed",
-        413 => "payload_too_large",
-        415 => "unsupported_media_type",
-        429 => "rate_limited",
-        code if code >= 500 => "internal",
-        _ => "error",
-    }
 }
 
 /// Fallback message when the rejection body is empty.

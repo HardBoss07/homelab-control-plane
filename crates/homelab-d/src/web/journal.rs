@@ -5,10 +5,11 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Query, State};
 use hl_core::{DEFAULT_LOG_LINES, MAX_LOG_LINES};
-use hl_log::{Search, SearchMode};
+use hl_log::Search;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::query::{parse_search_mode, validate_optional_stack};
 use super::{ApiError, WebState};
 use crate::audit::{AuditEvent, AuditKind};
 
@@ -30,24 +31,14 @@ pub(super) async fn list(
     let search = match &query.pattern {
         None => None,
         Some(pattern) => {
-            let mode = match &query.mode {
-                None => SearchMode::Regex,
-                Some(raw) => SearchMode::parse(raw)
-                    .ok_or_else(|| ApiError::bad_request(format!("unknown search mode '{raw}'")))?,
-            };
+            let mode = parse_search_mode(query.mode.as_deref())?;
             Some(
                 Search::new(pattern, mode)
                     .map_err(|error| ApiError::bad_request(error.to_string()))?,
             )
         }
     };
-    if query
-        .stack
-        .as_deref()
-        .is_some_and(|stack| !hl_core::is_valid_stack_name(stack))
-    {
-        return Err(ApiError::bad_request("invalid stack name"));
-    }
+    validate_optional_stack(query.stack.as_deref())?;
 
     let mut events: Vec<AuditEvent> = state
         .context

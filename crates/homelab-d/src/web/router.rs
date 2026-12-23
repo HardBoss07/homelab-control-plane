@@ -20,6 +20,7 @@ pub fn build(state: Arc<WebState>) -> Router {
         .route("/api/wizard/{flow}/step", post(wizard::submit))
         .route("/api/wizard/{id}/commit", post(wizard::commit))
         .route("/api/wizard/{id}/abort", post(wizard::abort))
+        .route("/api/wizard/{id}/tunnels", get(wizard::tunnel_list))
         .route("/api/stacks", get(stacks::list))
         .route("/api/stacks/{stack}/remove", post(stacks::remove))
         .route("/api/presets", get(presets::list))

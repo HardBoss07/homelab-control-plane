@@ -3,10 +3,11 @@
 mod snapshot;
 mod stream;
 
-use hl_log::{LogFilter, SearchMode, Severity};
+use hl_log::{LogFilter, Severity};
 use serde::Deserialize;
 
 use super::ApiError;
+use super::query::{parse_search_mode, validate_optional_stack};
 
 pub(super) use snapshot::snapshot;
 pub(super) use stream::stream;
@@ -31,27 +32,15 @@ fn filter(query: &LogQuery) -> Result<LogFilter, ApiError> {
         .and_then(Severity::parse)
         .unwrap_or(Severity::Info);
     let mut filter = LogFilter::new(severity);
+    validate_optional_stack(query.stack.as_deref())?;
     if let Some(stack) = &query.stack {
-        if !hl_core::is_valid_stack_name(stack) {
-            return Err(ApiError::bad_request(format!(
-                "invalid stack name '{stack}'"
-            )));
-        }
         filter.set_stacks([stack.clone()]);
     }
     if let Some(container) = &query.container {
         filter = filter.with_container(container);
     }
     if let Some(pattern) = &query.pattern {
-        let mode = query
-            .mode
-            .as_deref()
-            .map(|raw| {
-                SearchMode::parse(raw)
-                    .ok_or_else(|| ApiError::bad_request(format!("unknown search mode '{raw}'")))
-            })
-            .transpose()?
-            .unwrap_or(SearchMode::Regex);
+        let mode = parse_search_mode(query.mode.as_deref())?;
         filter = filter
             .with_search(pattern, mode)
             .map_err(|error| ApiError::bad_request(error.to_string()))?;

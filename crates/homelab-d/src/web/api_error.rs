@@ -23,7 +23,7 @@ impl ApiError {
     pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
         Self {
             status,
-            code: default_code(status),
+            code: status_code(status),
             field: None,
             message: message.into(),
         }
@@ -78,14 +78,17 @@ impl ApiError {
     }
 }
 
-/// Maps a status class to the stable error code the console expects.
-fn default_code(status: StatusCode) -> &'static str {
+/// Maps an HTTP status to the stable error code the console expects.
+pub(super) fn status_code(status: StatusCode) -> &'static str {
     match status.as_u16() {
         400 => "invalid_request",
         401 => "unauthorized",
         403 => "forbidden",
         404 => "not_found",
+        405 => "method_not_allowed",
         409 => "conflict",
+        413 => "payload_too_large",
+        415 => "unsupported_media_type",
         429 => "rate_limited",
         code if code >= 500 => "internal",
         _ => "error",

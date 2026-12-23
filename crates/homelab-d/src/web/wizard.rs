@@ -1,7 +1,10 @@
 //! JSON endpoints wrapping the shared `hl-wizard` state machine.
 
+mod admin;
+mod backup;
 mod pending;
 mod step;
+mod tunnel;
 
 use std::sync::Arc;
 
@@ -19,6 +22,7 @@ use crate::clock::now_unix;
 
 pub(super) use pending::{pending, resume};
 pub(crate) use step::submit;
+pub(super) use tunnel::tunnel_list;
 
 /// Request body for starting a wizard flow.
 #[derive(Debug, Deserialize)]
@@ -87,6 +91,7 @@ pub(super) async fn commit(
     engine.commit(&identity)?;
     drop(vault_guard);
     state.totp_seeds.lock().await.remove(&id);
+    state.admin_secrets.lock().await.remove(&id);
     Ok(Json(json!({ "session_id": id, "committed": true })))
 }
 
@@ -102,6 +107,7 @@ pub(super) async fn abort(
         .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
     engine.discard()?;
     state.totp_seeds.lock().await.remove(&id);
+    state.admin_secrets.lock().await.remove(&id);
     Ok(Json(json!({ "session_id": id, "discarded": true })))
 }
 
@@ -118,17 +124,30 @@ pub(super) async fn describe(
 
     if step == Some(WizardStep::TotpEnrollment) {
         let seed = state.totp_seeds.lock().await.get_or_create(id, now_unix());
-        event_template = json!({
-            "TotpEnrollment": { "seed": seed.as_slice(), "verification_code": "" }
+        event_template = json!({ "TotpEnrollment": { "verification_code": "" } });
+        let enrollment = TotpSeed::from_slice(&seed)
+            .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let issuer = hl_secrets::canonical_totp_issuer(
+            session
+                .node_data()
+                .and_then(|data| data.node_name.as_deref()),
+        );
+        extra = json!({
+            "otpauth_uri": enrollment.uri(issuer, hl_secrets::TOTP_ACCOUNT)?,
+            "qr_ascii": enrollment.qr_ascii(issuer, hl_secrets::TOTP_ACCOUNT)?,
         });
-        if let Ok(enrollment) = TotpSeed::from_slice(&seed) {
-            let issuer = hl_secrets::canonical_totp_issuer(
-                session
-                    .node_data()
-                    .and_then(|data| data.node_name.as_deref()),
-            );
-            extra = json!({ "otpauth_uri": enrollment.uri(issuer, hl_secrets::TOTP_ACCOUNT)? });
-        }
+    }
+
+    if step == Some(WizardStep::MasterKeyBackup) {
+        // Backup material is delivered per step from the identity file, the
+        // same way hl-cli does; backup.rs builds the sanitized details.
+        extra = backup::describe_backup_details(state.layout())?;
+    }
+
+    if step == Some(WizardStep::AdminCredentials) {
+        // Generated secrets are shown once through sanitized details and kept
+        // in memory until commit or abort; never dumped into step output.
+        extra = admin::describe_admin_details(state, id).await?;
     }
 
     if step == Some(WizardStep::ServiceSelection)
@@ -162,9 +181,9 @@ fn template(step: Option<WizardStep>) -> Value {
         Some(WizardStep::HostPrerequisites) => {
             json!({ "HostPrerequisitesVerified": { "verified": true } })
         }
-        Some(WizardStep::MasterKeyBackup) => {
-            json!({ "MasterKeyConfirmed": { "confirmed": false } })
-        }
+        Some(WizardStep::MasterKeyBackup) => json!({
+            "MasterKeyConfirmed": { "secret_saved": false, "recipient_saved": false }
+        }),
         Some(WizardStep::NodeIdentity) => json!({ "NodeIdentity": { "name": "" } }),
         Some(WizardStep::RootDomain) => json!({ "RootDomain": { "domain": "" } }),
         Some(WizardStep::TailscaleIp) => json!({ "TailscaleIp": { "ip": "" } }),
@@ -172,12 +191,24 @@ fn template(step: Option<WizardStep>) -> Value {
             json!({ "CloudflareCredentials": { "secrets": {} } })
         }
         Some(WizardStep::TunnelSetup) => json!({
-            "TunnelConfigured": { "tunnel_id": "", "credentials_json": "" }
+            "TunnelConfigured": {
+                "mode": "manual",
+                "tunnel_name": "",
+                "tunnel_id": "",
+                "credentials_json": ""
+            }
         }),
         Some(WizardStep::AdminCredentials) => json!({
-            "AdminCredentials": { "secrets": {}, "restic_repository": null }
+            "AdminCredentials": {
+                "restic_repository": null,
+                "restic_password": "",
+                "web_api_token_saved": false,
+                "webhook_secret_saved": false
+            }
         }),
-        Some(WizardStep::AccessEmails) => json!({ "AccessEmails": { "emails": "" } }),
+        Some(WizardStep::AccessEmails) => {
+            json!({ "AccessEmails": { "emails": "", "confirm_empty": false } })
+        }
         Some(WizardStep::SourceSelection) => json!({
             "SourceSelected": {
                 "stack_name": "",

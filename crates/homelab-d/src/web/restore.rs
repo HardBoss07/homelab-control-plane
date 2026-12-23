@@ -8,7 +8,7 @@ use axum::http::HeaderMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ApiError, WebState, verify_totp};
+use super::{ApiError, WebState, actor_header, verify_totp};
 
 #[derive(Debug, Deserialize)]
 pub(super) struct RestoreRequest {
@@ -35,13 +35,7 @@ pub(super) async fn apply(
     headers: HeaderMap,
     Json(body): Json<RestoreRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let actor = headers
-        .get("x-homelab-actor")
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("web")
-        .to_owned();
+    let actor = actor_header(&headers);
 
     verify_totp(&state, &body.code).await?;
     let outcome = state
