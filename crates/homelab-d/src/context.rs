@@ -57,7 +57,7 @@ pub struct DaemonContext {
     deployer: Arc<dyn StackDeployer>,
     clock: Arc<dyn Clock>,
     webhook_secret: Zeroizing<String>,
-    vault: Option<VaultData>,
+    vault: Option<Arc<VaultData>>,
     cloudflare_http: CloudflareHttpClient,
     cloudflare: Option<CloudflareRuntime>,
     backup_credentials: Option<BackupCredentials>,
@@ -139,7 +139,7 @@ impl DaemonContext {
     /// Provides decrypted secrets for scoped `.env` materialization.
     #[must_use]
     pub fn with_vault(mut self, vault: VaultData) -> Self {
-        self.vault = Some(vault);
+        self.vault = Some(Arc::new(vault));
         self
     }
 
@@ -194,7 +194,7 @@ impl DaemonContext {
     /// Returns the decrypted vault when one was provided at startup.
     #[must_use]
     pub fn vault(&self) -> Option<&VaultData> {
-        self.vault.as_ref()
+        self.vault.as_deref()
     }
 
     /// Returns remote Cloudflare configuration when the vault provided it.

@@ -1,5 +1,7 @@
 //! Scoped `.env` materialization for stack deployments and lifecycle actions.
 
+use std::sync::Arc;
+
 use hl_core::{PathLayout, StackConfig};
 use hl_secrets::{StackEnvGuard, VaultData};
 
@@ -42,10 +44,10 @@ async fn materialize_on_worker(
     layout: PathLayout,
     stack_name: String,
     stack: StackConfig,
-    vault: Option<VaultData>,
+    vault: Option<Arc<VaultData>>,
 ) -> DaemonResult<StackEnvGuard> {
     tokio::task::spawn_blocking(move || {
-        materialize_guarded(&layout, &stack_name, &stack, vault.as_ref())
+        materialize_guarded(&layout, &stack_name, &stack, vault.as_deref())
     })
     .await
     .map_err(|error| DaemonError::Task(error.to_string()))?
@@ -76,6 +78,8 @@ impl DaemonContext {
         let layout = self.layout.clone();
         let stack_name = stack_name.to_owned();
         let stack = stack.clone();
+        // Clone the shared vault handle, not the decrypted payload; the
+        // worker borrows the vault through the Arc.
         if let Some(vault) = self.vault.clone() {
             return materialize_on_worker(layout, stack_name, stack, Some(vault)).await;
         }

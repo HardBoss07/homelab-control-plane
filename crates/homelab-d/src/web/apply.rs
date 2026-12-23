@@ -60,6 +60,10 @@ pub(super) async fn apply(
             drop(vault_guard);
         }
     } else {
+        // deploy_stack materializes the scoped .env under its per-stack lock.
+        // The console vault lock is not held across a compose run, matching
+        // the lifecycle.rs invariant, and deploy_stack is shared with the
+        // webhook, IPC, and scheduler paths that have no console lock.
         for name in &names {
             match state
                 .context
@@ -131,11 +135,15 @@ async fn finalize_ingress(
     names: &[String],
 ) -> Result<Vec<String>, ApiError> {
     let _ingress_guard = state.context.ingress_lock().lock().await;
+    // The vault lock covers the vault load and dynamic.yml rendering only,
+    // matching the no_start render path and web/lifecycle.rs. It is never
+    // held across a compose run.
+    let vault_guard = state.vault_lock.lock().await;
     let context = Arc::clone(&state.context);
     let finalize_layout = layout.clone();
     let finalize_manifest = Arc::clone(manifest);
     let finalize_names = names.to_vec();
-    tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || {
         context.with_vault_value(|vault| -> crate::error::DaemonResult<Vec<String>> {
             let warnings = missing_secret_warnings(&finalize_manifest, &finalize_names, vault);
             hl_ingress::finalize_core_ingress(&finalize_layout, &finalize_manifest, vault)?;
@@ -144,7 +152,9 @@ async fn finalize_ingress(
     })
     .await
     .map_err(|error| DaemonError::Task(error.to_string()))?
-    .map_err(ApiError::from)
+    .map_err(ApiError::from);
+    drop(vault_guard);
+    result
 }
 
 fn missing_secret_warnings(

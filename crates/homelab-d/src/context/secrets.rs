@@ -72,7 +72,7 @@ impl DaemonContext {
 
     /// Runs a closure against the vault, decrypting it per operation when ephemeral.
     pub fn with_vault_value<R>(&self, access: impl FnOnce(&VaultData) -> R) -> DaemonResult<R> {
-        if let Some(vault) = &self.vault {
+        if let Some(vault) = self.vault.as_deref() {
             return Ok(access(vault));
         }
         if !self.ephemeral {
