@@ -1,11 +1,12 @@
-//! Operator rollback: restore the previous Compose snapshot, pin the recorded
-//! digest, and optionally restart the stack.
+//! Operator rollback: pin the recorded digest, rewrite the stack Compose
+//! file for the rolled back deployment, and optionally restart the stack.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use hl_core::{BuildMode, PathLayout, StackConfig, atomic_write, atomic_write_str};
 use hl_docker::{ComposeStrategy, override_file_path, render_compose_yaml, standalone_file_path};
+use hl_secrets::StackEnvGuard;
 
 use crate::audit::{AuditEvent, AuditKind};
 use crate::context::DaemonContext;
@@ -16,11 +17,12 @@ use crate::state::DeploymentRecord;
 impl DaemonContext {
     /// Rolls a stack back to its last recorded digest.
     ///
-    /// Mirrors `hl-cli rollback`: check out the recorded local commit or pin
-    /// the recorded image digest, render the Compose file, restore any
-    /// `.previous` snapshot on a strategy path change, and write the rendered
-    /// Compose file atomically. With `no_start` true the stack is pinned
-    /// without starting containers or materializing a scoped `.env`.
+    /// Checks out the recorded local commit or pins the recorded image digest,
+    /// then renders and atomically writes the Compose file for that
+    /// deployment. A strategy change removes the other strategy's stale Compose
+    /// file and snapshot so exactly one layout remains on disk. With `no_start`
+    /// true the stack is pinned without starting containers or materializing
+    /// a scoped `.env`.
     pub async fn rollback_stack(
         &self,
         stack_name: &str,
@@ -42,9 +44,23 @@ impl DaemonContext {
                 "stack '{stack_name}' has no previous deployment to roll back to"
             ))
         })?;
-        let reverted = self
-            .pin_rollback_compose(stack_name, &stack, &target)
+
+        // Materialize the scoped `.env` before any mutation so a vault
+        // failure cannot leave git or Compose half-rolled-back. The guard
+        // stays bound until this function returns so the Compose run sees
+        // the materialized file.
+        let _env_guard: Option<StackEnvGuard> = if no_start {
+            None
+        } else {
+            Some(
+                self.materialize_guarded_env_blocking(stack_name, &stack)
+                    .await?,
+            )
+        };
+
+        self.pin_rollback_compose(stack_name, &stack, &target)
             .await?;
+
         if no_start {
             let mut record = target.clone();
             if !matches!(stack.build_mode, BuildMode::Local) {
@@ -64,9 +80,6 @@ impl DaemonContext {
             return Ok(record);
         }
 
-        let _env_guard = self
-            .materialize_guarded_env_blocking(stack_name, &reverted)
-            .await?;
         let record = self.redeploy(stack_name, &stack, &target).await?;
         self.audit.append(
             &AuditEvent::new(
@@ -87,7 +100,7 @@ impl DaemonContext {
         stack_name: &str,
         stack: &StackConfig,
         target: &DeploymentRecord,
-    ) -> DaemonResult<StackConfig> {
+    ) -> DaemonResult<()> {
         let mut reverted = stack.clone();
         if matches!(stack.build_mode, BuildMode::Local) {
             crate::git_sync::checkout(&self.layout, stack_name, &target.digest).await?;
@@ -105,54 +118,62 @@ impl DaemonContext {
                 source,
             })?;
         }
-        restore_previous_compose(&self.layout, stack_name, &path, &yaml)?;
-        Ok(reverted)
+        write_rollback_compose(&self.layout, stack_name, &path, &yaml)?;
+        Ok(())
     }
 }
 
-fn restore_previous_compose(
+/// Atomically writes the rendered Compose file and removes the stale Compose
+/// artifact of the other strategy, including its `.previous` snapshot, so a
+/// strategy switch leaves exactly one live layout on disk.
+fn write_rollback_compose(
     layout: &PathLayout,
     stack_name: &str,
     rendered_path: &Path,
     yaml: &str,
 ) -> DaemonResult<()> {
-    let restore_target = crate::health::rollback_snapshot_path(layout, stack_name)
-        .filter(|target| target != rendered_path);
-    let restore_contents = match &restore_target {
-        Some(target) => Some(
-            fs::read(crate::health::previous_path(target)).map_err(|source| DaemonError::Io {
-                path: crate::health::previous_path(target),
-                source,
-            })?,
-        ),
-        None => None,
-    };
+    let stale_path = other_strategy_path(layout, stack_name, rendered_path);
+    let stale_previous = crate::health::previous_path(&stale_path);
     let rendered_snapshot = snapshot_file(rendered_path)?;
-    let restore_snapshot = match &restore_target {
-        Some(target) => Some(snapshot_file(target)?),
-        None => None,
-    };
+    let stale_snapshot = snapshot_file(&stale_path)?;
 
     let outcome = (|| -> DaemonResult<()> {
-        if let (Some(target), Some(contents)) = (&restore_target, &restore_contents) {
-            atomic_write(target, contents)?;
-        }
         atomic_write_str(rendered_path, yaml)?;
+        remove_if_exists(&stale_path)?;
+        remove_if_exists(&stale_previous)?;
         Ok(())
     })();
     if outcome.is_err() {
         let _ = restore_file(rendered_path, rendered_snapshot.as_deref());
-        if let (Some(target), Some(snapshot)) = (&restore_target, restore_snapshot.as_ref()) {
-            let _ = restore_file(target, snapshot.as_deref());
-        }
+        let _ = restore_file(&stale_path, stale_snapshot.as_deref());
     }
     outcome
+}
+
+/// Returns the Compose file path of the strategy that did not render.
+fn other_strategy_path(layout: &PathLayout, stack_name: &str, rendered_path: &Path) -> PathBuf {
+    if rendered_path == override_file_path(layout, stack_name) {
+        standalone_file_path(layout, stack_name)
+    } else {
+        override_file_path(layout, stack_name)
+    }
 }
 
 fn snapshot_file(path: &Path) -> DaemonResult<Option<Vec<u8>>> {
     match fs::read(path) {
         Ok(contents) => Ok(Some(contents)),
         Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(DaemonError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+fn remove_if_exists(path: &Path) -> DaemonResult<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(DaemonError::Io {
             path: path.to_path_buf(),
             source,

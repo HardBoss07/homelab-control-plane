@@ -26,6 +26,8 @@ mod refresh;
 mod replay;
 #[path = "daemon_workflow/rollback.rs"]
 mod rollback;
+#[path = "daemon_workflow/rollback_strategy.rs"]
+mod rollback_strategy;
 #[path = "daemon_workflow/state.rs"]
 mod state;
 #[path = "daemon_workflow/update.rs"]
