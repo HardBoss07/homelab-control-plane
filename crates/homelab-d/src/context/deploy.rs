@@ -4,13 +4,15 @@ use std::time::Duration;
 
 use hl_core::{BuildMode, StackConfig};
 
-use super::{DaemonContext, env};
+use super::DaemonContext;
 use crate::audit::{AuditEvent, AuditKind};
 use crate::clock::now_unix;
 use crate::deploy::{DeployOutcome, pinned_image};
 use crate::error::{DaemonError, DaemonResult};
 use crate::health::HealthStatus;
 use crate::state::{DeploymentRecord, TriggerSource};
+
+mod rollback;
 
 /// Delay between health probes inside the window.
 pub const HEALTH_POLL: Duration = Duration::from_secs(5);
@@ -28,9 +30,9 @@ impl DaemonContext {
         let lock = self.stack_lock(stack_name).await;
         let _guard = lock.lock().await;
         let stack = self.load_stack(stack_name).await?;
-        let _env_guard = self.with_vault_value(|vault| {
-            env::materialize_guarded(&self.layout, stack_name, &stack, Some(vault))
-        })??;
+        let _env_guard = self
+            .materialize_guarded_env_blocking(stack_name, &stack)
+            .await?;
 
         let prior = {
             let state = self.state.lock().await;
@@ -83,46 +85,6 @@ impl DaemonContext {
             .await?;
         self.revert_after_failure(stack_name, &stack, target, &health)
             .await
-    }
-
-    /// Reverts a stack to its previous recorded image after an operator request.
-    pub async fn rollback_stack(
-        &self,
-        stack_name: &str,
-        actor: &str,
-    ) -> DaemonResult<DeploymentRecord> {
-        let lock = self.stack_lock(stack_name).await;
-        let _guard = lock.lock().await;
-        let stack = self.load_stack(stack_name).await?;
-        let target = {
-            let state = self.state.lock().await;
-            state
-                .rollback_target(stack_name)
-                .or_else(|| state.previous_record(stack_name))
-                .cloned()
-        }
-        .ok_or_else(|| {
-            DaemonError::Ipc(format!(
-                "stack '{stack_name}' has no previous deployment to roll back to"
-            ))
-        })?;
-
-        let _env_guard = self.with_vault_value(|vault| {
-            env::materialize_guarded(&self.layout, stack_name, &stack, Some(vault))
-        })??;
-        let record = self.redeploy(stack_name, &stack, &target).await?;
-        self.audit.append(
-            &AuditEvent::new(
-                AuditKind::Rollback,
-                Some(stack_name.to_owned()),
-                format!(
-                    "manual rollback to {} digest {}",
-                    record.image, record.digest
-                ),
-            )
-            .with_actor(actor),
-        )?;
-        Ok(record)
     }
 
     pub(super) async fn load_stack(&self, stack_name: &str) -> DaemonResult<StackConfig> {
@@ -189,7 +151,7 @@ impl DaemonContext {
         Ok(record)
     }
 
-    async fn redeploy(
+    pub(super) async fn redeploy(
         &self,
         stack_name: &str,
         stack: &StackConfig,
