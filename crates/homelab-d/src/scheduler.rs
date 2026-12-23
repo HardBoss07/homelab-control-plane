@@ -105,13 +105,18 @@ fn unrecognized(schedule: &str) -> Duration {
 pub async fn reconcile_pass(context: &DaemonContext) -> DaemonResult<ReconcileSummary> {
     context.refresh_manifest().await;
     let manifest = context.manifest_snapshot().await;
-    let local_repaired = hl_ingress::reconcile_local(context.layout(), &manifest)?;
-    let runtime = context.cloudflare_snapshot(&manifest)?;
-    let tunnel_id = runtime.as_ref().map(|runtime| runtime.tunnel_id.clone());
-    let cloudflared_path = context.layout().cloudflared_config_path();
-    let cloudflared_before = std::fs::read_to_string(&cloudflared_path).ok();
-    hl_ingress::write_core_ingress(context.layout(), &manifest, tunnel_id.as_deref())?;
-    let cloudflared_changed = cloudflared_before != std::fs::read_to_string(&cloudflared_path).ok();
+    let (local_repaired, cloudflared_changed, runtime) = {
+        let _ingress_guard = context.ingress_lock().lock().await;
+        let local_repaired = hl_ingress::reconcile_local(context.layout(), &manifest)?;
+        let runtime = context.cloudflare_snapshot(&manifest)?;
+        let tunnel_id = runtime.as_ref().map(|runtime| runtime.tunnel_id.clone());
+        let cloudflared_path = context.layout().cloudflared_config_path();
+        let cloudflared_before = std::fs::read_to_string(&cloudflared_path).ok();
+        hl_ingress::write_core_ingress(context.layout(), &manifest, tunnel_id.as_deref())?;
+        let cloudflared_changed =
+            cloudflared_before != std::fs::read_to_string(&cloudflared_path).ok();
+        (local_repaired, cloudflared_changed, runtime)
+    };
     if cloudflared_changed {
         // cloudflared does not reload a local --config file, so recreate the
         // container after an atomic rename is observed.
@@ -170,6 +175,9 @@ pub async fn backup_pass(
     repository: String,
     password: Zeroizing<String>,
 ) -> DaemonResult<BackupReport> {
+    // Serialize against operator-triggered and pre-update backups so two
+    // runs never race the staging directory purge.
+    let _guard = context.backup_lock().lock().await;
     let credentials = BackupCredentials::new(repository, password.as_str().to_owned())?;
     let layout = context.layout().clone();
     let manifest = context.manifest_snapshot().await;

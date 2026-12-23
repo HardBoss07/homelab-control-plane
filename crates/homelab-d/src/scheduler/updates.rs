@@ -33,7 +33,7 @@ pub async fn update_pass(context: &DaemonContext) -> DaemonResult<Vec<UpdateOutc
             tracing::warn!(stack = name, %error, "failed to record scheduled update attempt");
             continue;
         }
-        match context.update_stack(name).await {
+        match context.update_stack(name, "scheduler").await {
             Ok(outcome) => outcomes.push(outcome),
             Err(error) => {
                 tracing::warn!(stack = name, %error, "scheduled image update failed");

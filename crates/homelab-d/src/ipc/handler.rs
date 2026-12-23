@@ -28,15 +28,16 @@ pub(super) async fn handle_request(
                 Err(error) => failed(error),
             }
         }
-        IpcRequest::UpdateStack { stack } => match context.update_stack(&stack).await {
+        IpcRequest::UpdateStack { stack } => match context.update_stack(&stack, "ipc").await {
             Ok(outcome) => IpcResponse::Updated { outcome },
             Err(error) => failed(error),
         },
-        IpcRequest::Rollback { stack, actor } => match context.rollback_stack(&stack, &actor).await
-        {
-            Ok(record) => IpcResponse::RolledBack { record },
-            Err(error) => failed(error),
-        },
+        IpcRequest::Rollback { stack, actor } => {
+            match context.rollback_stack(&stack, &actor, false).await {
+                Ok(record) => IpcResponse::RolledBack { record },
+                Err(error) => failed(error),
+            }
+        }
         IpcRequest::Backup => {
             let credentials = match context.backup_credentials_now().await {
                 Ok(Some(credentials)) => credentials,
