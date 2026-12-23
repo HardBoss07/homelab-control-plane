@@ -1,6 +1,7 @@
 //! Deterministic pre-backup hooks, Restic snapshots, and boot-after-restore orchestration.
 
 pub mod error;
+pub mod lock;
 pub mod restore;
 pub mod runner;
 pub mod runtime;
@@ -8,6 +9,7 @@ pub mod snapshot;
 pub mod verify;
 
 pub use error::{BackupError, BackupResult};
+pub use lock::{BackupLock, LOCK_WAIT_TIMEOUT, acquire_backup_lock};
 pub use restore::{
     RestoreReport, SAFETY_TAG, SnapshotInfo, bootstrap_restore, list_snapshots, restore_snapshot,
     restore_stack, safety_snapshot,

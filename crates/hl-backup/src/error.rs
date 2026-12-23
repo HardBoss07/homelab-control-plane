@@ -21,6 +21,9 @@ pub enum BackupError {
     #[error("backup credentials are missing: {0}")]
     MissingCredential(String),
 
+    #[error("another backup run still holds the lock {path}")]
+    BackupBusy { path: PathBuf },
+
     #[error("failed to read or write {path}: {source}")]
     Io {
         path: PathBuf,

@@ -5,6 +5,7 @@ use hl_core::{Manifest, PathLayout, atomic_write_secret};
 use zeroize::Zeroizing;
 
 use crate::error::{BackupError, BackupResult};
+use crate::lock::{LOCK_WAIT_TIMEOUT, acquire_backup_lock};
 use crate::runner::{CommandRunner, CommandSpec};
 
 mod env_parse;
@@ -60,6 +61,10 @@ pub fn run_backup(
     runner: &dyn CommandRunner,
 ) -> BackupResult<BackupReport> {
     layout.ensure_base_dirs()?;
+    // Every entry point (hl-cli, the web handler, the scheduler, and the
+    // update pre-backup) funnels through here, so the lockfile serializes
+    // staging purge across processes on top of any in-process mutex.
+    let _lock = acquire_backup_lock(layout, LOCK_WAIT_TIMEOUT)?;
     let mut stacks_hooked = Vec::new();
 
     for (stack, config) in &manifest.stacks {
