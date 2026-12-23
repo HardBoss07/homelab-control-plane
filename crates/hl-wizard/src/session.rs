@@ -125,4 +125,38 @@ impl WizardSession {
         let previous = self.steps()[self.next_step];
         Ok(StepOutcome::Advanced(Some(previous)))
     }
+
+    /// Compares two snapshots for full equality, including the in-memory
+    /// secret fields that serde skips when a session is journaled.
+    ///
+    /// The web console snapshots a session before building a step event and
+    /// compares the snapshot again before applying it. Serialized equality
+    /// alone misses a session whose skipped secrets changed while the event
+    /// was built, so the in-memory comparison closes that gap. The method
+    /// never consults the clock: `created_at` is fixed at session creation.
+    pub fn snapshot_matches(&self, other: &WizardSession) -> bool {
+        let serialized = match (serde_json::to_value(self), serde_json::to_value(other)) {
+            (Ok(left), Ok(right)) => left == right,
+            _ => false,
+        };
+        serialized && self.in_memory_secrets_match(other)
+    }
+
+    /// Compares the secret fields serde skips. Values are compared through
+    /// `Zeroizing` equality in memory and are never logged or copied.
+    fn in_memory_secrets_match(&self, other: &WizardSession) -> bool {
+        match (&self.data, &other.data) {
+            (FlowData::InitNode(left), FlowData::InitNode(right)) => {
+                left.tunnel_credentials == right.tunnel_credentials
+                    && left.cloudflare_credentials == right.cloudflare_credentials
+                    && left.totp_seed == right.totp_seed
+                    && left.admin_secrets == right.admin_secrets
+            }
+            (FlowData::AddStack(left), FlowData::AddStack(right)) => {
+                left.secrets == right.secrets
+                    && left.cloudflare_credentials == right.cloudflare_credentials
+            }
+            _ => false,
+        }
+    }
 }

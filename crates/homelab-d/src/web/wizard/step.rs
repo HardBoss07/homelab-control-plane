@@ -150,24 +150,54 @@ pub(crate) async fn submit(
         verify_cloudflare(&state.context, secrets).await?;
     }
     let needs_cloudflare = {
-        let mut guard = state.wizards.lock().await;
-        let engine = guard
-            .get_mut(&request.session_id, now_unix())
-            .ok_or_else(|| {
-                ApiError::not_found(format!(
-                    "wizard session '{}' is not active",
+        // Phase 1: validate the flow and snapshot the session under the
+        // lock, then release it. into_event may await network calls, so
+        // the engine lock must not be held across those awaits.
+        let session = {
+            let mut guard = state.wizards.lock().await;
+            let engine = guard
+                .get_mut(&request.session_id, now_unix())
+                .ok_or_else(|| ApiError::not_found(inactive_session(&request.session_id)))?;
+            if engine.session().flow_label() != expected {
+                return Err(ApiError::bad_request(
+                    "wizard session belongs to another flow",
+                ));
+            }
+            engine.session().clone()
+        };
+        // Phase 2: build the event outside the lock.
+        let (event, created_tunnel) = request.input.into_event(&state, &session).await?;
+        // Phase 3: apply under a fresh lock. The engine validates the
+        // pair and the Phase 1 snapshot rejects a session that changed
+        // while the event was built; a miss drops its secret entries.
+        let outcome = {
+            let mut guard = state.wizards.lock().await;
+            let Some(engine) = guard.get_mut(&request.session_id, now_unix()) else {
+                state.totp_seeds.lock().await.remove(&request.session_id);
+                state.admin_secrets.lock().await.remove(&request.session_id);
+                warn_orphaned(created_tunnel);
+                return Err(ApiError::not_found(inactive_session(&request.session_id)));
+            };
+            if !session.snapshot_matches(engine.session()) {
+                warn_orphaned(created_tunnel);
+                return Err(ApiError::bad_request(format!(
+                    "wizard session '{}' changed while the step was processed; resubmit it",
                     request.session_id
-                ))
-            })?;
-        if engine.session().flow_label() != expected {
-            return Err(ApiError::bad_request(
-                "wizard session belongs to another flow",
-            ));
-        }
-        let event = request.input.into_event(&state, engine).await?;
-        let outcome = state
-            .context
-            .with_vault_value(|vault| engine.apply(event, Some(vault)))??;
+                )));
+            }
+            let applied = state
+                .context
+                .with_vault_value(|vault| engine.apply(event, Some(vault)))
+                .map_err(ApiError::from)
+                .and_then(|inner| inner.map_err(ApiError::from));
+            match applied {
+                Ok(step) => step,
+                Err(error) => {
+                    warn_orphaned(created_tunnel);
+                    return Err(error);
+                }
+            }
+        };
         outcome == hl_wizard::StepOutcome::NeedsCloudflareCredentials
     };
     if !needs_cloudflare {
@@ -176,9 +206,24 @@ pub(crate) async fn submit(
     let mut guard = state.wizards.lock().await;
     let engine = guard
         .get_mut(&request.session_id, now_unix())
-        .ok_or_else(|| ApiError::not_found("wizard session expired"))?;
+        .ok_or_else(|| ApiError::not_found(inactive_session(&request.session_id)))?;
     let value = describe(&state, &request.session_id, engine, needs_cloudflare).await?;
     Ok(Json(value))
+}
+
+/// Shared message for a session that vanished between submit phases.
+fn inactive_session(session_id: &str) -> String {
+    format!("wizard session '{session_id}' is not active or expired")
+}
+
+/// Warns about a Cloudflare tunnel orphaned by a rejected wizard event.
+fn warn_orphaned(name: Option<String>) {
+    if let Some(name) = name {
+        tracing::warn!(
+            tunnel = %name,
+            "wizard event rejected after Cloudflare tunnel creation; remove the orphaned tunnel from the Cloudflare account"
+        );
+    }
 }
 
 async fn verify_cloudflare(

@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path as RoutePath, State};
 use hl_core::{DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY, DEFAULT_CF_ZONE_ID_KEY};
 use hl_ingress::CloudflareClient;
-use hl_wizard::WizardEngine;
+use hl_wizard::WizardSession;
 use serde_json::{Value, json};
 
 use crate::clock::now_unix;
@@ -26,7 +26,7 @@ pub(crate) async fn tunnel_list(
         let engine = guard
             .get_mut(&id, now_unix())
             .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
-        session_tunnel_client(engine, &state.context)?
+        session_tunnel_client(engine.session(), &state.context)?
     };
     let tunnels = client.list_tunnels().await.map_err(|error| {
         ApiError::bad_request(format!("Cloudflare tunnel list failed: {error}"))
@@ -41,11 +41,10 @@ pub(crate) async fn tunnel_list(
 /// Builds a Cloudflare client from the tunnel session's stored credentials,
 /// the same source `hl-cli` uses before creating or listing tunnels.
 pub(super) fn session_tunnel_client(
-    engine: &WizardEngine,
+    session: &WizardSession,
     context: &DaemonContext,
 ) -> Result<CloudflareClient, ApiError> {
-    let data = engine
-        .session()
+    let data = session
         .node_data()
         .ok_or_else(|| ApiError::bad_request("not an init-node wizard session"))?;
     let value = |key: &str| -> Result<String, ApiError> {
@@ -92,11 +91,10 @@ pub(super) fn validate_credentials(credentials_json: &str) -> Result<(), ApiErro
 
 /// Default tunnel name for create mode: the node name with a `-tunnel`
 /// suffix, mirroring the CLI fallback when no name is supplied.
-pub(super) fn default_tunnel_name(engine: &WizardEngine) -> String {
+pub(super) fn default_tunnel_name(session: &WizardSession) -> String {
     format!(
         "{}-tunnel",
-        engine
-            .session()
+        session
             .node_data()
             .and_then(|data| data.node_name.as_deref())
             .unwrap_or("homelab")

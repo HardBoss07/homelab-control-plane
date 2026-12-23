@@ -78,5 +78,7 @@ mod update;
 mod wizard;
 #[path = "web_console/wizard_master_key.rs"]
 mod wizard_master_key;
+#[path = "web_console/wizard_snapshot.rs"]
+mod wizard_snapshot;
 #[path = "web_console/wizard_totp.rs"]
 mod wizard_totp;

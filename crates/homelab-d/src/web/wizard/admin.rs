@@ -3,9 +3,10 @@
 //! The daemon runs unprivileged (`User=homelab`, `ProtectSystem=strict`,
 //! `NoNewPrivileges=true`), so it cannot create Restic repository directories
 //! or install systemd drop-ins the way `hl-cli` does with sudo. The
-//! AdminCredentials step shows the generated secrets once through sanitized
-//! details, and the console surfaces the exact host commands the operator
-//! must run for a local repository path.
+//! AdminCredentials step reveals the generated secrets through sanitized
+//! details; the pair is created once per session and re-shown on every
+//! re-render until commit, abort, or idle expiry. The console also surfaces
+//! the exact host commands the operator must run for a local repository path.
 
 use std::path::{Path, PathBuf};
 

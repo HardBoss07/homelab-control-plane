@@ -145,8 +145,9 @@ pub(super) async fn describe(
     }
 
     if step == Some(WizardStep::AdminCredentials) {
-        // Generated secrets are shown once through sanitized details and kept
-        // in memory until commit or abort; never dumped into step output.
+        // Generated secrets are revealed through sanitized details and kept
+        // in memory until commit, abort, or idle expiry; the same pair is
+        // re-shown on repeated describes and never dumped into step output.
         extra = admin::describe_admin_details(state, id).await?;
     }
 

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use hl_core::{GITHUB_WEBHOOK_SECRET_KEY, WEB_API_TOKEN_KEY};
-use hl_wizard::{WizardEngine, WizardEvent};
+use hl_wizard::{WizardEvent, WizardSession};
 
 use crate::clock::now_unix;
 use crate::web::{ApiError, WebState};
@@ -10,11 +10,15 @@ use super::super::{admin, tunnel};
 use super::StepInput;
 
 impl StepInput {
+    /// Builds the wizard event for this input. The second tuple element
+    /// names a Cloudflare tunnel created server side, so the caller can
+    /// warn about an orphaned tunnel if the event is later rejected.
     pub(crate) async fn into_event(
         self,
         state: &WebState,
-        engine: &WizardEngine,
-    ) -> Result<WizardEvent, ApiError> {
+        session: &WizardSession,
+    ) -> Result<(WizardEvent, Option<String>), ApiError> {
+        let mut created_tunnel = None;
         let event = match self {
             Self::HostPrerequisites { verified } => {
                 WizardEvent::HostPrerequisitesVerified { verified }
@@ -41,7 +45,7 @@ impl StepInput {
                     .totp_seeds
                     .lock()
                     .await
-                    .get_or_create(&engine.session().id, now_unix());
+                    .get_or_create(&session.id, now_unix());
                 WizardEvent::TotpEnrollment {
                     seed: seed.to_vec(),
                     verification_code: code,
@@ -76,7 +80,9 @@ impl StepInput {
                         if password.trim().is_empty() {
                             return Err(admin::missing_password(&trimmed, state.layout().root()));
                         }
-                        Some((trimmed, password.trim().to_owned()))
+                        // Preserve the operator's exact password: only the
+                        // empty check trims, the stored value does not.
+                        Some((trimmed, password))
                     }
                     _ => None,
                 };
@@ -84,7 +90,7 @@ impl StepInput {
                     .admin_secrets
                     .lock()
                     .await
-                    .get_or_create(&engine.session().id, now_unix());
+                    .get_or_create(&session.id, now_unix());
                 let mut event_secrets = BTreeMap::from([
                     (
                         WEB_API_TOKEN_KEY.to_owned(),
@@ -145,8 +151,7 @@ impl StepInput {
                 services,
                 published_port,
             } => {
-                let data = engine
-                    .session()
+                let data = session
                     .add_stack_data()
                     .ok_or_else(|| ApiError::bad_request("not an add-stack session"))?;
                 let inspected = hl_wizard::inspected(data, state.layout())?;
@@ -176,15 +181,19 @@ impl StepInput {
                 // Create mode builds the tunnel server-side from the
                 // session's Cloudflare credentials, exactly like the CLI.
                 super::TunnelMode::Create => {
-                    let client = tunnel::session_tunnel_client(engine, &state.context)?;
+                    let client = tunnel::session_tunnel_client(session, &state.context)?;
                     let name = if tunnel_name.trim().is_empty() {
-                        tunnel::default_tunnel_name(engine)
+                        tunnel::default_tunnel_name(session)
                     } else {
                         tunnel_name.trim().to_owned()
                     };
                     let created = client.create_tunnel(&name).await.map_err(|error| {
                         ApiError::bad_request(format!("Cloudflare tunnel create failed: {error}"))
                     })?;
+                    // Track the name so the caller can warn about an
+                    // orphaned tunnel if this event is rejected after
+                    // creation.
+                    created_tunnel = Some(name);
                     WizardEvent::TunnelConfigured {
                         tunnel_id: created.id,
                         credentials_json: created.credentials_json,
@@ -214,6 +223,6 @@ impl StepInput {
             },
             Self::Back => WizardEvent::Back,
         };
-        Ok(event)
+        Ok((event, created_tunnel))
     }
 }
