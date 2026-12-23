@@ -44,16 +44,18 @@ async fn web_cloudflare_setup_requires_three_keys_not_tunnel_id() -> Result<()> 
         "tunnel key leaked: {message}"
     );
 
-    // All three keys pass the local gate and reach live zone verification.
-    // A fake token can never succeed, but the failure must be a Cloudflare
-    // check error, never a missing CF_TUNNEL_ID complaint.
+    // All three keys pass the local gate and reach zone verification. An
+    // embedded control character fails HTTP header validation inside the
+    // client before any network call, so the check fails deterministically
+    // offline. The failure must be a Cloudflare check error, never a
+    // missing CF_TUNNEL_ID complaint.
     let (status, body) = submit(
         &app,
         "cf-web-01",
         json!({
             "step": "cloudflare-credentials",
             "secrets": {
-                "CF_API_TOKEN": "token",
+                "CF_API_TOKEN": "token\u{1}value",
                 "CF_ACCOUNT_ID": "account",
                 "CF_ZONE_ID": "zone",
             },
@@ -64,7 +66,7 @@ async fn web_cloudflare_setup_requires_three_keys_not_tunnel_id() -> Result<()> 
     let message = error_message(&body);
     assert!(
         message.contains("Cloudflare check failed"),
-        "no live check: {message}"
+        "the three-key gate passed but verification did not fail: {message}"
     );
     assert!(
         !message.contains("CF_TUNNEL_ID"),
