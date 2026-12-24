@@ -3,7 +3,7 @@
 use std::process::Command;
 
 use anyhow::{Context, Result};
-use hl_core::WEB_CONSOLE_PORT;
+use hl_core::{TAILSCALE_CIDR, WEB_CONSOLE_PORT};
 
 /// Tailscale mesh interface that carries operator console traffic.
 pub const MESH_INTERFACE: &str = "tailscale0";
@@ -31,6 +31,31 @@ pub fn webhook_rule() -> String {
 #[must_use]
 pub fn internal_console_rule() -> String {
     format!("ufw allow from {BRIDGE_POOL} to {BRIDGE_GATEWAY} port {WEB_CONSOLE_PORT} proto tcp")
+}
+
+/// Concise operator-facing summary of a managed rule: port, protocol, source,
+/// and purpose. Unknown commands are returned unchanged.
+#[must_use]
+pub fn rule_summary(rule: &str) -> String {
+    let trimmed = rule.trim().strip_prefix("sudo ").unwrap_or(rule.trim());
+    if trimmed == console_rule() {
+        format!(
+            "port {WEB_CONSOLE_PORT}/tcp from {MESH_INTERFACE} ({TAILSCALE_CIDR}); \
+             purpose: operator web console over Tailscale"
+        )
+    } else if trimmed == internal_console_rule() {
+        format!(
+            "port {WEB_CONSOLE_PORT}/tcp from {BRIDGE_POOL}; \
+             purpose: Traefik to internal console listener"
+        )
+    } else if trimmed == webhook_rule() {
+        format!(
+            "port {WEBHOOK_PORT}/tcp from {BRIDGE_POOL}; \
+             purpose: GitHub webhook listener via Docker bridge"
+        )
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 /// Parsed `ufw status` snapshot used by the prerequisite check.

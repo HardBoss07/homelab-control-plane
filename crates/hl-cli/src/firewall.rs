@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result};
-use hl_core::atomic_write_str;
+use hl_core::atomic_write_unmanaged;
 
 use crate::host_checks::is_root;
 use crate::prompts::Prompt;
@@ -17,7 +17,7 @@ pub mod ufw;
 pub use ufw::{
     BRIDGE_GATEWAY, BRIDGE_POOL, FirewallStatus, MESH_INTERFACE, WEBHOOK_PORT, console_allowed,
     console_rule, internal_console_allowed, internal_console_rule, missing_rules, parse_status,
-    ufw_installed, ufw_status, webhook_allowed, webhook_rule,
+    rule_summary, ufw_installed, ufw_status, webhook_allowed, webhook_rule,
 };
 
 /// Managed root that systemd already grants write access to.
@@ -107,7 +107,9 @@ fn create_dir(path: &str) -> Result<()> {
 }
 
 fn write_dropin(path: &str) -> Result<()> {
-    atomic_write_str(Path::new(RESTIC_DROPIN), &dropin_content(path))
+    // The drop-in lives outside the homelab root and must stay owned by the
+    // creating user; systemd reads it as root, so no service handoff applies.
+    atomic_write_unmanaged(Path::new(RESTIC_DROPIN), dropin_content(path).as_bytes())
         .map_err(|source| anyhow::anyhow!("failed to write {RESTIC_DROPIN}: {source}"))
 }
 
@@ -119,9 +121,10 @@ pub fn offer_rules(prompt: &mut dyn Prompt) -> Result<()> {
     }
     let Some(status) = ufw_status()? else {
         prompt.message("ufw status is unreadable; run these commands to protect the node:")?;
-        prompt.message(&format!("sudo {}", console_rule()))?;
-        prompt.message(&format!("sudo {}", internal_console_rule()))?;
-        prompt.message(&format!("sudo {}", webhook_rule()))?;
+        for rule in [console_rule(), internal_console_rule(), webhook_rule()] {
+            prompt.message(&format!("Rule: {}", rule_summary(&rule)))?;
+            prompt.message(&format!("sudo {rule}"))?;
+        }
         return Ok(());
     };
     if !status.active {
@@ -134,20 +137,21 @@ pub fn offer_rules(prompt: &mut dyn Prompt) -> Result<()> {
         return Ok(());
     }
     for rule in &missing {
-        prompt.message(&format!("Missing rule: {rule}"))?;
+        prompt.message(&format!("Missing firewall rule: {}", rule_summary(rule)))?;
     }
     if is_root() {
         if prompt.confirm("Add the missing firewall rules now?")? {
             for rule in &missing {
                 run_sh(rule)?;
+                prompt.message(&format!("Added firewall rule: {}", rule_summary(rule)))?;
             }
-            prompt.message("Firewall rules added.")?;
         } else {
             prompt.message("Skipped. Run the rules above manually to apply them.")?;
         }
     } else {
         prompt.message("Run these commands manually to apply them:")?;
         for rule in &missing {
+            prompt.message(&format!("Rule: {}", rule_summary(rule)))?;
             prompt.message(&format!("sudo {rule}"))?;
         }
     }
