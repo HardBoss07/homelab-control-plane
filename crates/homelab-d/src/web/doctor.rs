@@ -96,8 +96,10 @@ fn check_identity(layout: &PathLayout) -> Value {
                 );
             }
             // The mode verdict reuses the metadata inspected above, so the
-            // identity path is not stat-ed a second time.
-            match mode_verdict(&meta, &path, 0o600) {
+            // identity path is not stat-ed a second time. Credential modes
+            // are honored so systemd materialized credentials do not trip
+            // a false positive.
+            match identity_mode_verdict(&meta, &path) {
                 Ok(detail) => check_json("identity key", true, detail),
                 Err(detail) => check_json("identity key", false, detail),
             }
@@ -146,4 +148,58 @@ fn mode_verdict(
             path.display()
         ))
     }
+}
+
+/// Returns true when `path` lives under a systemd credential directory.
+///
+/// `$CREDENTIALS_DIRECTORY` is set by systemd for units that load
+/// credentials; `/run/credentials` covers the same layout when the variable
+/// is not visible to the calling process.
+fn is_credential_path(path: &std::path::Path) -> bool {
+    if let Some(directory) = std::env::var_os("CREDENTIALS_DIRECTORY") {
+        let directory = std::path::PathBuf::from(directory);
+        if path.starts_with(&directory) {
+            return true;
+        }
+    }
+    path.starts_with("/run/credentials")
+}
+
+/// Formats the identity mode verdict, honoring systemd credential modes.
+///
+/// systemd materializes `LoadCredentialEncrypted` files as root-owned `0400`
+/// or `0440`, so those modes pass under a credential directory. On-disk
+/// identity keys require strict `0600`. Any mode readable outside its owner
+/// is rejected everywhere.
+fn identity_mode_verdict(
+    meta: &std::fs::Metadata,
+    path: &std::path::Path,
+) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = meta.permissions().mode() & 0o777;
+    if mode & 0o007 != 0 {
+        return Err(format!(
+            "{} has mode {mode:04o}; identity keys must not be readable outside their owner",
+            path.display()
+        ));
+    }
+    if is_credential_path(path) {
+        if mode == 0o400 || mode == 0o440 {
+            return Ok(format!(
+                "{} has systemd credential mode {mode:04o}",
+                path.display()
+            ));
+        }
+        return Err(format!(
+            "{} has mode {mode:04o}, expected 0400 or 0440 in a credential directory",
+            path.display()
+        ));
+    }
+    if mode == 0o600 {
+        return Ok(format!("{} has mode {mode:04o}", path.display()));
+    }
+    Err(format!(
+        "{} has mode {mode:04o}, expected 0600",
+        path.display()
+    ))
 }
