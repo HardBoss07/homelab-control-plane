@@ -19,6 +19,7 @@ pub struct ContainerMetrics {
     pub image: Option<String>,
     pub image_digest: Option<String>,
     pub started_at: Option<String>,
+    pub exit_code: Option<i64>,
     pub cpu_percent: f64,
     pub memory_bytes: u64,
 }
@@ -50,9 +51,12 @@ impl DockerEngine {
     }
 
     /// Ensures the shared external network exists before stacks attach to it.
-    pub async fn ensure_proxy_network(&self, name: &str) -> DockerResult<()> {
+    ///
+    /// Returns the created network ID when a new network was created, or
+    /// `None` when the network already existed.
+    pub async fn ensure_proxy_network(&self, name: &str) -> DockerResult<Option<String>> {
         if self.network_exists(name).await? {
-            return Ok(());
+            return Ok(None);
         }
 
         let options = CreateNetworkOptions::<String> {
@@ -61,12 +65,12 @@ impl DockerEngine {
             check_duplicate: true,
             ..Default::default()
         };
-        self.docker.create_network(options).await?;
-        Ok(())
+        let created = self.docker.create_network(options).await?;
+        Ok(Some(created.id))
     }
 
     /// Ensures the default `proxy-net` network exists.
-    pub async fn ensure_default_proxy_network(&self) -> DockerResult<()> {
+    pub async fn ensure_default_proxy_network(&self) -> DockerResult<Option<String>> {
         self.ensure_proxy_network(PROXY_NETWORK).await
     }
 
@@ -142,6 +146,7 @@ impl DockerEngine {
             image,
             image_digest,
             started_at: state.started_at,
+            exit_code: state.exit_code,
             cpu_percent: stats.as_ref().map(cpu_percent).unwrap_or(0.0),
             memory_bytes: stats
                 .as_ref()
