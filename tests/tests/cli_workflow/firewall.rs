@@ -6,8 +6,8 @@
 use hl_cli::firewall::{
     BRIDGE_GATEWAY, BRIDGE_POOL, MANAGED_ROOT, MESH_INTERFACE, RESTIC_DROPIN, WEBHOOK_PORT,
     console_allowed, console_rule, dropin_content, internal_console_allowed, internal_console_rule,
-    local_path, missing_rules, needs_dropin, parse_status, prepare_commands, webhook_allowed,
-    webhook_rule,
+    local_path, missing_rules, needs_dropin, parse_status, prepare_commands, rule_summary,
+    webhook_allowed, webhook_rule,
 };
 
 const ACTIVE_STATUS: &str = "\
@@ -48,6 +48,22 @@ fn rule_commands_match_documented_manual_workarounds() {
     assert!(internal_console_rule().contains(BRIDGE_GATEWAY));
     assert!(internal_console_rule().contains(BRIDGE_POOL));
     assert!(internal_console_rule().contains("8443"));
+}
+
+#[test]
+fn rule_summaries_name_port_source_protocol_and_purpose() {
+    let console = rule_summary(&console_rule());
+    assert!(console.contains("8443/tcp"), "{console}");
+    assert!(console.contains(MESH_INTERFACE), "{console}");
+    assert!(console.contains("purpose:"), "{console}");
+    let webhook = rule_summary(&webhook_rule());
+    assert!(webhook.contains("8787/tcp"), "{webhook}");
+    assert!(webhook.contains(BRIDGE_POOL), "{webhook}");
+    assert!(webhook.contains("purpose:"), "{webhook}");
+    let internal = rule_summary(&internal_console_rule());
+    assert!(internal.contains("8443/tcp"), "{internal}");
+    assert!(internal.contains(BRIDGE_POOL), "{internal}");
+    assert!(internal.contains("purpose:"), "{internal}");
 }
 
 #[test]

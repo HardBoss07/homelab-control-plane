@@ -33,15 +33,11 @@ async fn preset_volume_prefills_uid_and_gid_defaults() -> Result<()> {
     add::run(layout, &mut prompt).await?;
 
     assert_eq!(
-        prompt.default_for(
-            "Optional UID for nextcloud:/var/www/html (Enter to keep default, clear to omit)"
-        ),
+        prompt.default_for("UID for nextcloud:/var/www/html"),
         Some("33".to_owned())
     );
     assert_eq!(
-        prompt.default_for(
-            "Optional GID for nextcloud:/var/www/html (Enter to keep default, clear to omit)"
-        ),
+        prompt.default_for("GID for nextcloud:/var/www/html"),
         Some("33".to_owned())
     );
 
@@ -84,15 +80,11 @@ async fn multi_service_preset_prefills_uid_and_gid_per_service() -> Result<()> {
     add::run(layout, &mut prompt).await?;
 
     assert_eq!(
-        prompt.default_for(
-            "Optional UID for nextcloud_db:/var/lib/mysql (Enter to keep default, clear to omit)"
-        ),
+        prompt.default_for("UID for nextcloud_db:/var/lib/mysql"),
         Some("999".to_owned())
     );
     assert_eq!(
-        prompt.default_for(
-            "Optional GID for nextcloud_db:/var/lib/mysql (Enter to keep default, clear to omit)"
-        ),
+        prompt.default_for("GID for nextcloud_db:/var/lib/mysql"),
         Some("999".to_owned())
     );
 
@@ -145,11 +137,11 @@ async fn local_dockerfile_user_prefills_uid_and_gid_defaults() -> Result<()> {
     add::run(layout, &mut prompt).await?;
 
     assert_eq!(
-        prompt.default_for("Optional UID for app:/data (Enter to keep default, clear to omit)"),
+        prompt.default_for("UID for app:/data"),
         Some("1000".to_owned())
     );
     assert_eq!(
-        prompt.default_for("Optional GID for app:/data (Enter to keep default, clear to omit)"),
+        prompt.default_for("GID for app:/data"),
         Some("1000".to_owned())
     );
 

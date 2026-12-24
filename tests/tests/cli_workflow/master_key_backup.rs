@@ -27,6 +27,7 @@ async fn run_step(
         prompt,
         layout,
         &NodeInitData::default(),
+        false,
     )
     .await
 }
@@ -90,9 +91,14 @@ async fn totp_enrollment_prints_uri_and_qr_before_verification() -> Result<()> {
     // inspected without inventing a real authenticator code.
     let mut prompt = ScriptedPrompt::new(vec![Reply::Confirm(true)]);
 
-    let result =
-        hl_cli::wizard::init::next_event(WizardStep::TotpEnrollment, &mut prompt, layout, &data)
-            .await;
+    let result = hl_cli::wizard::init::next_event(
+        WizardStep::TotpEnrollment,
+        &mut prompt,
+        layout,
+        &data,
+        false,
+    )
+    .await;
     assert!(
         result.is_err(),
         "the step must keep prompting until a valid verification code is entered"

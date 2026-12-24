@@ -2,16 +2,26 @@
 
 #[path = "cli_workflow/activation.rs"]
 mod activation;
+#[path = "cli_workflow/backup_hook.rs"]
+mod backup_hook;
 #[path = "cli_workflow/common.rs"]
 mod common;
 #[path = "cli_workflow/contract.rs"]
 mod contract;
 #[path = "cli_workflow/doctor.rs"]
 mod doctor;
+#[path = "cli_workflow/doctor_diagnostics.rs"]
+mod doctor_diagnostics;
+#[path = "cli_workflow/doctor_host.rs"]
+mod doctor_host;
 #[path = "cli_workflow/firewall.rs"]
 mod firewall;
 #[path = "cli_workflow/flows.rs"]
 mod flows;
+#[path = "cli_workflow/health_summary.rs"]
+mod health_summary;
+#[path = "cli_workflow/ingress_sync.rs"]
+mod ingress_sync;
 #[path = "cli_workflow/init.rs"]
 mod init;
 #[path = "cli_workflow/lifecycle.rs"]
@@ -22,6 +32,8 @@ mod master_key_backup;
 mod prefill;
 #[path = "cli_workflow/preset_secrets.rs"]
 mod preset_secrets;
+#[path = "cli_workflow/restic_prehook.rs"]
+mod restic_prehook;
 #[path = "cli_workflow/restore.rs"]
 mod restore;
 #[path = "cli_workflow/secrets.rs"]
