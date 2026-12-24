@@ -50,12 +50,12 @@ pub fn run_backup_command(layout: &PathLayout, prompt: &mut dyn Prompt) -> Resul
 /// Exports `config/` and `secrets/` into a passphrase-encrypted recovery bundle.
 pub fn export_bundle(layout: &PathLayout, prompt: &mut dyn Prompt, output: &Path) -> Result<()> {
     let identity = load_identity(layout)?;
-    let passphrase = prompt.password("Recovery bundle passphrase")?;
-    let confirmation = prompt.password("Repeat the recovery bundle passphrase")?;
+    let passphrase = prompt.password("Recovery bundle passphrase (input hidden)")?;
+    let confirmation = prompt.password("Repeat passphrase (input hidden)")?;
     if passphrase != confirmation {
         bail!("passphrases do not match");
     }
-    let code = prompt.text("Current TOTP code", None)?;
+    let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
     export_recovery_bundle(
         layout,
         &identity,
@@ -78,9 +78,9 @@ pub async fn bootstrap(
     bundle: &Path,
     snapshot: Option<&str>,
 ) -> Result<()> {
-    let passphrase = prompt.password("Recovery bundle passphrase")?;
-    let code = prompt.text("Current TOTP code", None)?;
-    let secret_key = prompt.password("age identity secret key from your offline backup")?;
+    let passphrase = prompt.password("Recovery bundle passphrase (input hidden)")?;
+    let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
+    let secret_key = prompt.password("Age identity secret key (AGE-SECRET-KEY-1...)")?;
     let identity = VaultIdentity::from_secret_key(secret_key.trim())
         .context("the supplied age identity secret key is invalid")?;
 
@@ -98,11 +98,21 @@ pub async fn bootstrap(
     let manifest = read_manifest(layout)?;
     let vault = hl_secrets::load_vault(layout, &identity).context("failed to decrypt the vault")?;
     restore_core_ingress(layout, &manifest, &vault)?;
+    // Re-push the restored manifest-derived ingress so remote tunnel, DNS,
+    // and Access state matches the recovered local files. A vault without
+    // Cloudflare credentials skips the remote stages cleanly.
+    crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, true).await?;
     let engine = DockerEngine::connect_local()
         .context("failed to connect to the Docker Engine for bootstrap")?;
-    engine
+    if let Some(id) = engine
         .ensure_proxy_network(&manifest.node.proxy_network)
-        .await?;
+        .await?
+    {
+        prompt.message(&format!(
+            "Created Docker network '{}' (id {}).",
+            manifest.node.proxy_network, id
+        ))?;
+    }
 
     let policy = manifest
         .backup

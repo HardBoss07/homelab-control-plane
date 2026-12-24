@@ -83,9 +83,15 @@ pub async fn run_rollback(
     let _env_guard = hl_secrets::StackEnvGuard::new(layout.clone(), stack.to_owned());
 
     let engine = DockerEngine::connect_local()?;
-    engine
+    if let Some(id) = engine
         .ensure_proxy_network(&manifest.node.proxy_network)
-        .await?;
+        .await?
+    {
+        prompt.message(&format!(
+            "Created Docker network '{}' (id {}).",
+            manifest.node.proxy_network, id
+        ))?;
+    }
     let standalone = matches!(
         choose_strategy(layout, stack, &reverted),
         ComposeStrategy::Standalone

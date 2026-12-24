@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use hl_core::{BYTES_PER_MIB, Manifest, PathLayout};
-use hl_docker::DockerEngine;
+use hl_docker::{ContainerMetrics, DockerEngine};
 use hl_ingress::{DriftStatus, check_local_drift};
 
 use crate::prompts::Prompt;
@@ -56,18 +56,41 @@ pub async fn print_health_summary(
             }
             Ok(metrics) => {
                 for metric in metrics {
-                    prompt.message(&format!(
-                        "  {}: {} health={} cpu={:.1}% mem={} MiB",
-                        metric.name,
-                        metric.status,
-                        metric.health.as_deref().unwrap_or("none"),
-                        metric.cpu_percent,
-                        metric.memory_bytes / BYTES_PER_MIB
-                    ))?;
+                    prompt.message(&format_metric(&metric))?;
                 }
             }
             Err(error) => prompt.message(&format!("  {name}: {error}"))?,
         }
     }
     Ok(())
+}
+
+/// Formats one container status line, including exit codes and health context.
+#[must_use]
+pub fn format_metric(metric: &ContainerMetrics) -> String {
+    let status = if metric.status == "exited" {
+        let code = metric
+            .exit_code
+            .map_or_else(|| "unknown".to_owned(), |value| value.to_string());
+        let verdict = if metric.exit_code == Some(0) {
+            "OK"
+        } else {
+            "FAILED"
+        };
+        format!("exited ({code}) {verdict}")
+    } else {
+        metric.status.clone()
+    };
+    let health = match metric.health.as_deref() {
+        Some(value) => format!("health={value}"),
+        None => "health=none (no Docker HEALTHCHECK configured)".to_owned(),
+    };
+    format!(
+        "  {}: {} {} cpu={:.1}% mem={} MiB",
+        metric.name,
+        status,
+        health,
+        metric.cpu_percent,
+        metric.memory_bytes / BYTES_PER_MIB
+    )
 }
