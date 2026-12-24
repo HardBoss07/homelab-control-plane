@@ -26,6 +26,21 @@ pub const GITHUB_WEBHOOK_SECRET_KEY: &str = "GITHUB_WEBHOOK_SECRET";
 /// Vault key name holding the operator web console API token.
 pub const WEB_API_TOKEN_KEY: &str = "WEB_API_TOKEN";
 
+/// Compose project name of the core ingress stack.
+pub const CORE_INGRESS_PROJECT: &str = "core-ingress";
+/// Service name of the Traefik container in the core ingress project.
+pub const CORE_INGRESS_TRAEFIK_SERVICE: &str = "traefik";
+/// Service name of the cloudflared container in the core ingress project.
+pub const CORE_INGRESS_CLOUDFLARED_SERVICE: &str = "cloudflared";
+/// Recommended Linux UDP receive buffer size for cloudflared QUIC, in KiB.
+pub const QUIC_UDP_RMEM_MAX_KIB: u64 = 7168;
+
+/// Returns the Compose-created container name for one core ingress service.
+#[must_use]
+pub fn core_ingress_container_name(service: &str) -> String {
+    format!("{CORE_INGRESS_PROJECT}-{service}-1")
+}
+
 /// Name of the service account that owns the control plane runtime files.
 pub const HOMELAB_USER: &str = "homelab";
 

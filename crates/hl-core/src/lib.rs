@@ -7,22 +7,28 @@ pub mod git;
 pub mod host;
 pub mod layout;
 pub mod manifest;
+pub mod ownership;
 pub mod rolling_tail;
 pub mod safe_open;
 pub mod validation;
 
 pub use constants::{
     BYTES_PER_GIB, BYTES_PER_MIB, COMPOSE_OVERRIDE_FILE_NAME, COMPOSE_STANDALONE_FILE_NAME,
-    COMPOSE_UP_FLAGS, DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY,
+    COMPOSE_UP_FLAGS, CORE_INGRESS_CLOUDFLARED_SERVICE, CORE_INGRESS_PROJECT,
+    CORE_INGRESS_TRAEFIK_SERVICE, DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY,
     DEFAULT_CF_TUNNEL_ID_KEY, DEFAULT_CF_ZONE_ID_KEY, DEFAULT_LOG_LINES, GITHUB_WEBHOOK_SECRET_KEY,
     HOMELAB_USER, JOURNAL_ARCHIVE_SUFFIX, JOURNAL_FILE_NAME, JOURNAL_MAX_BYTES, MAX_LOG_LINES,
     MAX_LOG_SEARCH_LEN, MAX_LOG_WINDOW_LEN, MIN_LOG_WINDOW_LEN, MIN_REDACTABLE_SECRET_LEN,
-    PROXY_NETWORK, RANDOM_ID_BYTES, SEVERITY_COLUMN_WIDTH, SHALLOW_CLONE_DEPTH, STACK_COLUMN_WIDTH,
-    TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
-    WEB_API_TOKEN_KEY, WEB_CONSOLE_PORT,
+    PROXY_NETWORK, QUIC_UDP_RMEM_MAX_KIB, RANDOM_ID_BYTES, SEVERITY_COLUMN_WIDTH,
+    SHALLOW_CLONE_DEPTH, STACK_COLUMN_WIDTH, TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET,
+    TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN, WEB_API_TOKEN_KEY, WEB_CONSOLE_PORT,
+    core_ingress_container_name,
 };
 pub use error::CoreError;
-pub use fs_atomic::{atomic_write, atomic_write_secret, atomic_write_str, sha256_hex};
+pub use fs_atomic::{
+    atomic_write, atomic_write_secret, atomic_write_secret_unmanaged, atomic_write_str,
+    atomic_write_unmanaged, sha256_hex,
+};
 pub use git::{is_object_id, validate_revision};
 pub use host::{process_is_root, user_uid_gid};
 pub use layout::{
@@ -37,5 +43,6 @@ pub use manifest::stack::{
 pub use manifest::{
     BackupConfig, DEFAULT_RECONCILE_INTERVAL_SECS, IngressConfig, NodeConfig, is_valid_stack_name,
 };
+pub use ownership::{chown_handoff, create_dir_handoff, handoff_owner, handoff_tree};
 pub use rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
 pub use safe_open::open_no_follow;
