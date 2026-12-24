@@ -59,7 +59,11 @@ pub fn offer_init_resume(
 }
 
 /// Resumes any pending wizard session and commits it on completion.
-pub async fn resume(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+pub async fn resume(
+    layout: &PathLayout,
+    prompt: &mut dyn Prompt,
+    allow_external_restic: bool,
+) -> Result<()> {
     let pending = list_pending_transactions(layout)?;
     if pending.is_empty() {
         prompt.message("No interrupted wizard sessions were found.")?;
@@ -78,13 +82,27 @@ pub async fn resume(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> 
     let identity = load_identity(layout)?;
 
     let mut engine = WizardEngine::resume(layout.clone(), &transaction.path)?;
+    if let Some(repository) = engine
+        .session()
+        .node_data()
+        .and_then(|data| data.restic_repository.as_deref())
+    {
+        crate::commands::init::preflight_saved_restic(layout, repository, allow_external_restic)?;
+    }
     let vault = if engine.session().add_stack_data().is_some() {
         load_vault_optional(layout)?
     } else {
         VaultData::new()
     };
     let vault_ref = engine.session().add_stack_data().map(|_| &vault);
-    wizard::drive(&mut engine, layout, prompt, vault_ref).await?;
+    wizard::drive(
+        &mut engine,
+        layout,
+        prompt,
+        vault_ref,
+        allow_external_restic,
+    )
+    .await?;
     engine.commit(&identity)?;
     prompt.message("Resumed session committed.")?;
     Ok(())

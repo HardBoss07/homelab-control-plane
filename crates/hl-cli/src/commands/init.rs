@@ -1,3 +1,6 @@
+mod preflight;
+mod restic;
+
 use anyhow::{Result, bail};
 use hl_core::PathLayout;
 use hl_secrets::VaultIdentity;
@@ -10,6 +13,8 @@ use crate::service_activation;
 use crate::util::{new_session_id, now_unix, read_manifest};
 use crate::wizard;
 
+pub use restic::{preflight_restic_root, preflight_saved_restic, prompt_restic_repository};
+
 /// Runs the guided node initialization flow and commits the manifest and vault.
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     if !prompt.is_interactive() {
@@ -18,13 +23,21 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
              TOTP enrollment, and admin credentials, so it must run in a terminal"
         );
     }
+    preflight::check_init_access(layout)?;
     if let Some(transaction) = crate::commands::session::offer_init_resume(layout, prompt)? {
+        if let Some(repository) = transaction
+            .session
+            .node_data()
+            .and_then(|data| data.restic_repository.as_deref())
+        {
+            preflight_saved_restic(layout, repository, false)?;
+        }
         layout.ensure_base_dirs()?;
-        let identity = ensure_identity(layout, prompt)?;
+        let identity = ensure_identity(layout, prompt, true)?;
         let mut engine = WizardEngine::resume(layout.clone(), &transaction.path)?;
-        wizard::drive(&mut engine, layout, prompt, None).await?;
+        wizard::drive(&mut engine, layout, prompt, None, false).await?;
         engine.commit(&identity)?;
-        return finish(layout, &identity, prompt);
+        return finish(layout, &identity, prompt).await;
     }
 
     if layout.manifest_path().is_file() {
@@ -40,25 +53,33 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         )?;
     }
 
-    let identity = ensure_identity(layout, prompt)?;
+    let identity = ensure_identity(layout, prompt, false)?;
     let mut engine = WizardEngine::start_init(layout.clone(), new_session_id("init"), now_unix())?;
-    wizard::drive(&mut engine, layout, prompt, None).await?;
+    wizard::drive(&mut engine, layout, prompt, None, false).await?;
     engine.commit(&identity)?;
-    finish(layout, &identity, prompt)
+    finish(layout, &identity, prompt).await
 }
 
-fn ensure_identity(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<VaultIdentity> {
-    if identity_exists(layout) {
+/// Loads a saved age identity when resuming; otherwise creates a fresh one.
+pub fn ensure_identity(
+    layout: &PathLayout,
+    prompt: &mut dyn Prompt,
+    resumed: bool,
+) -> Result<VaultIdentity> {
+    if resumed && identity_exists(layout) {
         prompt.message("Reusing the age identity saved by a previous attempt.")?;
-        load_identity(layout)
-    } else {
-        let identity = hl_secrets::vault_identity();
-        save_identity(layout, &identity)?;
-        Ok(identity)
+        return load_identity(layout);
     }
+    let identity = hl_secrets::vault_identity();
+    save_identity(layout, &identity)?;
+    Ok(identity)
 }
 
-fn finish(layout: &PathLayout, identity: &VaultIdentity, prompt: &mut dyn Prompt) -> Result<()> {
+async fn finish(
+    layout: &PathLayout,
+    identity: &VaultIdentity,
+    prompt: &mut dyn Prompt,
+) -> Result<()> {
     let manifest = read_manifest(layout)?;
     let vault = hl_secrets::load_vault(layout, identity)?;
     hl_ingress::finalize_core_ingress(layout, &manifest, &vault)?;
@@ -66,6 +87,8 @@ fn finish(layout: &PathLayout, identity: &VaultIdentity, prompt: &mut dyn Prompt
     if is_root() {
         chown_homelab_root()?;
     }
+    // Push the freshly committed manifest-derived ingress to Cloudflare.
+    crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, false).await?;
 
     prompt.message(&format!(
         "Node initialized. Vault recipient: {}",

@@ -22,7 +22,11 @@ pub enum CliCommand {
     /// Onboard a stack with the guided multiple-choice wizard.
     Add,
     /// Resume an interrupted wizard session.
-    Resume,
+    Resume {
+        /// Allow a Restic repository path outside the managed backup root.
+        #[arg(long)]
+        allow_external_restic: bool,
+    },
     /// Discard a pending `.wizard.tmp` session.
     Discard,
     /// Reconcile compose files, secrets, and ingress, then start stacks.
@@ -95,7 +99,7 @@ pub enum CliCommand {
         #[arg(long, default_value = "homelab-recovery.age")]
         output: PathBuf,
     },
-    /// Import a recovery bundle and boot stacks in dependency order.
+    /// Restore a node from an encrypted recovery bundle.
     Bootstrap {
         /// Encrypted recovery bundle path.
         #[arg(long, default_value = "homelab-recovery.age")]
