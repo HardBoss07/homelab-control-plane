@@ -16,6 +16,8 @@ mod plan_error;
 mod reconcile;
 #[path = "ingress_workflow/static_write.rs"]
 mod static_write;
+#[path = "ingress_workflow/sync.rs"]
+mod sync;
 #[path = "ingress_workflow/timeouts.rs"]
 mod timeouts;
 #[path = "ingress_workflow/tunnel.rs"]

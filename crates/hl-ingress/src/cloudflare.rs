@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use hl_core::{Exposure, Manifest};
 use serde::{Deserialize, Serialize};
@@ -92,8 +94,16 @@ pub trait IngressProvider: Send + Sync {
 }
 
 /// Compiles public and Zero Trust routes into tunnel rules, DNS records, and Access apps.
+///
+/// Hostnames are deduplicated across all stacks: the first route in
+/// deterministic order (stacks sorted by name, then route order, then the
+/// admin host) wins, so a hostname never appears twice in the tunnel config.
+/// The `http_status:404` catch-all rule is always appended exactly once at
+/// the end.
 #[must_use]
 pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
+    let mut seen_hosts = BTreeSet::new();
+    let mut seen_domains = BTreeSet::new();
     let mut rules = Vec::new();
     let mut dns = Vec::new();
     let mut access = Vec::new();
@@ -107,9 +117,12 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
                 continue;
             }
             let hostname = route.hostname(&manifest.node.domain);
+            if !seen_hosts.insert(hostname.clone()) {
+                continue;
+            }
             rules.push(TunnelRule::traefik_https(hostname.clone()));
             dns.push(DnsRecord::tunnel_cname(hostname.clone(), tunnel_id));
-            if route.exposure == Exposure::ZeroTrust {
+            if route.exposure == Exposure::ZeroTrust && seen_domains.insert(hostname.clone()) {
                 access.push(AccessPolicy {
                     name: format!("{MANAGED_ACCESS_APP_PREFIX}{stack_name}-{index}-{hostname}"),
                     domain: hostname,
@@ -120,7 +133,15 @@ pub fn plan_ingress(manifest: &Manifest, tunnel_id: &str) -> DesiredIngress {
         }
     }
 
-    admin::push_admin_ingress(manifest, tunnel_id, &mut rules, &mut dns, &mut access);
+    admin::push_admin_ingress(
+        manifest,
+        tunnel_id,
+        &mut rules,
+        &mut dns,
+        &mut access,
+        &mut seen_hosts,
+        &mut seen_domains,
+    );
 
     rules.push(TunnelRule {
         hostname: None,
