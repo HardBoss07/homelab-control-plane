@@ -45,7 +45,7 @@ impl WizardStep {
             Self::ExposureTier => "Exposure tier",
             Self::ScopedSecrets => "Scoped secrets",
             Self::VolumeMapping => "Volume mapping",
-            Self::BackupHook => "Database backup hook",
+            Self::BackupHook => "Database dump pre-hook",
             Self::DeploymentOptions => "Deployment options",
         }
     }

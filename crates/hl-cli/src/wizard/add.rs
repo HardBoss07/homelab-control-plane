@@ -5,8 +5,10 @@ use hl_wizard::{AddStackData, WizardEvent, WizardStep};
 
 use crate::prompts::Prompt;
 
+mod backup;
 mod secrets;
 mod volumes;
+pub use backup::validate_backup_hook;
 
 /// Converts the current add-stack step into a wizard event after prompting the user.
 pub fn next_event(
@@ -21,16 +23,10 @@ pub fn next_event(
         WizardStep::ExposureTier => exposure_selected(prompt),
         WizardStep::ScopedSecrets => secrets::scoped_secrets(data, layout, prompt),
         WizardStep::VolumeMapping => volumes::volume_mapping(data, layout, prompt),
-        WizardStep::BackupHook => {
-            let raw = prompt.text("Database dump pre-hook (blank to skip)", None)?;
-            let hook = raw.trim();
-            Ok(WizardEvent::BackupHookSelected {
-                hook: (!hook.is_empty()).then(|| hook.to_owned()),
-            })
-        }
+        WizardStep::BackupHook => backup::backup_hook_selected(data, layout, prompt),
         WizardStep::DeploymentOptions => {
             let branch = if data.source_type == Some(SourceType::Git) {
-                let raw = prompt.text("Git branch", Some("main"))?;
+                let raw = prompt.text("Git branch (default main)", Some("main"))?;
                 let branch = raw.trim();
                 Some((if branch.is_empty() { "main" } else { branch }).to_owned())
             } else {
@@ -53,7 +49,7 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
         1 => SourceType::Preset,
         _ => SourceType::Image,
     };
-    let stack_name = prompt.text("Stack name", None)?;
+    let stack_name = prompt.text("Stack name (for example nextcloud)", None)?;
     let location = match source_type {
         SourceType::Preset => {
             let entries = hl_inspect::preset_catalog(&layout.presets_dir())?;
@@ -68,8 +64,11 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
                 .cloned()
                 .context("selected preset was not in the preset catalog")?
         }
-        SourceType::Git => prompt.text("Git repository URL", None)?,
-        SourceType::Image => prompt.text("Container image reference", None)?,
+        SourceType::Git => prompt.text(
+            "Git repository URL (for example https://github.com/acme/app)",
+            None,
+        )?,
+        SourceType::Image => prompt.text("Container image (for example nginx:latest)", None)?,
     };
     let build_mode = match source_type {
         SourceType::Git => {
@@ -116,17 +115,33 @@ fn service_selected(
 fn choose_port(inspected: &InspectedSource, prompt: &mut dyn Prompt) -> Result<u16> {
     let ports = inspected.all_ports();
     if ports.is_empty() {
+        prompt.message(
+            "No container port was declared. Enter a customizable port (default 8080); \
+             it only sets the Traefik backend target, not the container.",
+        )?;
         let raw = prompt.text(
-            "Container port exposed by the selected service",
+            "Internal container port (behind Traefik on proxy-net, no host port conflict)",
             Some("8080"),
         )?;
         return raw
             .trim()
             .parse::<u16>()
-            .context("published port must be a number between 1 and 65535");
+            .context("port must be a number between 1 and 65535");
     }
+    let kind = if ports.len() == 1 {
+        "one fixed port from the inspected source (not customizable here)"
+    } else {
+        "recommended ports from the inspected source; choose one"
+    };
+    prompt.message(&format!(
+        "Discovered container port: {kind}. It only sets the Traefik backend \
+         target; it does not reconfigure the container."
+    ))?;
     let options = ports.iter().map(u16::to_string).collect::<Vec<_>>();
-    let index = prompt.select("Published container port", &options)?;
+    let index = prompt.select(
+        "Internal container port (behind Traefik on proxy-net, no host port conflict)",
+        &options,
+    )?;
     ports
         .get(index)
         .copied()
@@ -149,7 +164,7 @@ fn exposure_selected(prompt: &mut dyn Prompt) -> Result<WizardEvent> {
     let subdomain = if exposure == Exposure::Internal {
         String::new()
     } else {
-        prompt.text("Subdomain (without the root domain)", None)?
+        prompt.text("Subdomain without root domain (for example media)", None)?
     };
     Ok(WizardEvent::ExposureSelected {
         exposure,

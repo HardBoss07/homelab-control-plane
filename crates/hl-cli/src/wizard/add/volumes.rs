@@ -36,21 +36,24 @@ pub(super) fn volume_mapping(
             continue;
         };
         let (default_uid, default_gid) = volume_defaults(data, layout, &inspected, service, target);
+        let default_note = if default_uid.is_some() {
+            "Press Enter to keep the preset default or clear to omit."
+        } else {
+            "Leave blank to omit the ownership mapping."
+        };
+        prompt.message(&format!(
+            "Ownership for {service}:{target}: 33 = www-data (web), 999 = mysql \
+             (database), 1000 = regular user. {default_note}"
+        ))?;
         let uid = prompt_optional_u32(
             prompt,
-            &format!(
-                "Optional UID for {service}:{target} {}",
-                default_hint(default_uid)
-            ),
+            &format!("UID for {service}:{target} {}", default_hint(default_uid)),
             default_uid,
         )?;
         let gid = if uid.is_some() {
             prompt_optional_u32(
                 prompt,
-                &format!(
-                    "Optional GID for {service}:{target} {}",
-                    default_hint(default_gid)
-                ),
+                &format!("GID for {service}:{target} {}", default_hint(default_gid)),
                 default_gid,
             )?
         } else {
@@ -101,9 +104,9 @@ fn volume_defaults(
 
 fn default_hint(default: Option<u32>) -> &'static str {
     if default.is_some() {
-        "(Enter to keep default, clear to omit)"
+        "(Enter=default, clear=omit)"
     } else {
-        "(leave blank for default)"
+        "(blank omits)"
     }
 }
 
