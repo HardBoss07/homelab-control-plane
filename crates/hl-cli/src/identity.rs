@@ -37,13 +37,16 @@ pub fn save_identity(layout: &PathLayout, identity: &VaultIdentity) -> Result<()
         .context("failed to save the age identity")
 }
 
-/// Loads the saved age identity, failing with an actionable message when absent.
+/// Loads the saved age identity, failing with an actionable message.
+///
+/// A missing identity points at initialization, while an unreadable one
+/// reports the effective user and the ownership fix instead of suggesting
+/// the identity be regenerated.
 pub fn load_identity(layout: &PathLayout) -> Result<VaultIdentity> {
-    let path = hl_secrets::identity_path(layout);
     hl_secrets::load_identity(layout).map_err(|error| match error {
-        SecretsError::Io { source, .. } => anyhow!(
-            "no age identity found at {}. Run `hl-cli init` or `hl-cli bootstrap` first: {source}",
-            path.display()
+        SecretsError::Io { path, source } => anyhow!(
+            "{}",
+            crate::diagnostics::describe_secret_read_failure(&path, &source)
         ),
         SecretsError::InvalidIdentity(detail) => anyhow!("saved age identity is invalid: {detail}"),
         other => anyhow!("{}", other),

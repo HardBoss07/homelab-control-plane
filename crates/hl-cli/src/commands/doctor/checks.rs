@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hl_core::PathLayout;
+use hl_secrets::SecretsError;
 
 use super::probe::status_code;
 pub(crate) use super::probe::{connect, exchange, first_line};
@@ -33,6 +34,7 @@ pub const DAEMON_BINARY: &str = "/usr/local/bin/homelab-d";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckStatus {
     Pass,
+    Warn,
     Fail,
     Skip,
 }
@@ -43,6 +45,7 @@ impl CheckStatus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Pass => "PASS",
+            Self::Warn => "WARN",
             Self::Fail => "FAIL",
             Self::Skip => "SKIP",
         }
@@ -58,7 +61,7 @@ pub struct Check {
 }
 
 impl Check {
-    fn pass(name: &'static str, detail: impl Into<String>) -> Self {
+    pub(crate) fn pass(name: &'static str, detail: impl Into<String>) -> Self {
         Self {
             name,
             status: CheckStatus::Pass,
@@ -66,7 +69,15 @@ impl Check {
         }
     }
 
-    fn fail(name: &'static str, detail: impl Into<String>) -> Self {
+    pub(crate) fn warn(name: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            name,
+            status: CheckStatus::Warn,
+            detail: detail.into(),
+        }
+    }
+
+    pub(crate) fn fail(name: &'static str, detail: impl Into<String>) -> Self {
         Self {
             name,
             status: CheckStatus::Fail,
@@ -104,30 +115,40 @@ pub fn check_root(layout: &PathLayout) -> Check {
 }
 
 /// Checks that `identity.key` is readable and carries mode `0600`.
+///
+/// A missing key points at initialization, while an unreadable key reports
+/// the effective user, the exact reason, and the ownership fix instead of
+/// suggesting the identity be regenerated.
 #[must_use]
 pub fn check_identity(layout: &PathLayout) -> Check {
     let path = crate::identity::plain_identity_path(layout);
-    if fs::File::open(&path).is_err() {
-        return Check::fail(
+    match fs::File::open(&path) {
+        Ok(_) => match check_mode(&path, 0o600) {
+            Ok(detail) => Check::pass("identity key", detail),
+            Err(error) => Check::fail("identity key", error),
+        },
+        Err(source) => Check::fail(
             "identity key",
-            format!("{} is missing or unreadable", path.display()),
-        );
-    }
-    match check_mode(&path, 0o600) {
-        Ok(detail) => Check::pass("identity key", detail),
-        Err(error) => Check::fail("identity key", error),
+            crate::diagnostics::describe_secret_read_failure(&path, &source),
+        ),
     }
 }
 
 /// Checks that `vault.age` decrypts with the saved identity.
 #[must_use]
 pub fn check_vault(layout: &PathLayout) -> Check {
-    let opened = crate::identity::load_identity(layout)
-        .and_then(|identity| hl_secrets::load_vault(layout, &identity).map_err(Into::into));
-    match opened {
+    let identity = match crate::identity::load_identity(layout) {
+        Ok(identity) => identity,
+        Err(error) => return Check::fail("vault decryption", error.to_string()),
+    };
+    match hl_secrets::load_vault(layout, &identity) {
         Ok(data) => Check::pass(
             "vault decryption",
             format!("decrypted ({} admin keys)", data.admin.len()),
+        ),
+        Err(SecretsError::Io { path, source }) => Check::fail(
+            "vault decryption",
+            crate::diagnostics::describe_secret_read_failure(&path, &source),
         ),
         Err(error) => Check::fail("vault decryption", error.to_string()),
     }
