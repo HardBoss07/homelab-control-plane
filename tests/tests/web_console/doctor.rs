@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::http::StatusCode;
+use hl_cli::commands::doctor::checks::{CheckStatus, check_root, check_vault};
+use hl_core::homelab_uid_gid;
 use hl_secrets::VaultIdentity;
 use homelab_tests::TestEnv;
 use serde_json::Value;
@@ -197,4 +199,114 @@ async fn doctor_accepts_systemd_credential_modes() -> Result<()> {
             Ok(())
         }
     }
+}
+
+#[tokio::test]
+async fn doctor_reports_the_homelab_service_account() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/doctor", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let check = named_check(&body, "homelab service account")?;
+    let detail = check["detail"]
+        .as_str()
+        .context("service account detail missing")?;
+    // The host may or may not carry the account, so the verdict is
+    // cross-checked against the public resolver instead of assumed.
+    match homelab_uid_gid() {
+        Ok((uid, gid)) => {
+            assert_eq!(
+                check["status"], "pass",
+                "a resolvable account must pass: {check}"
+            );
+            assert!(
+                detail.contains(&format!("uid {uid}, gid {gid}")),
+                "the pass detail must report the resolved ids: {check}"
+            );
+        }
+        Err(error) => {
+            assert_eq!(
+                check["status"], "fail",
+                "a missing account must fail: {check}"
+            );
+            assert_eq!(
+                detail,
+                error.to_string(),
+                "the fail detail must surface the resolver error: {check}"
+            );
+            assert!(
+                detail.contains("useradd"),
+                "the fail detail must carry the remediation hint: {check}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Seeds the healthy vault fixture both doctor surfaces share: a saved
+/// `0600` identity plus a vault holding two admin credentials.
+fn seed_vault_fixture(env: &TestEnv) -> Result<()> {
+    let identity = VaultIdentity::generate();
+    hl_cli::identity::save_identity(env.layout(), &identity)?;
+    let mut data = hl_secrets::VaultData::new();
+    data.set_admin("CF_API_TOKEN", "token");
+    data.set_admin("CF_ACCOUNT_ID", "account");
+    hl_secrets::save_vault(env.layout(), &identity, &data)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn doctor_vault_checks_agree_on_an_identical_fixture() -> Result<()> {
+    let env = TestEnv::new()?;
+    seed_vault_fixture(&env)?;
+
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/doctor", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let web_detail = named_check(&body, "vault decryption")?["detail"]
+        .as_str()
+        .context("vault decryption detail missing")?
+        .to_owned();
+
+    let cli_check = check_vault(env.layout());
+    assert_eq!(cli_check.status, CheckStatus::Pass);
+    assert_eq!(cli_check.detail, web_detail);
+    assert_eq!(web_detail, "decrypted (2 admin keys)");
+    Ok(())
+}
+
+#[tokio::test]
+async fn doctor_surfaces_reject_the_same_symlinked_secrets_dir() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    // Replace the real secrets directory with a symlink to a directory elsewhere.
+    let outside = layout.root().join("outside-secrets");
+    std::fs::rename(layout.secrets_dir(), &outside)?;
+    std::os::unix::fs::symlink(&outside, layout.secrets_dir())?;
+
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/doctor", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_symlink_failure(named_check(&body, "root layout")?, "root layout")?;
+
+    let cli_check = check_root(layout);
+    assert_eq!(cli_check.status, CheckStatus::Fail);
+    assert!(
+        cli_check.detail.contains("symlink"),
+        "the CLI surface must reject the same symlink: {}",
+        cli_check.detail
+    );
+    Ok(())
 }

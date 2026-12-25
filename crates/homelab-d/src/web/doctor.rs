@@ -1,14 +1,15 @@
 //! Host-filesystem and vault readiness checks for the web console.
 //!
-//! This endpoint covers the root layout, identity key, and vault decryption.
-//! The full `hl-cli doctor` report also checks the daemon binary, loopback
-//! `/healthz`, the internal console guard, and webhook reachability.
+//! This endpoint covers the root layout, identity key, vault decryption, and
+//! the `homelab` service account. The full `hl-cli doctor` report also checks
+//! the daemon binary, loopback `/healthz`, the internal console guard, and
+//! webhook reachability.
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use hl_core::PathLayout;
+use hl_core::{PathLayout, check_mode};
 use serde_json::{Value, json};
 
 use super::{ApiError, WebState};
@@ -21,6 +22,7 @@ pub(super) async fn run(State(state): State<Arc<WebState>>) -> Result<Json<Value
             check_root(&layout),
             check_identity(&layout),
             check_vault(&layout),
+            check_service_account(),
         ]
     })
     .await
@@ -60,7 +62,7 @@ fn check_root(layout: &PathLayout) -> Value {
             format!("missing directories: {}", missing.join(", ")),
         );
     }
-    match mode_of(&layout.secrets_dir(), 0o700) {
+    match check_mode(&layout.secrets_dir(), 0o700) {
         Ok(detail) => check_json("root layout", true, detail),
         Err(detail) => check_json("root layout", false, detail),
     }
@@ -108,45 +110,33 @@ fn check_identity(layout: &PathLayout) -> Value {
 }
 
 /// Checks that `vault.age` decrypts with the saved identity.
+///
+/// The decrypt chain and the pass detail are shared with `hl-cli doctor`
+/// through `hl_secrets::vault_check`.
 fn check_vault(layout: &PathLayout) -> Value {
-    let opened = hl_secrets::load_identity(layout)
-        .and_then(|identity| hl_secrets::load_vault(layout, &identity));
-    match opened {
-        Ok(data) => check_json(
+    match hl_secrets::vault_check(layout) {
+        Ok(admin_keys) => check_json(
             "vault decryption",
             true,
-            format!("decrypted ({} admin keys)", data.admin.len()),
+            hl_secrets::vault_pass_detail(admin_keys),
         ),
         Err(error) => check_json("vault decryption", false, error.to_string()),
     }
 }
 
-/// Reports whether a path carries the expected POSIX mode. Symlinks are
-/// rejected because a link target can hide the real path permissions.
-fn mode_of(path: &std::path::Path, expected: u32) -> Result<String, String> {
-    let meta =
-        std::fs::symlink_metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    if meta.file_type().is_symlink() {
-        return Err(format!("{} is a symlink", path.display()));
-    }
-    mode_verdict(&meta, path, expected)
-}
-
-/// Formats the mode verdict for metadata of an already inspected file.
-fn mode_verdict(
-    meta: &std::fs::Metadata,
-    path: &std::path::Path,
-    expected: u32,
-) -> Result<String, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = meta.permissions().mode() & 0o777;
-    if mode == expected {
-        Ok(format!("{} has mode {mode:04o}", path.display()))
-    } else {
-        Err(format!(
-            "{} has mode {mode:04o}, expected {expected:04o}",
-            path.display()
-        ))
+/// Checks that the `homelab` service account resolves to a uid and gid.
+///
+/// Container user mappings must never substitute a fabricated uid/gid pair,
+/// so a missing account fails this check with the resolver error that names
+/// `HOMELAB_USER` and the `useradd` remediation hint.
+fn check_service_account() -> Value {
+    match hl_core::homelab_uid_gid() {
+        Ok((uid, gid)) => check_json(
+            "homelab service account",
+            true,
+            format!("resolved uid {uid}, gid {gid}"),
+        ),
+        Err(error) => check_json("homelab service account", false, error.to_string()),
     }
 }
 
