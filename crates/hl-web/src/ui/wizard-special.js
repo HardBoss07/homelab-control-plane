@@ -1,0 +1,100 @@
+// Guided wizard special-case renderers: the TOTP enrollment, master key
+// backup, and admin credentials steps display generated secrets as
+// sanitized text blocks instead of raw step JSON. The backup-hook step
+// offers the selected preset's recommended hook as a one-click fill.
+
+(function () {
+  function para(fields, text) {
+    fields.appendChild(window.hlCore.el("p", "muted", text));
+  }
+
+  function note(fields, text) {
+    fields.appendChild(window.hlCore.el("p", "", text));
+  }
+
+  function pre(fields, text) {
+    fields.appendChild(window.hlCore.el("pre", "", text));
+  }
+
+  function renderTotpEnrollment(fields, details) {
+    para(
+      fields,
+      "Scan this QR code or enter the otpauth URI in your authenticator app, save the seed, then confirm.",
+    );
+    if (details.qr_ascii) pre(fields, details.qr_ascii);
+    if (details.otpauth_uri) pre(fields, details.otpauth_uri);
+  }
+
+  function renderMasterKeyBackup(fields, details) {
+    para(
+      fields,
+      "Back up both values below before confirming. Scan the QR codes or copy the text into a password manager or an offline safe.",
+    );
+    if (details.secret_key) {
+      note(fields, "Master age secret key (shown once, store it now):");
+      pre(fields, details.secret_key);
+    }
+    if (details.qr_ascii) pre(fields, details.qr_ascii);
+    if (details.recipient_string) {
+      note(fields, "Master age public recipient:");
+      pre(fields, details.recipient_string);
+    }
+    if (details.recipient_qr_ascii) pre(fields, details.recipient_qr_ascii);
+  }
+
+  function renderAdminCredentials(fields, details) {
+    para(
+      fields,
+      "The daemon generated both admin secrets for this session. Copy each one into your password manager; the same values stay available until you commit or abort and are never written to the journal or logs.",
+    );
+    if (details.web_api_token) {
+      note(fields, "WEB_API_TOKEN (generated for this session):");
+      pre(fields, details.web_api_token);
+    }
+    if (details.github_webhook_secret) {
+      note(fields, "GITHUB_WEBHOOK_SECRET (generated for this session):");
+      pre(fields, details.github_webhook_secret);
+    }
+    const prep = details.restic_host_prep || {};
+    if (prep.note) para(fields, prep.note);
+    if (prep.managed_root && prep.dropin_path)
+      para(
+        fields,
+        "A repository outside " +
+          prep.managed_root +
+          " needs a systemd write-access drop-in (" +
+          prep.dropin_path +
+          ") and a systemd reload.",
+      );
+  }
+
+  // When the source is a preset with a recommended hook, show it and offer
+  // a button that fills the single hook text field. Blank stays the skip
+  // path and free text stays the custom-command path, mirroring the CLI's
+  // "Use preset hook / Skip (none) / Custom command" choice.
+  function renderBackupHook(fields) {
+    const preset = window.hlWizardSource.presetEntry(
+      window.hlWizardState.presetName,
+    );
+    const hook = preset && preset.backup_hook;
+    if (!hook) return;
+    para(fields, "Preset " + preset.name + " recommends this pre-hook:");
+    pre(fields, hook);
+    const fillButton = window.hlCore.el("button", "", "Use preset hook");
+    fillButton.type = "button";
+    fillButton.addEventListener("click", () => {
+      const input = fields.querySelector('[data-name="hook"]');
+      if (input) input.value = hook;
+    });
+    fields.appendChild(fillButton);
+  }
+
+  window.hlWizardSpecial = {
+    renderers: {
+      "totp-enrollment": renderTotpEnrollment,
+      "master-key-backup": renderMasterKeyBackup,
+      "admin-credentials": renderAdminCredentials,
+      "backup-hook": renderBackupHook,
+    },
+  };
+})();

@@ -1,10 +1,12 @@
 // Guided wizard payload half: reads the rendered step fields, applies the
 // per-step confirmation gates, and parses multi-line secret and volume
-// inputs into typed payloads.
+// inputs into typed payloads. Server-rule mirroring lives in
+// wizard-validate.js, which runs before the payload is sent.
 
 (function () {
   const data = window.hlWizardData;
   const VOLUME_SPEC_PARTS = 3;
+  const VOLUME_SPEC_PARTS_WITH_OWNER = 5;
 
   window.hlWizardCollect = function (hl) {
     hl = hl || window.hlCore;
@@ -101,6 +103,7 @@
           "confirm_empty",
           "confirm the empty email list to continue; an empty list denies every request to control.<domain> until emails are configured",
         );
+      window.hlWizardValidate.validateStep(hl, state.currentStep, body);
       return body;
     }
 
@@ -113,16 +116,38 @@
           .filter(Boolean)
           .map((line) => {
             const parts = line.split(/\s+/);
-            if (parts.length !== VOLUME_SPEC_PARTS)
+            if (
+              parts.length !== VOLUME_SPEC_PARTS &&
+              parts.length !== VOLUME_SPEC_PARTS_WITH_OWNER
+            )
               throw hl.validationError(
                 "volumes",
-                "each volume line needs: service container_path host_subpath",
+                "each volume line needs: service container_path host_subpath [uid gid]",
               );
-            return {
+            const mapping = {
               container_service: parts[0],
               container_path: parts[1],
               host_subpath: parts[2],
             };
+            if (parts.length === VOLUME_SPEC_PARTS_WITH_OWNER) {
+              const uid = Number(parts[3]);
+              const gid = Number(parts[4]);
+              if (
+                !Number.isInteger(uid) ||
+                !Number.isInteger(gid) ||
+                uid < 0 ||
+                gid < 0 ||
+                uid > 4294967295 ||
+                gid > 4294967295
+              )
+                throw hl.validationError(
+                  "volumes",
+                  "volume uid and gid must be whole numbers from 0 to 4294967295",
+                );
+              mapping.uid = uid;
+              mapping.gid = gid;
+            }
+            return mapping;
           });
       }
       const map = {};
