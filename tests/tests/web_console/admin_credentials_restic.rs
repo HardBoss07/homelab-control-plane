@@ -28,11 +28,11 @@ async fn web_admin_credentials_local_repository_requires_password_with_host_prep
     assert_eq!(status, StatusCode::BAD_REQUEST.as_u16());
     let message = error_message(&body);
     assert!(
-        message.contains("install -d -m 0700 '/srv/backups/restic'"),
+        message.contains("install -d -m 0700 /srv/backups/restic"),
         "{message}"
     );
     assert!(
-        message.contains("chown homelab:homelab '/srv/backups/restic'"),
+        message.contains("chown homelab:homelab /srv/backups/restic"),
         "{message}"
     );
     assert!(

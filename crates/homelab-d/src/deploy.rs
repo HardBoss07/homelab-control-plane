@@ -171,14 +171,3 @@ pub fn unlink_stack_env_after_compose(
         Err(primary) => Err(primary),
     }
 }
-
-/// Fails when a stack is not configured for automatic deployment.
-pub fn ensure_auto_deploy(stack_name: &str, stack: &StackConfig) -> DaemonResult<()> {
-    if stack.auto_deploy {
-        Ok(())
-    } else {
-        Err(DaemonError::Ipc(format!(
-            "stack '{stack_name}' is not configured for automatic deployment"
-        )))
-    }
-}

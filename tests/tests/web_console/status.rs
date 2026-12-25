@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::http::StatusCode;
+use hl_core::homelab_uid_gid;
 use homelab_tests::TestEnv;
 
 use super::common::{ImageDeployer, app, call, context, manifest, request, request_from};
@@ -29,6 +30,48 @@ async fn status_reports_the_last_integrity_check() -> Result<()> {
         body["backup_interval_secs"],
         homelab_d::scheduler::FALLBACK_BACKUP_INTERVAL_SECS
     );
+    assert!(
+        body["warnings"].as_array().is_some(),
+        "the status report must always carry a warnings array: {body}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn status_surfaces_service_account_warnings() -> Result<()> {
+    let env = TestEnv::new()?;
+    let context = context(&env, Arc::new(ImageDeployer::default()))?;
+    let app = app(context);
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/status", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let warnings = body["warnings"]
+        .as_array()
+        .context("warnings array missing from status report")?;
+    // The host may or may not carry the service account, so the expectation
+    // is cross-checked against the public resolver instead of assumed.
+    match homelab_uid_gid() {
+        Ok(_) => assert!(
+            warnings.is_empty(),
+            "a resolvable account must not warn: {body}"
+        ),
+        Err(error) => {
+            let expected = error.to_string();
+            assert!(
+                !warnings.is_empty(),
+                "a missing account must surface a warning: {body}"
+            );
+            assert!(
+                warnings
+                    .iter()
+                    .any(|warning| warning.as_str().is_some_and(|text| text == expected)),
+                "the warning must carry the resolver error: {body}"
+            );
+        }
+    }
     Ok(())
 }
 

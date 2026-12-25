@@ -1,7 +1,7 @@
 //! Scoped, per-operation secret access for the daemon context.
 
 use hl_backup::BackupCredentials;
-use hl_core::{GITHUB_WEBHOOK_SECRET_KEY, Manifest};
+use hl_core::Manifest;
 use hl_ingress::{CloudflareClient, CloudflareHttpClient};
 use hl_secrets::VaultData;
 use zeroize::Zeroizing;
@@ -82,11 +82,6 @@ impl DaemonContext {
             .map_err(crate::error::DaemonError::from)
     }
 
-    /// Runs a closure with the webhook secret bytes, loading them for one operation.
-    pub fn with_webhook_secret_bytes<R>(&self, access: impl FnOnce(&[u8]) -> R) -> DaemonResult<R> {
-        self.with_secret_bytes(&[GITHUB_WEBHOOK_SECRET_KEY], access)
-    }
-
     /// Runs a closure with the secret bytes for one provider, trying keys in order.
     pub fn with_secret_bytes<R>(
         &self,
@@ -113,23 +108,6 @@ impl DaemonContext {
         self.with_vault_value(|vault| {
             lookup_admin(vault, key).map(|v| Zeroizing::new(v.to_owned()))
         })
-    }
-
-    /// Builds Cloudflare credentials per operation and runs a closure with them.
-    pub fn with_cloudflare_runtime<R>(
-        &self,
-        manifest: &Manifest,
-        access: impl FnOnce(&CloudflareRuntime) -> R,
-    ) -> DaemonResult<Option<R>> {
-        if let Some(runtime) = &self.cloudflare {
-            return Ok(Some(access(runtime)));
-        }
-        if !self.ephemeral {
-            return Ok(None);
-        }
-        let runtime = self
-            .with_vault_value(|vault| cloudflare_runtime(manifest, vault, &self.cloudflare_http))?;
-        Ok(runtime.as_ref().map(access))
     }
 
     /// Returns Cloudflare credentials for one reconciliation pass.

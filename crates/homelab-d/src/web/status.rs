@@ -44,6 +44,18 @@ pub(super) async fn get(State(state): State<Arc<WebState>>) -> Json<Value> {
     let names: Vec<String> = manifest.stacks.keys().cloned().collect();
     let health = collect_health_summary(&names).await;
 
+    // The service account resolves through `id`, so resolve it off the async
+    // runtime together with the drift check above.
+    let account = match tokio::task::spawn_blocking(hl_core::homelab_uid_gid).await {
+        Ok(result) => result,
+        Err(error) => Err(hl_core::CoreError::Validation(error.to_string())),
+    };
+    let mut warnings: Vec<String> = Vec::new();
+    if let Err(error) = &account {
+        tracing::warn!(%error, "homelab service account unresolved; reported without uid/gid mapping");
+        warnings.push(error.to_string());
+    }
+
     Json(json!({
         "last_reconcile": snapshot.last_reconcile,
         "last_backup": snapshot.last_backup,
@@ -53,6 +65,7 @@ pub(super) async fn get(State(state): State<Arc<WebState>>) -> Json<Value> {
         "drift": drift,
         "rollback": rollback,
         "health": health,
+        "warnings": warnings,
     }))
 }
 

@@ -10,14 +10,11 @@
 
 use std::path::{Path, PathBuf};
 
+use hl_core::{RESTIC_DROPIN, restic_prepare_commands};
 use serde_json::{Value, json};
 
 use crate::clock::now_unix;
 use crate::web::{ApiError, WebState};
-
-/// Systemd drop-in that grants `homelab-d` Restic write access outside the
-/// managed root, mirroring `hl-cli` firewall::RESTIC_DROPIN.
-const RESTIC_DROPIN: &str = "/etc/systemd/system/homelab-d.service.d/restic-path.conf";
 
 /// Builds the sanitized AdminCredentials step details: the generated secrets
 /// plus the Restic host-prep boundary note.
@@ -47,7 +44,7 @@ pub(super) fn missing_password(repository: &str, root: &Path) -> ApiError {
             let mut message = String::from(
                 "Restic repository password is required. homelab-d runs unprivileged and cannot prepare the repository. Run these commands on the host first:",
             );
-            for command in prepare_commands(&path) {
+            for command in restic_prepare_commands(&path) {
                 message.push_str("\nsudo ");
                 message.push_str(&command);
             }
@@ -96,28 +93,4 @@ fn lexical_path(path: &Path) -> PathBuf {
         }
     }
     normalized
-}
-
-/// Commands that create and chown a Restic repository directory. Mirrors
-/// `hl-cli` firewall::prepare_commands.
-fn prepare_commands(path: &str) -> Vec<String> {
-    let quoted = shell_quote(path);
-    vec![
-        format!("install -d -m 0700 {quoted}"),
-        format!("chown homelab:homelab {quoted}"),
-    ]
-}
-
-fn shell_quote(value: &str) -> String {
-    let mut quoted = String::with_capacity(value.len() + 2);
-    quoted.push('\'');
-    for ch in value.chars() {
-        if ch == '\'' {
-            quoted.push_str("'\\''");
-        } else {
-            quoted.push(ch);
-        }
-    }
-    quoted.push('\'');
-    quoted
 }
