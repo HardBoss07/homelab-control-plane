@@ -67,10 +67,17 @@ pub fn handoff_tree(path: &Path) -> CoreResult<()> {
 }
 
 fn handoff_tree_inner(path: &Path, uid: u32, gid: u32) -> CoreResult<()> {
-    std::os::unix::fs::chown(path, Some(uid), Some(gid)).map_err(|source| CoreError::Io {
+    std::os::unix::fs::lchown(path, Some(uid), Some(gid)).map_err(|source| CoreError::Io {
         path: path.to_path_buf(),
         source,
     })?;
+    let root = fs::symlink_metadata(path).map_err(|source| CoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    if !root.is_dir() {
+        return Ok(());
+    }
     let entries = fs::read_dir(path).map_err(|source| CoreError::Io {
         path: path.to_path_buf(),
         source,
@@ -81,14 +88,14 @@ fn handoff_tree_inner(path: &Path, uid: u32, gid: u32) -> CoreResult<()> {
             source,
         })?;
         let path = entry.path();
-        let meta = entry.metadata().map_err(|source| CoreError::Io {
+        let file_type = entry.file_type().map_err(|source| CoreError::Io {
             path: path.clone(),
             source,
         })?;
-        if meta.is_dir() {
+        if file_type.is_dir() {
             handoff_tree_inner(&path, uid, gid)?;
         } else {
-            std::os::unix::fs::chown(&path, Some(uid), Some(gid)).map_err(|source| {
+            std::os::unix::fs::lchown(&path, Some(uid), Some(gid)).map_err(|source| {
                 CoreError::Io {
                     path: path.clone(),
                     source,

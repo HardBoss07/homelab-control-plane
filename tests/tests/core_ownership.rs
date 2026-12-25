@@ -98,3 +98,46 @@ fn directory_and_tree_handoffs_stay_inert_for_unprivileged_runs() -> Result<()> 
     );
     Ok(())
 }
+
+#[test]
+fn handoff_tree_re_owns_symlinks_without_following_them() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let caller = caller_uid(layout)?;
+    let tree = layout.runtime_dir().join("handoff-symlink");
+    let outside = layout.runtime_dir().join("outside-target");
+    std::fs::create_dir_all(&tree)?;
+    std::fs::create_dir_all(&outside)?;
+    let outside_file = outside.join("data.txt");
+    std::fs::write(&outside_file, b"data")?;
+    let link = tree.join("linked-dir");
+    std::os::unix::fs::symlink(&outside, &link)?;
+
+    let expected_link_uid = match handoff_owner()? {
+        Some((uid, _)) => uid,
+        None => caller,
+    };
+    handoff_tree(&tree)?;
+
+    let link_meta = std::fs::symlink_metadata(&link)?;
+    assert!(
+        link_meta.file_type().is_symlink(),
+        "the symlink must remain a symlink"
+    );
+    assert_eq!(
+        link_meta.uid(),
+        expected_link_uid,
+        "the symlink itself must be re-owned without following"
+    );
+    assert_eq!(
+        std::fs::symlink_metadata(&outside)?.uid(),
+        caller,
+        "the symlink target directory must never be chowned"
+    );
+    assert_eq!(
+        std::fs::symlink_metadata(&outside_file)?.uid(),
+        caller,
+        "files behind a symlinked directory must never be chowned"
+    );
+    Ok(())
+}
