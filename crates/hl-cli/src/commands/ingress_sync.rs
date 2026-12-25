@@ -67,8 +67,9 @@ pub async fn sync(
 ///
 /// Mirrors the daemon scheduler: prefers the installed Compose file so the
 /// homelab uid and gid mapping is reapplied, and falls back to a plain
-/// restart when the deploy template is absent. Does nothing while the
-/// offline flag is set.
+/// restart when the deploy template is absent. A missing service account
+/// fails loudly here instead of substituting a fabricated uid/gid pair.
+/// Does nothing while the offline flag is set.
 pub async fn reload_cloudflared(
     layout: &PathLayout,
     manifest: &Manifest,
@@ -77,25 +78,13 @@ pub async fn reload_cloudflared(
     if REMOTE_SYNC_DISABLED.load(Ordering::SeqCst) {
         return Ok(());
     }
-    let container = hl_core::core_ingress_container_name(hl_core::CORE_INGRESS_CLOUDFLARED_SERVICE);
-    let compose = layout
-        .root()
-        .join("deploy")
-        .join("core-ingress")
-        .join("compose.yml");
-    let mut command = tokio::process::Command::new("docker");
-    if compose.is_file() {
-        let (uid, gid) = hl_core::user_uid_gid("homelab").unwrap_or((999, 987));
-        command
-            .args(["compose", "-f"])
-            .arg(&compose)
-            .args(["up", "-d", "--force-recreate", "cloudflared"])
-            .env("TAILSCALE_IP", &manifest.node.tailscale_ip)
-            .env("HOMELAB_UID", uid.to_string())
-            .env("HOMELAB_GID", gid.to_string());
-    } else {
-        command.args(["restart", container.as_str()]);
-    }
+    let layout = layout.clone();
+    let manifest = manifest.clone();
+    let mut command = tokio::task::spawn_blocking(move || {
+        hl_docker::core_cloudflared_command(&layout, &manifest)
+    })
+    .await
+    .context("failed to assemble the cloudflared reload command")??;
     let output = command
         .output()
         .await
@@ -107,7 +96,10 @@ pub async fn reload_cloudflared(
         ))?;
         return Ok(());
     }
-    prompt.message(&format!("Reloaded the '{container}' container."))?;
+    prompt.message(&format!(
+        "Reloaded the '{}' container.",
+        hl_docker::core_cloudflared_container_name()
+    ))?;
     Ok(())
 }
 
