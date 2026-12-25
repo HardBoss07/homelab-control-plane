@@ -1,463 +1,325 @@
-# Extraction Leaves Audit (homelab-control-plane)
-
-**Metadata:** Read-only audit of the workspace across all 14 crates (including `crates/hl-web/src/ui/`). Rule sources verified on disk: `AGENTS.md`, `ARCHITECTURE.md`, `Cargo.toml`, `xtask/src/arch_lint.rs`. Excluded by audit scope: `tests/`, `scripts/`, `deploy/`, and existing `docs/*.md`.
-
-**Key Architectural Rules:**
-
-- Every Rust source file must stay at or below 250 lines (`xtask/src/arch_lint.rs:6` `MAX_SOURCE_LINES`, enforced at lines 73-79).
-- `mod.rs` is forbidden everywhere; use modern module paths (`src/foo.rs` + `src/foo/bar.rs`) (`AGENTS.md` section 3.2, `arch_lint.rs:63-68`).
-- No `#[cfg(test)]` inside source files; all tests live in root `tests/tests/` (`arch_lint.rs:81-86`).
-- Library crates must define typed `thiserror` error enums; binaries may use `anyhow::Result` at the top level (`AGENTS.md` section 3.4).
-- `.unwrap()`, `.expect()`, and `panic!()` are forbidden in non-test code (`AGENTS.md` section 3.4, workspace lints in `Cargo.toml:49-54`).
-- Atomic filesystem mutations only: write `<target>.tmp`, `File::sync_all`, then `std::fs::rename` (`AGENTS.md` section 3.5).
-- Never hardcode `/srv/homelab`; resolve through `hl_core::PathLayout` (`AGENTS.md` section 3.6).
-- Secret hygiene: never log secrets, use `zeroize::Zeroizing`, `.env` files mode `0600`, secrets dir `0700` (`AGENTS.md` section 3.7).
-- Crate layering (`Cargo.toml` workspace members, `ARCHITECTURE.md` section 8): library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-ipc`, `hl-web`) hold shared logic; `homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, and `hl-mcp` are executables/transport layers. Shared logic must not depend on binaries; `hl-core` is the natural dependency root.
-- `hl-wizard` must be decoupled from terminal I/O so the same state machine powers `hl-cli`, `hl-tui`, and the web UI (`AGENTS.md` section 4.3).
-
-**Categories:**
-
-- `SHARED-DUP` (22): Logic duplicated across crates that belongs in an existing shared crate with no dependency cycle.
-- `IN-FILE-REFACTOR` (1): In-crate helper consolidation inside a single file (no submodule split needed).
-- `SUBMODULE` (0): No file-split candidates survived (`arch_lint` already keeps files under 250 lines).
-- `NEW-CRATE` (0): No new crate candidates survived; every extraction fits an existing crate.
-
----
-
-## Findings (23 Unique Entries)
-
-### LEAF-001: Consolidate the five env-key validators into `hl-core::validation`
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `crates/hl-inspect/src/env_parser.rs:185-191` (`is_valid_key`)
-  - `crates/hl-inspect/src/compose_scanner.rs:61-67` (`is_env_key`)
-  - `crates/hl-secrets/src/env_writer.rs:140-151` (`validate_env_key`)
-  - `crates/hl-wizard/src/flows/add_stack/validation.rs:132-138` (`is_env_key`, called from `validate_secrets` at lines 116-130)
-  - `crates/hl-cli/src/util.rs:14-20` (`pub fn valid_secret_key`, called from `crates/hl-cli/src/wizard/add.rs:171` and `crates/hl-cli/src/commands/secret.rs:32`)
-- **Target:** New submodule `crates/hl-core/src/validation/env_key.rs` (matching the existing `cidr.rs` pattern), re-exported from `crates/hl-core/src/validation.rs` and `crates/hl-core/src/lib.rs`. Do **not** append directly to `crates/hl-core/src/validation.rs`, which is already 247 lines against the 250-line `MAX_SOURCE_LINES` cap.
-- **Evidence:** Five equivalent copies of the same env-key rule (first char ASCII alphabetic or `_`, rest ASCII alphanumeric or `_`) span four crates. Only minor cosmetic differences exist (predicate order swapped in `is_some_and`). The inspector, wizard, CLI, and secrets writer must agree on acceptable keys so drift cannot let onboarding collect a key that `materialize_stack_env` later rejects with `InvalidEnvKey`.
-- **Action:** Add `pub fn is_valid_env_key(key: &str) -> bool` in `crates/hl-core/src/validation/env_key.rs` and re-export it from `hl-core`. Replace all five helper bodies with calls to it, keeping the `SecretsError::InvalidEnvKey` wrapper in `hl-secrets`. Add `hl-core.workspace = true` to `crates/hl-inspect/Cargo.toml` `[dependencies]`; `hl-secrets`, `hl-wizard`, and `hl-cli` already depend on `hl-core`.
-- **Rule / Risk Check:** `hl-core` is the designated shared root and depends on none of these crates, so no cycle is introduced. Confirm against the root `tests/` env-template parsing and `.env` materialization tests. Run `cargo xtask ci`.
-
-### LEAF-002: Centralize subdomain-to-hostname construction in `hl-core::RouteConfig`
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `crates/hl-ingress/src/traefik.rs:183-189` (`build_rule` host construction)
-  - `crates/hl-ingress/src/cloudflare.rs:178-185` (`full_hostname`)
-  - `crates/hl-tui/src/snapshot.rs:84-90` (`domain_for`)
-  - `crates/hl-mcp/src/tools.rs:100-104` (inline in `inspect_routes`)
-- **Target:** `crates/hl-core/src/manifest/route.rs` (new `RouteConfig::hostname(&self, domain: &str) -> String` method, mirroring `IngressConfig::admin_hostname` at `crates/hl-core/src/manifest.rs:71-72`).
-- **Evidence:** Four copies of the same rule (trim subdomain, if it contains a dot use it as-is else `format!("{subdomain}.{domain}")`) live in four crates with subtly different edge handling: the two `hl-ingress` copies treat an empty subdomain as a valid full host, while `hl-tui` and `hl-mcp` fall back to the bare domain when the subdomain is empty. The Traefik `Host()` rule and Cloudflare CNAME target for one route must be identical strings, so drift silently breaks routing for public and Zero Trust stacks.
-- **Action:** Add `pub fn hostname(&self, domain: &str) -> String` to `RouteConfig` in `crates/hl-core/src/manifest/route.rs` that trims the subdomain, returns `subdomain.to_owned()` when it contains a `.`, else `format!("{subdomain}.{}", domain.trim())`, and returns the trimmed domain when the subdomain is empty (note: `hl-core` validation at `manifest.rs:211-217` already rejects empty subdomains for non-internal routes, so the empty fallback can be dropped in the same change). Replace all four call sites and delete the local helpers.
-- **Rule / Risk Check:** `hl-ingress`, `hl-tui`, and `hl-mcp` all already depend on `hl-core` (`crates/hl-ingress/Cargo.toml:16`, `crates/hl-tui/Cargo.toml:17`, `crates/hl-mcp/Cargo.toml:20`). No cycle. Verify against root `tests/` Traefik and Cloudflare plan tests.
-
-### LEAF-003: Unify the Compose filename candidate list on `hl_inspect::find_compose_file`
-
-- **Category:** SHARED-DUP
-- **Priority:** P1
-- **Source:**
-  - `crates/hl-inspect/src/compose_parser.rs:11-16` (`COMPOSE_FILENAMES`)
-  - `crates/hl-docker/src/render/yaml.rs:94-99` (inline array in `source_compose_file`)
-  - `crates/hl-backup/src/runtime.rs:112-117` (inline array in `ComposeBootstrapper::boot`)
-- **Target:** `hl_inspect::find_compose_file` (already public and re-exported at `crates/hl-inspect/src/lib.rs:12`).
-- **Evidence:** Three copies of the four candidate Compose filenames have already drifted: `hl-inspect` and `hl-backup` check `docker-compose.yml` first, while `hl-docker` checks `compose.yml` first. Onboarding (`hl-inspect::find_compose_file`) and deployment (`hl-docker::source_compose_file`, used by `choose_strategy` at `crates/hl-docker/src/render.rs:39-45` and the compose runner) can therefore select different files for a repository shipping both names, silently generating an override for the wrong Compose document.
-- **Action:** In `crates/hl-docker/src/render/yaml.rs`, replace the inline array in `source_compose_file` with `hl_inspect::find_compose_file(&dir)` (`hl-docker` already depends on `hl-inspect`, `crates/hl-docker/Cargo.toml:20`). In `crates/hl-backup/src/runtime.rs`, replace the inline array with `hl_inspect::find_compose_file(&source_dir)` and add `hl-inspect.workspace = true` to `crates/hl-backup/Cargo.toml`. Confirm precedence order (`docker-compose.yml` first vs `compose.yml` first) before landing.
-- **Rule / Risk Check:** `hl-inspect` is a pure leaf with no workspace dependencies (`crates/hl-inspect/Cargo.toml:11-16`), so adding it to `hl-backup` cannot form a cycle. **Resolved (`[uncertain]`):** `docker-compose.yml` beats `compose.yml`; the priority order lives in `hl_inspect::COMPOSE_FILENAMES` and every consumer honors it through `find_compose_file`. Run `cargo xtask ci` and check root `tests/` compose discovery fixtures.
-
-### LEAF-004: Reuse `DatabaseEngine::from_image` instead of the local copy in `hl-backup`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:**
-  - `crates/hl-backup/src/runtime.rs:151-170` (`is_database_stack` + `hl_inspect_engine`)
-  - `crates/hl-inspect/src/model.rs:30-46` (`DatabaseEngine::from_image`)
-- **Target:** `hl_inspect::DatabaseEngine::from_image` (re-exported at `crates/hl-inspect/src/lib.rs:24`).
-- **Evidence:** `hl_inspect_engine` reimplements the exact image-reference parsing (split on `@`, then `/`, then `:`) and the same four engine prefixes (`postgres`, `mysql`, `mariadb`, `redis`) as the inspector, down to the function name. Restore boot order (`dependency_order`, `runtime.rs:37-49`) would silently diverge from onboarding engine detection if either copy changes.
-- **Action:** After `LEAF-003` adds the `hl-inspect` dependency to `hl-backup`, replace `hl_inspect_engine` with `hl_inspect::DatabaseEngine::from_image(image).is_some()` inside `is_database_stack` and delete the local function.
-- **Rule / Risk Check:** Same dependency analysis as `LEAF-003`; no cycle. Two copies only, so P3.
-
-### LEAF-005: Single-source the TOTP issuer and account constants in `hl-secrets` _(merged with former LEAF-018)_
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `TOTP_ACCOUNT = "admin"` (6 copies): `crates/hl-secrets/src/bundle.rs:22` (private), `crates/hl-wizard/src/lib.rs:34` (pub), `crates/hl-cli/src/wizard.rs:18` (pub; consumed at `crates/hl-cli/src/wizard/init.rs:61,62,74` and `crates/hl-cli/src/commands/secret.rs:101-102`), `crates/hl-mcp/src/identity.rs:9`, and inline literals at `crates/homelab-d/src/web.rs:175` and `crates/homelab-d/src/web/wizard.rs:124`.
-  - `TOTP_ISSUER = "Homelab Control Plane"` (4 copies): `crates/hl-secrets/src/bundle.rs:21` (private), `crates/hl-wizard/src/lib.rs:32` (pub), `crates/hl-cli/src/wizard.rs:16` (pub), and inline fallback at `crates/homelab-d/src/web/wizard.rs:123`.
-- **Target:** `crates/hl-secrets/src/totp.rs` next to `TotpSeed`; add `pub const DEFAULT_TOTP_ISSUER: &str = "Homelab Control Plane";` and `pub const DEFAULT_TOTP_ACCOUNT: &str = "admin";` (or keep the `TOTP_ISSUER`/`TOTP_ACCOUNT` names) and re-export from `crates/hl-secrets/src/lib.rs`.
-- **Evidence:** Six copies of `"admin"` and four of `"Homelab Control Plane"` coexist with three issuer policies: the constant (`hl-wizard/src/flows/init.rs:107-112`, `hl-cli/src/wizard/init.rs:61-62,74`, `hl-secrets/src/bundle.rs:37,65`), `manifest.node.name` (`hl-mcp/src/identity.rs:13-15,46`, `homelab-d/src/web.rs:173-174`), and session `node_name` with constant fallback (`homelab-d/src/web/wizard.rs:120-124`). Verified against `totp-rs` 5.7.2 (`Cargo.lock:3386-3389`; `generate`/`check` in `src/lib.rs:450,505`) and `crates/hl-secrets/src/totp.rs:115-139`: codes derive from the secret alone, so label mismatches do not break verification, but authenticator apps show inconsistent issuer/account labels across entry points.
-- **Action:** Expose the two constants in `hl-secrets` and re-export them. Replace the private constants in `bundle.rs`, keep `crates/hl-wizard/src/lib.rs:32-34` as re-exports to avoid breaking downstream imports, remove the duplicates in `crates/hl-cli/src/wizard.rs` (importing from `hl_secrets` in `wizard/init.rs` and `commands/secret.rs`), replace the literals at `crates/homelab-d/src/web.rs:175` and `crates/homelab-d/src/web/wizard.rs:123-124`, and source `hl-mcp`'s account from the shared constant. Run `cargo xtask ci` and the root `tests/` TOTP enrollment fixtures.
-- **Rule / Risk Check:** `hl-wizard`, `hl-cli`, `homelab-d`, and `hl-mcp` all already depend on `hl-secrets`, which depends only on `hl-core`; no cycle. **Open item (`[uncertain]`):** decide the canonical issuer policy (constant vs `manifest.node.name`) before wiring `hl-mcp` and `homelab-d`.
-- **Resolution (Run 2 of 3):** Added `hl_secrets::canonical_totp_issuer(node_name: Option<&str>) -> &str` in `crates/hl-secrets/src/totp.rs` and re-exported it from `crates/hl-secrets/src/lib.rs`. The helper returns the trimmed node name when non-empty and falls back to `TOTP_ISSUER` otherwise. Wired `hl-mcp::identity::totp_issuer`, `homelab-d/src/web.rs`, `homelab-d/src/web/wizard.rs`, and `hl-cli/src/wizard/init.rs` to the helper; manifest-less callers (`hl-secrets/src/bundle.rs`, `hl-cli/src/commands/secret.rs`, `hl-wizard/src/flows/init.rs`) keep `TOTP_ISSUER`. Regression test `canonical_totp_issuer_trims_and_falls_back_with_verification_parity` in `tests/tests/secrets_workflow/totp.rs` covers trimmed node names, empty/whitespace/absent fallback, and cross-label RFC 6238 verification parity.
-
-### LEAF-006: Move the `{stack}.env` runtime path contract onto `PathLayout`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:**
-  - `crates/hl-docker/src/render/yaml.rs:12-13` (`pub fn env_file_path`, the only named helper)
-  - Inline `layout.runtime_env_dir().join(format!("{stack}.env"))` copies: `crates/hl-secrets/src/env_writer.rs:43,65`, `crates/hl-log/src/lib.rs:20` (`existing_runtime_env`), `crates/hl-backup/src/snapshot.rs:187`, `crates/hl-cli/src/commands/plan.rs:188`.
-- **Target:** `hl_core::PathLayout` in `crates/hl-core/src/layout.rs` (add `pub fn stack_env_file(&self, stack: &str) -> PathBuf` next to `runtime_env_dir` at line 39); keep `hl_docker::env_file_path` as a thin delegate.
-- **Evidence:** Six sites encode the same writer/reader contract: `hl-secrets` writes it, `hl-docker` passes it to `docker compose --env-file`, `hl-backup` snapshots it, `hl-log` tails with it, and `hl-cli` plans against it. Any future naming change must land in all six places or callers fail silently.
-- **Action:** Add `stack_env_file(&self, stack: &str) -> PathBuf { self.runtime_env_dir().join(format!("{stack}.env")) }` to `PathLayout`, replace the five inline expressions, and delegate `hl_docker::env_file_path` to it. Run `cargo xtask ci`.
-- **Rule / Risk Check:** All five consuming crates already depend on `hl-core`. No cycle.
-
-### LEAF-007: Centralize the manifest read-and-parse wiring in `hl-core`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:**
-  - Six strict copies of `read_to_string(layout.manifest_path())` + `Manifest::from_toml_str`: `crates/hl-log/src/main.rs:91-96`, `crates/hl-cli/src/util.rs:43-52`, `crates/hl-wizard/src/commit.rs:83-90`, `crates/homelab-d/src/main.rs:25-32`, `crates/hl-tui/src/snapshot.rs:73-79`, `crates/hl-mcp/src/server.rs:60-64`.
-  - Two lenient variants (leave distinct or call `.ok()`): `crates/hl-docker/src/render/preset_env.rs:13-17,20-26` (falls back to defaults) and `crates/homelab-d/src/context/refresh.rs:32-47` (stamp-gated, returns `false`).
-- **Target:** `crates/hl-core/src/manifest.rs` (new `pub fn load_manifest(layout: &PathLayout) -> CoreResult<Manifest>` next to `Manifest::from_toml_str` at line 108).
-- **Evidence:** Six strict copies repeat the same 4-6 lines of fs-read + parse wiring with different error wrappers, while the two lenient sites swallow errors silently. Schema changes require lockstep edits across all six strict sites.
-- **Action:** Add `load_manifest` to `crates/hl-core/src/manifest.rs`. Replace the six strict sites, mapping `CoreError` into each local error type (`anyhow` context in `hl-log`/`hl-cli`/`homelab-d`, `WizardError` in `hl-wizard`, `TuiError` in `hl-tui`, `McpError` in `hl-mcp`). Leave the two lenient variants as-is unless switching to `load_manifest(...).ok()`. Run `cargo xtask ci`.
-- **Rule / Risk Check:** All consumers already depend on `hl-core`. No new dependencies or cycles.
-
-### LEAF-008: Unify the two divergent secret redaction engines in `hl-secrets`
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `crates/hl-mcp/src/redact.rs` (134 lines: thin wrapper over the unified `hl_secrets::Redactor` engine with opt-in age patterns, env-file loader `load_env_files` at lines 61-87 scanning `*.env` files under `layout.runtime_env_dir()`, identity and vault loading at lines 105-125, and secret file loading at lines 127-133)
-  - `crates/homelab-d/src/web/redact.rs` (45 lines: thin wrapper over the unified `hl_secrets::Redactor` engine with sensitive-assignment masking, `from_context` at lines 15-27 collecting vault secrets, and `collect` with `Zeroizing` storage at lines 34-45)
-- **Target:** New module `crates/hl-secrets/src/redact.rs`, re-exported from `crates/hl-secrets/src/lib.rs`.
-- **Evidence:** Both engines duplicate the `[REDACTED]` marker (`hl-mcp/src/redact.rs:11`, `homelab-d/src/web/redact.rs:9`), `MIN_REDACTABLE_SECRET_LEN` filter, dedup, reverse-length sort, and literal replacement loop. Drift has already occurred three ways: (1) `homelab-d` uses `Zeroizing<String>` per `AGENTS.md` rule 7 while `hl-mcp` keeps plain `String`; (2) `hl-mcp`'s `load_env_files` read `<root>/runtime/stacks/<stack>/.env`, which had no writer in the workspace (real scoped env files live at `/run/homelab-d/env/<stack>.env`), so stack env secrets were never registered for MCP redaction; a follow-up fix changed the loader to scan `*.env` files under `layout.runtime_env_dir()` (`crates/hl-mcp/src/redact.rs:61-87`); (3) only `hl-mcp` has age pattern masks and only `homelab-d` has sensitive-assignment masking.
-- **Action:** Create `crates/hl-secrets/src/redact.rs` with the unified engine: `REDACTED` constant, `add_secret` with min-length filter/dedup/reverse-length sort/`Zeroizing` storage, literal `redact`, `redact_value` JSON walker, and opt-in constructors for age patterns and `SENSITIVE` assignment masking. Convert `hl-mcp` to use it and either fix its env loader to read `layout.runtime_env_dir()` `*.env` files or remove it if vault + identity/totp cover all secrets. Convert `homelab-d/src/web/redact.rs` to use it while keeping `DaemonContext::with_vault_value` wiring. Run `cargo xtask ci`.
-- **Rule / Risk Check:** Both crates already depend on `hl-secrets`; `hl-secrets` gains only `regex` (already a workspace dep). No cycle. **Open item (closed at completion):** the loader was fixed rather than deleted; it now scans `*.env` files under `layout.runtime_env_dir()` (`crates/hl-mcp/src/redact.rs:61-87`). Deployed-host confirmation of the fixed loader remains deferred (lead `N-06`).
-
-### LEAF-009: Replace the local entrypoint mapping in `hl-mcp` with `hl_ingress::entrypoint_for`
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `crates/hl-ingress/src/traefik.rs:162-168` (`pub const fn entrypoint_for`, re-exported at `crates/hl-ingress/src/lib.rs:24`)
-  - `crates/hl-mcp/src/tools.rs:226-231` (local `entrypoint`)
-- **Target:** `hl_ingress::entrypoint_for`.
-- **Evidence:** The two copies have already diverged. `hl-ingress` maps `Exposure::Internal` to `""` and skips internal routes before routing (`traefik.rs:59-61`), matching the Traefik static config which defines only `websecure` and `tailscale` (`crates/hl-ingress/src/static_config.rs:16-21`). `hl-mcp` maps `Exposure::Internal` to `"internal"`, telling MCP clients about a nonexistent entrypoint.
-- **Action:** Add `hl-ingress.workspace = true` to `crates/hl-mcp/Cargo.toml` and replace the local `entrypoint` call at `crates/hl-mcp/src/tools.rs:113` with `hl_ingress::entrypoint_for(route.exposure)`. If `""` is awkward in tool output, translate it to a display label at the JSON boundary only. Run `cargo xtask ci` and update root `tests/` fixtures for `inspect_routes`.
-- **Rule / Risk Check:** Acyclic (`hl-ingress` depends only on `hl-core`, `reqwest`, `async-trait`, serde, `zeroize`, `rand`). Note that adding `hl-ingress` pulls `reqwest` into `hl-mcp`; alternatively, if you want to keep `hl-mcp` lighter, consider moving `entrypoint_for` onto `Exposure` in `hl-core`.
-
-### LEAF-010: Consolidate stack-name validation on `hl_core::validation::validate_stack_name`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:**
-  - `crates/hl-core/src/manifest.rs:157-162` (`is_valid_stack_name`: character set only)
-  - `crates/hl-core/src/validation.rs:28-43` (`validate_stack_name`: 1-63 chars + same character set, used by `validate_stack` at `manifest.rs:164-170`)
-  - `crates/hl-wizard/src/flows/add_stack/validation.rs:11-30` (`require_stack_name`: trim, character set, plus first-char must be lowercase letter or digit)
-- **Target:** `hl_core::validation::validate_stack_name`.
-- **Evidence:** Three different notions of a valid stack name exist. The character-set predicate is copy-pasted between `manifest.rs` and `validation.rs`. The wizard rejects names beginning with `-` or `_`, whereas manifest validation accepts them, so `hl-cli add` refuses names that a hand-edited manifest allows.
-- **Action:** Make `validate_stack_name` the single policy. Delegate `is_valid_stack_name` to it or remove the bool variant (check callers `crates/hl-mcp/src/providers.rs:91` and `crates/hl-mcp/src/providers/docker.rs:143`). Replace `require_stack_name` in `hl-wizard` with a call to `hl_core::validate_stack_name`, keeping the friendly error message. Run `cargo xtask ci`.
-- **Rule / Risk Check:** No cycle; all consumers depend on `hl-core`. **Resolved (`[uncertain]`):** The first-character rule (no leading `-`/`_`) belongs in `validate_stack_name` as the single policy; `is_valid_stack_name` and the wizard gate both delegate to it.
-
-### LEAF-011: Converge master/age identity path and load copies on `hl_secrets::load_identity` _(merged with former LEAF-020)_
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - Canonical unused helper: `crates/hl-secrets/src/scoped.rs:12-34` (`CREDENTIAL_NAME = "age-identity"`, credential-first `identity_path`, `Zeroizing` `load_identity`, re-exported at `crates/hl-secrets/src/lib.rs:17`; only internal caller is `with_vault` at `scoped.rs:41`).
-  - `crates/homelab-d/src/identity.rs:11-42` (duplicates `CREDENTIAL_NAME` at line 12, identical systemd-aware `resolve_identity_path` + `Zeroizing` `load_identity`; called from `web.rs:167` and `web/wizard.rs:82,195`).
-  - `crates/hl-cli/src/identity.rs:9-11,28-37` (plain `secrets/identity.key`, no credential fallback, plain `String` read; also owns `save_identity` and `identity_exists`).
-  - `crates/hl-mcp/src/identity.rs:18-22` (plain path, plain `String` read).
-  - `crates/hl-mcp/src/redact.rs:139-141` (inline `layout.secrets_dir().join("identity.key")`).
-- **Target:** Existing public `hl_secrets::identity_path` and `hl_secrets::load_identity` (`crates/hl-secrets/src/lib.rs:17`).
-- **Evidence:** Five sites resolve `secrets/identity.key` with two divergences: (1) `hl-secrets` and `homelab-d` prefer `$CREDENTIALS_DIRECTORY/age-identity` (systemd `LoadCredentialEncrypted`), while `hl-cli` and `hl-mcp` read only the plain file, so on a credential-provisioned host, `hl-cli doctor`, `hl-mcp` TOTP gating, and the redactor silently diverge from the daemon; (2) `hl-secrets` and `homelab-d` wrap the identity in `Zeroizing` per `AGENTS.md` rule 7, while `hl-cli` and `hl-mcp` use plain `String`.
-- **Action:**
-  - In `homelab-d`: rewire `src/web.rs:167` and `src/web/wizard.rs:82,195` to `hl_secrets::identity_path`/`load_identity` (`DaemonError::Secrets` already exists at `crates/homelab-d/src/error.rs:32`) and delete `CREDENTIAL_NAME`/`credential_path_from_env`/`resolve_identity_path` in `crates/homelab-d/src/identity.rs:12-42`.
-  - In `hl-cli`: keep `save_identity` and `identity_exists` (writes must stay targeted at `secrets/identity.key`), and delegate `load_identity`/`identity_path` to `hl_secrets` while preserving the `"Run hl-cli init first"` error context.
-  - In `hl-mcp`: delegate `src/identity.rs:18-22` to `hl_secrets::load_identity` and replace the inline path at `src/redact.rs:139-141` with `hl_secrets::identity_path`.
-  - Run `cargo xtask ci` and verify root `tests/` fixtures that write `secrets/identity.key`.
-- **Rule / Risk Check:** `homelab-d`, `hl-cli`, and `hl-mcp` already depend on `hl-secrets` (`hl-secrets` depends only on `hl-core`). No cycle. **Open items (`[uncertain]`):** (a) confirm systemd `CREDENTIALS_DIRECTORY` behavior on a live deployment before removing local resolvers; (b) decide whether `hl-cli` and `hl-mcp` should honor systemd credentials.
-
-### LEAF-012: Resolve Cloudflare tunnel id via manifest key and share the core-ingress finalize sequence
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - Hardcoded fallback + 3-call finalize sequence: `crates/hl-cli/src/commands/init.rs:58-63`, `crates/hl-cli/src/commands/apply.rs:78-82`, `crates/hl-cli/src/commands/backup.rs:132-137` (`vault.admin_value("CF_TUNNEL_ID").or_else(|| vault.admin_value("cf_tunnel_id"))` followed by `hl_ingress::write_core_ingress`, `hl_ingress::write_dynamic`, and `hl_secrets::materialize_cf_dns_token` in varying orders).
-  - Call sites already honoring `manifest.ingress.cf_tunnel_id_key`: `crates/hl-cli/src/commands/plan/dns.rs:25` and `crates/homelab-d/src/context/secrets.rs:13-31` (declared/uppercase/lowercase `lookup_admin`; `crates/homelab-d/src/scheduler.rs:110-113` consumes the snapshot and needs no change).
-- **Target:** `hl-ingress` (already owns `write_core_ingress` at `crates/hl-ingress/src/static_config.rs:49` and `write_dynamic`). Add `pub fn tunnel_id(manifest: &Manifest, vault: &hl_secrets::VaultData) -> Option<String>` and `pub fn finalize_core_ingress(layout: &PathLayout, manifest: &Manifest, vault: &hl_secrets::VaultData) -> IngressResult<()>`.
-- **Evidence:** The hardcoded fallback bypasses `Manifest::ingress.cf_tunnel_id_key` (`crates/hl-core/src/manifest.rs:37`), so operators who customize the key name get a working `hl-cli plan` but a missing tunnel id in `init`, `apply`, and `bootstrap`. The three finalize copies already differ in call order.
-- **Action:** Add `hl-secrets.workspace = true` to `crates/hl-ingress/Cargo.toml`. Implement `tunnel_id` (absorbing the declared/uppercase/lowercase lookup from `homelab-d/src/context/secrets.rs:13-31`) and `finalize_core_ingress`. Replace the three `hl-cli` finalize sequences and route `plan/dns.rs:25` and `context/secrets.rs` through `tunnel_id`. Run `cargo xtask ci`.
-- **Rule / Risk Check:** Acyclic (`hl-secrets` depends only on `hl-core`). **Resolved (`[uncertain]`):** The lowercase `cf_tunnel_id` fallback is intentional legacy support. It stays with a comment in the shared `hl_ingress::tunnel_id` lookup (declared, uppercase, then lowercase spelling).
-
-### LEAF-013: Share the "load vault or default" loader in `hl-secrets`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:** Six copies of `if layout.vault_path().is_file() { hl_secrets::load_vault(layout, identity) } else { VaultData::new() }`: `crates/hl-cli/src/commands/add.rs:56-63`, `crates/hl-cli/src/commands/session.rs:139-146`, `crates/hl-cli/src/commands/secret.rs:129-135`, `crates/hl-cli/src/commands/apply.rs:94-98`, `crates/hl-cli/src/commands/plan.rs:138-144`, and `crates/hl-wizard/src/commit.rs:75-81` (`load_or_new_vault`).
-- **Target:** `crates/hl-secrets/src/vault.rs` (`pub fn load_vault_or_default(layout: &PathLayout, identity: &VaultIdentity) -> SecretsResult<VaultData>`), re-exported from `crates/hl-secrets/src/lib.rs:21-24`.
-- **Evidence:** All six copies behave identically today but have forked into four stylistic variants. (Two `homelab-d` sites, `context/secrets.rs:48-57` and `context/env.rs:15-16`, are different contracts and must not be merged.)
-- **Action:** Add and re-export `load_vault_or_default` in `hl-secrets`, then replace the six call sites. Run `cargo xtask ci`.
-- **Rule / Risk Check:** No new dependencies or cycles (`hl-cli` and `hl-wizard` already depend on `hl-secrets`).
-
-### LEAF-014: Extract the Restic repository validator into `hl-core::validation` and enforce it in `hl-wizard`
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `crates/hl-cli/src/util.rs:24-40` (`valid_restic_repository`, consumed only at `crates/hl-cli/src/wizard/init.rs:109`).
-  - Unvalidated web/state-machine path: `crates/hl-wizard/src/flows/init.rs:132-134`, `crates/homelab-d/src/web/wizard/step.rs:54`, `crates/homelab-d/src/web/wizard/step/event.rs:34-40`.
-  - Storage & use: `crates/hl-wizard/src/commit.rs:33-34` (`RESTIC_REPOSITORY`), `crates/hl-backup/src/snapshot.rs:120`.
-- **Target:** New submodule `crates/hl-core/src/validation/restic.rs` (matching `cidr.rs`; do **not** append to `crates/hl-core/src/validation.rs`, which is already 247 lines against the 250-line cap), re-exported from `hl-core`.
-- **Evidence:** Only the CLI transport enforces the Restic backend allowlist and local-path rules. The web wizard can commit `ftp://host/repo` or `C:\repo`, which the CLI rejects, persisting invalid backup config until `restic` fails at backup time. Both `hl-cli/src/wizard/init.rs:105-107` and `hl-wizard/src/flows/init.rs:132-134` also duplicate trim-and-empty handling.
-- **Action:** Move `BACKENDS` (`hl-cli/src/util.rs:29`) and path-prefix logic into `hl_core::validation::validate_restic_repository(&str) -> CoreResult<()>`. Call it in `crates/hl-wizard/src/flows/init.rs` after trimming (mapping to `WizardError::Validation`). Delegate `hl-cli/src/util.rs::valid_restic_repository` to it to preserve the CLI retry prompt UX. Run `cargo xtask ci`.
-- **Rule / Risk Check:** `hl-cli`, `hl-wizard`, and `homelab-d` already depend on `hl-core`. No cycle. Keep the eight backends aligned with Restic's supported remotes.
-
-### LEAF-015: Consolidate the web console port `8443` into `hl-core::constants`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:** Seven literal occurrences across three crates: `crates/hl-ingress/src/traefik.rs:26` (`TAILSCALE_INTERNAL_PORT`), `crates/hl-cli/src/service_activation.rs:224`, `crates/hl-cli/src/service_activation/health.rs:7` (`WEB_CONSOLE_PORT`), `crates/hl-cli/src/commands/doctor/checks.rs:12` (`DEFAULT_HEALTH_ADDR`), `crates/hl-cli/src/cli.rs:62` (clap `default_value`), `crates/homelab-d/src/main.rs:12` (`DEFAULT_WEB_ADDR`), and `crates/homelab-d/src/main.rs:13` (`WEB_CONSOLE_PORT`).
-- **Target:** `crates/hl-core/src/constants.rs` (`pub const WEB_CONSOLE_PORT: u16 = 8443;`), re-exported from `crates/hl-core/src/lib.rs` (aligned with `LEAF-024` and `LEAF-017` rather than `manifest.rs`).
-- **Evidence:** One port bound by the daemon, routed by Traefik, and probed/printed by the CLI is repeated seven times. Renumbering the daemon port without updating every site causes silent readiness failures.
-- **Action:** Add `WEB_CONSOLE_PORT` to `crates/hl-core/src/constants.rs`, re-export it, and replace all seven sites (composing address strings via `format!("127.0.0.1:{WEB_CONSOLE_PORT}")` or paired constants; aliasing `TAILSCALE_INTERNAL_PORT` in `hl-ingress`). Run `cargo xtask ci`.
-- **Rule / Risk Check:** All three crates already depend on `hl-core`. No cycle.
-
-### LEAF-016: Build the admin webhook URL through `IngressConfig::admin_hostname`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:** `crates/hl-cli/src/service_activation.rs:228-229` (raw `https://{admin_subdomain}.{domain}/webhooks/github`) vs existing `IngressConfig::admin_hostname` at `crates/hl-core/src/manifest.rs:71-73` (used by `crates/hl-ingress/src/traefik.rs:94` and `crates/hl-ingress/src/cloudflare/admin.rs:15`).
-- **Target:** Existing `IngressConfig::admin_hostname` in `hl-core`.
-- **Evidence:** `admin_subdomain` has no validator, so a hand-edited manifest with `admin_subdomain = ""` prints `https://.{domain}/webhooks/github` while Traefik and Cloudflare route `control.{domain}` via `resolved_admin_subdomain`. `manifest.node.domain` is also untrimmed at this site.
-- **Action:** Replace the format at `crates/hl-cli/src/service_activation.rs:228-229` with `manifest.ingress.admin_hostname(&manifest.node.domain)`. Run `cargo xtask ci`.
-- **Rule / Risk Check:** No new dependencies or cycles.
-
-### LEAF-017: Single-source the Cloudflare, webhook, and web-token vault key names _(includes Unit 20 addendum)_
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:**
-  - **Cloudflare keys** (manifest fields `cf_api_token_key`, `cf_account_id_key`, `cf_zone_id_key`, `cf_tunnel_id_key` at `crates/hl-core/src/manifest.rs:34-37`; honored by readers `homelab-d/src/context/secrets.rs:15-18` and `hl-cli/src/commands/plan/dns.rs:25,46-48`): hardcoded by writers at `crates/hl-cli/src/wizard/tunnel.rs:18,25,100`, `crates/hl-wizard/src/gates.rs:10-15` (`REQUIRED_CLOUDFLARE_KEYS`), `crates/hl-wizard/src/flows/init.rs:55`, `crates/hl-wizard/src/commit/manifest.rs:36-38`, `crates/hl-secrets/src/env_writer.rs:54`, and `crates/homelab-d/src/web/wizard/step.rs:152-155`.
-  - **`GITHUB_WEBHOOK_SECRET` (6 occurrences, 5 files, 3 crates):** `crates/homelab-d/src/webhook/provider.rs:62`, `crates/homelab-d/src/context/secrets.rs:61` (with lowercase variant), `crates/hl-wizard/src/flows/init.rs:126`, `crates/hl-cli/src/wizard/init.rs:98,100`, and `crates/hl-cli/src/commands/doctor/webhook_test.rs:9` (`SECRET_KEY`).
-  - **`WEB_API_TOKEN` (4 files, 3 crates):** `crates/homelab-d/src/web.rs:75`, `crates/homelab-d/src/main.rs:123` (log message), `crates/hl-wizard/src/flows/init.rs:126-128`, and `crates/hl-cli/src/wizard/init.rs:87-95`.
-- **Target:** `crates/hl-core/src/constants.rs` (`DEFAULT_CF_API_TOKEN_KEY` and three siblings, `GITHUB_WEBHOOK_SECRET_KEY`, `WEB_API_TOKEN_KEY`), re-exported from `crates/hl-core/src/lib.rs`. (Alternatively `hl-secrets` if you prefer keeping vault key-name constants beside `CREDENTIAL_NAME` in `scoped.rs`.)
-- **Evidence:** Customizing `cf_api_token_key` in a hand-edited `homelab.toml` causes readers to miss the key that writers stored under the literal. `GITHUB_WEBHOOK_SECRET` and `WEB_API_TOKEN` have no manifest fields, so rename drift silently disables webhook auth (`with_secret_bytes` falls back to empty bytes) or the web token.
-- **Action:** Define all six constants in `crates/hl-core/src/constants.rs` and point all listed sites at them. For the Cloudflare fields, either wire writers to honor the manifest keys or drop the fields in favor of the constants. Run `cargo xtask ci`.
-- **Rule / Risk Check:** No cycles; every consumer depends on `hl-core`. **Resolved (`[uncertain]`):** The `cf_*_key` manifest fields are intentionally customizable and stay; declared key names now drive every runtime lookup and the defaults live in `hl-core::constants`.
-
-### LEAF-019: Share the `docker compose` argv prefix builder on `ComposeInvocation`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:**
-  - Canonical: `ComposeInvocation::args` at `crates/hl-docker/src/compose_runner.rs:49-70`.
-  - `homelab-d` manual rebuilds: `crates/homelab-d/src/health.rs:47-60` (prefix + `ps -q`), `crates/homelab-d/src/deploy/docker.rs:36-52` (`compose_args` with arbitrary tail).
-  - Log-family variants (reversed `--env-file` / `-f` order): `crates/hl-log/src/main.rs:138-147` and `crates/hl-mcp/src/providers/docker.rs:148-160`.
-- **Target:** `crates/hl-docker/src/compose_runner.rs` (split `args(action)` into `args_prefix()` plus action suffix).
-- **Evidence:** Four to five sites rebuild the same three-flag prefix. The log-family copies already diverge in flag order. Future required flags added to `ComposeInvocation` would be silently omitted by manual rebuilds.
-- **Action:** Add `pub fn args_prefix(&self) -> Vec<String>` to `ComposeInvocation`, compose `args` from it, and replace the two `homelab-d` copies. Leave `hl-log` and `hl-mcp` decoupled for now to avoid pulling `hl-docker`/`bollard` into those lightweight binaries. Run `cargo xtask ci`.
-- **Rule / Risk Check:** `homelab-d` already depends on `hl-docker` (`crates/homelab-d/Cargo.toml:22`). No cycle.
-
-### LEAF-021: Share wizard source inspection and Git checkout between `hl-cli` and the web console
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `crates/hl-cli/src/wizard/source.rs` (`inspected` lines 10-43, `ensure_git_checkout` lines 46-69, `has_source_file` lines 71-81)
-  - `crates/homelab-d/src/web/inspect.rs` (`inspect` lines 12-46, `checkout` lines 53-75, `has_source_file` lines 77-87)
-- **Target:** New module `crates/hl-wizard/src/source.rs`, re-exported from `crates/hl-wizard/src/lib.rs`.
-- **Evidence:** Both onboarding surfaces run the same ~60-line flow (cache check, branch on `SourceType`, shallow clone, `inspect_directory`), differing only in error type. `has_source_file` is byte-identical across both files (four Compose names plus `Dockerfile`, distinct from `LEAF-003`'s Compose-only lookup).
-- **Action:** Move `inspected`, `ensure_git_checkout`, and `has_source_file` into `crates/hl-wizard/src/source.rs` returning `WizardResult` (`homelab-d` already implements `From<WizardError> for ApiError` at `crates/homelab-d/src/web.rs:221-225`; `hl-cli` wraps in `anyhow::Error`). Delete both local copies. Keep `has_source_file`'s candidate list local to the new module because it includes `Dockerfile`. Document that `hl-wizard` spawns `git`, consistent with its existing journal/transaction I/O. Run `cargo xtask ci`.
-- **Rule / Risk Check:** Both `hl-cli` and `homelab-d` already depend on `hl-wizard`, which depends only on `hl-core`, `hl-inspect`, and `hl-secrets`. No cycle.
-
-### LEAF-022: Make `.env` escape and unescape a single tested pair in `hl-secrets`
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - Writer: `crates/hl-secrets/src/env_writer.rs:114-138` (`escape_env_value`, with `render_pairs` at lines 100-110 and `needs_quoting` at lines 153-159)
-  - Reader mirror: `crates/hl-backup/src/snapshot/env_parse.rs:55-63` (`parse_value`) and `65-88` (`unescape`)
-- **Target:** `crates/hl-secrets/src/env_writer.rs` (`pub fn unescape_env_value(value: &str) -> String`), re-exported from `crates/hl-secrets/src/lib.rs`.
-- **Evidence:** Both files share the exact six escape pairs (`\n`, `\r`, `\t`, `\\`, `\"`, `\$`) and single-quote rules, but have no compile-time coupling. `hl-backup` feeds parsed values into restic pre-hook env (`crates/hl-backup/src/snapshot.rs:191`), so an escape-table change in `hl-secrets` silently corrupts backup credentials or paths.
-- **Action:** Add `unescape_env_value` as the inverse of `escape_env_value` in `hl-secrets`, re-export it, and replace `hl-backup`'s `unescape` body with a call to it (keeping `parse_env`/`parse_line`/`parse_value`/`PROTECTED_KEYS` local). Add a round-trip test under `tests/tests/`. Run `cargo xtask ci`.
-- **Rule / Risk Check:** `hl-backup` already depends on `hl-secrets` (`crates/hl-backup/Cargo.toml:16`). No cycle.
-
-### LEAF-023: Share the guarded rollback commit-checkout on a new `hl-core::git` module
-
-- **Category:** SHARED-DUP
-- **Priority:** P2
-- **Source:**
-  - `crates/homelab-d/src/git_sync.rs` (`checkout` lines 45-78, `is_object_id` lines 80-82, `run_git` lines 84-103)
-  - `crates/hl-cli/src/commands/apply/rollback.rs` (`checkout_commit` lines 120-137, `validate_commit` lines 139-148, `is_object_id` lines 150-152, `run_git` lines 154-170)
-- **Target:** New module `crates/hl-core/src/git.rs`, re-exported from `crates/hl-core/src/lib.rs` (not `validation.rs`, which is already 247 lines).
-- **Evidence:** Both rollback paths run the same guarded sequence: trim, reject empty/whitespace/flag-like revisions with identical error messages, build `{commit}^{commit}`, run `git rev-parse --verify --end-of-options`, verify `is_object_id` (byte-identical), and run `git checkout --force --detach <oid>`. Weakening one copy would leave the matching rollback path exposed to argument injection.
-- **Action:** Add `validate_revision(&str) -> CoreResult<&str>` and `is_object_id(&str) -> bool` to `crates/hl-core/src/git.rs` and re-export both. Rewire `git_sync.rs::checkout` and `rollback.rs::checkout_commit` to use them and delete local copies. Keep `run_git` local in each crate so `hl-core` stays process-free. Run `cargo xtask ci`.
-- **Rule / Risk Check:** Both crates already depend on `hl-core`. No new dependencies or cycles.
-
-### LEAF-024: Single-source the `proxy-net` Docker network name on `hl-core::constants`
-
-- **Category:** SHARED-DUP
-- **Priority:** P3
-- **Source:**
-  - `crates/hl-docker/src/render/yaml.rs:8` (`pub const PROXY_NETWORK: &str = "proxy-net"`, re-exported at `hl-docker/src/lib.rs:12`, used by `engine.rs:70` and `standalone.rs:47`)
-  - `crates/hl-wizard/src/commit/manifest.rs:11` (`const DEFAULT_PROXY_NETWORK`)
-  - `crates/hl-cli/src/host_checks.rs:31,110,156` (hardcoded literals)
-- **Target:** `crates/hl-core/src/constants.rs` (`pub const PROXY_NETWORK: &str = "proxy-net";`), re-exported from `crates/hl-core/src/lib.rs`.
-- **Evidence:** The network name is hardcoded across three crates while `NodeConfig.proxy_network` (`crates/hl-core/src/manifest.rs:24`, written by `hl-wizard` and shipped in `example.homelab.toml:10`) is never read anywhere, so custom manifest values are silently ignored.
-- **Action:** Define `PROXY_NETWORK` in `hl-core::constants`, re-export it, and update `hl-docker` (keeping its re-export for API compatibility), `hl-wizard`, and `hl-cli`. Separately decide whether to wire up `NodeConfig.proxy_network` or remove it. Run `cargo xtask ci`.
-- **Rule / Risk Check:** All three crates already depend on `hl-core`. No cycle. **Resolved (`[uncertain]`):** `NodeConfig.proxy_network` stays (shipped in `example.homelab.toml` and test fixtures); `PROXY_NETWORK` in `hl-core::constants` is the single default, and wiring manifest overrides into renderers was completed in Run 2 of 3.
-- **Resolution (Run 2 of 3):** Added `manifest_proxy_network(layout)` in `crates/hl-docker/src/render/preset_env.rs` to read `NodeConfig.proxy_network` from disk and fall back to `PROXY_NETWORK` when absent, unparseable, or blank. Parameterized `proxy_network_mapping(name)` in `crates/hl-docker/src/render/yaml.rs` and wired `standalone.rs` and `override_gen.rs` to the manifest value. Switched `hl-cli` `apply.rs`, `backup.rs`, and `apply/rollback.rs` call sites to `ensure_proxy_network(&manifest.node.proxy_network)`; `host_checks.rs` remains the pre-manifest preflight default on `PROXY_NETWORK`. Confirmed `hl-ingress` has zero proxy-network references. Regression test `manifest_proxy_network_override_reaches_rendered_compose` in `tests/tests/docker_render_zero_touch/proxy_network.rs` asserts a non-default `custom-net` manifest value reaches both override and standalone Compose output. `LEAF-008` and `LEAF-011` remain deferred.
-
-### LEAF-025: Unify the three admin-key lookup variants in `homelab-d/src/context/secrets.rs`
-
-- **Category:** IN-FILE-REFACTOR _(reclassified from `SUBMODULE`: stays inside one 148-line file)_
-- **Priority:** P3
-- **Source:** `crates/homelab-d/src/context/secrets.rs` (`lookup_admin` lines 26-31: declared/uppercase/lowercase; `with_secret_bytes` lines 80-84: declared/lowercase; `with_webhook_secret_bytes` line 61: explicit pair; `admin_secret` lines 90-92: exact only) plus manual fallback at `crates/homelab-d/src/web.rs:75-78`.
-- **Target:** One private helper inside `crates/homelab-d/src/context/secrets.rs`.
-- **Evidence:** Three different case-variant sets coexist in one module, forcing `web.rs:75-78` to manually chain `admin_secret("WEB_API_TOKEN")` and `admin_secret("web_api_token")`.
-- **Action:** Add one private case-tolerant helper (declared → uppercase → lowercase) in `context/secrets.rs`, route `lookup_admin`, `with_secret_bytes`, and `admin_secret` through it, and delete the `or_else` chain at `web.rs:75-78`. Leave `hl_secrets::with_admin_secret` (`crates/hl-secrets/src/scoped.rs:47-59`) exact. Run `cargo xtask ci`.
-- **Rule / Risk Check:** In-crate refactor in `homelab-d` only; file is 148 lines, well under the 250-line cap.
-
----
-
-## Minor Cleanup Checklist (Non-Extraction)
-
-- [x] Remove dead constant `SIGNATURE_HEADER` at `crates/homelab-d/src/webhook.rs:18` (zero references repo-wide; duplicates `crates/homelab-d/src/webhook/provider.rs:29`). Done as queue item CLEANUP-01.
-- [x] Revisit `crates/hl-cli/src/commands/plan.rs:76`, which swallowed serialization errors via `unwrap_or_default()` into an empty string. Resolved: `plan::render` now returns `Result<String>` and propagates `serde_json` serialization errors; `run` and the `plan_workflow` test call sites propagate `?`. Verified with `cargo check -p hl-cli` and `cargo test -p homelab-tests --test plan_workflow` (4 passed).
-- [x] Parity gap (non-extraction): `crates/hl-mcp/src/server.rs:55` used in-memory `TotpGuard::default()`, whereas `crates/homelab-d/src/web.rs:88` and `crates/hl-cli/src/commands/secret.rs:98` use persisted `TotpGuard::load`. Resolved: `McpServer::new` now calls `TotpGuard::load(&layout)`, sharing `runtime/totp_guard.toml` with the daemon and CLI. New test `observability_mcp::totp::failed_attempts_persist_lockout_across_servers` verifies a restarted server honors the persisted lockout. Verified with `cargo check -p hl-mcp` and `cargo test -p homelab-tests --test observability_mcp` (18 passed).
-- [x] Parity gap (non-extraction): `backup_credentials_now` used `.ok()` (silent `None`) at `crates/homelab-d/src/context/secrets.rs:136`, while `hl-cli` raises named errors at `crates/hl-cli/src/commands/backup.rs:152,155`. Resolved: `backup_credentials_now` returns `None` only when the backup policy is disabled; an enabled policy with a missing or blank vault key returns `DaemonError::Backup(BackupError::MissingCredential(...))` naming the key. New tests in `daemon_workflow::backup_credentials` cover the named error and the disabled-policy `None` contract. Verified with `cargo check -p homelab-d`, `cargo test -p homelab-tests --test daemon_workflow` (36 passed), and `cargo test -p homelab-tests --test disaster_recovery` (3 passed).
-
-## Resolved Non-Candidates (Unit 20 Cross-Crate Pass)
-
-- `new_session_id`: two distinct schemes (`{prefix}-{now_unix}-{pid}` in `hl-cli/src/util.rs:8-10` vs `web-{random hex}` in `homelab-d/src/web/wizard.rs:204-207`).
-- `host_path` vs `path_string`: different separator contracts (Compose forward slashes in `hl-docker/src/render/yaml.rs:30-32` vs native separators for restic in `hl-backup/src/snapshot.rs:181-183`).
-- `cpu_percent`: different input domains (`bollard` `Stats` counters in `hl-docker/src/engine.rs:191` vs formatted `%` strings in `hl-mcp/src/providers/docker/parse.rs:33-35`).
-- `now_unix`: `homelab-d/src/clock.rs:5` already re-exports `hl_ipc::now_unix`.
-- `TotpGuard`/`TotpSeed`, `SecretValues`/`wrap_secrets`, and `Severity::parse`: already canonical shared types.
-- `hl-cli` webhook HMAC signer (`commands/doctor/webhook_test.rs:56-64`) vs `homelab-d` verifier (`webhook.rs:30-52`): complementary, not duplicates.
-- `compose_file` (`hl-log/src/main.rs:162-169`, `hl-mcp/src/providers/docker.rs:209-216`): 2 byte-identical 8-line copies, below threshold.
-- Tunnel credentials JSON validation (`hl-cli/src/wizard/tunnel.rs:111-117` vs `hl-wizard/src/flows/init.rs:77-89`): 2 copies with UX vs authoritative roles, below threshold.
-- `generate_secret` (`hl-wizard/src/gates.rs:65-69` vs `hl-inspect/src/compose_scanner.rs:71-79`): 2 copies, no external caller of the `hl-inspect` export.
-- `ContainerMetrics` mirror in `hl-tui/src/dashboard.rs:10-16`: deliberate documented subset of `hl-docker::ContainerMetrics` (avoiding `hl-docker` dep); prefer an `hl-ipc` DTO if `hl-tui` ever wires live metrics.
-- Cron parsers: 2 distinct functions (`hl-core/src/validation.rs:132-194` validates, `homelab-d/src/scheduler/cron.rs:41-136` matches); no third parser exists.
-- CGNAT range constants: RFC 6598 fixes the range; copies are under threshold.
-- `numeric_or_named_uid`, `shell_quote`, `write_if_changed`, `strip_ansi`, `--since` parser, `human_bytes`, `base64_encode`, `Prompt`/`TerminalPrompt`, `host_subpath`, `core-ingress-cloudflared-1`: single-copy.
-
----
-
-## Summary
-
-**Audit Coverage:** All 20 scan units (14 crates including `hl-web/src/ui/`, plus cross-crate pass) completed; none skipped.
-
-### Totals (Deduplicated)
-
-- **Unique entries:** 23 (`LEAF-001`-`LEAF-017`, `LEAF-019`, `LEAF-021`-`LEAF-025`; former `LEAF-018` merged into `LEAF-005`, former `LEAF-020` merged into `LEAF-011`, and all three addenda folded into `LEAF-001` and `LEAF-017`).
-- **By category:** `SHARED-DUP`: 22 | `IN-FILE-REFACTOR`: 1 (`LEAF-025`) | `SUBMODULE`: 0 | `NEW-CRATE`: 0.
-- **By priority:**
-  - **P1 (1):** `LEAF-003`
-  - **P2 (11):** `LEAF-001`, `LEAF-002`, `LEAF-005`, `LEAF-008`, `LEAF-009`, `LEAF-011`, `LEAF-012`, `LEAF-014`, `LEAF-021`, `LEAF-022`, `LEAF-023` _(11 total P2 entries)_
-  - **P3 (11):** `LEAF-004`, `LEAF-006`, `LEAF-007`, `LEAF-010`, `LEAF-013`, `LEAF-015`, `LEAF-016`, `LEAF-017`, `LEAF-019`, `LEAF-024`, `LEAF-025`
-
-### Recommended Execution Batches
-
-1. **Behavior & Security Fixes:** `LEAF-003` (P1, confirm filename precedence), `LEAF-023` (P2, `hl-core/src/git.rs`), `LEAF-014` (P2, `hl-core/src/validation/restic.rs`), `LEAF-009` (P2, `entrypoint_for`).
-2. **Identity, Env & Redaction (`hl-secrets`):** `LEAF-022` (P2), `LEAF-011` (P2, after `CREDENTIALS_DIRECTORY` check), `LEAF-005` (P2, after issuer policy call), `LEAF-013` (P3), `LEAF-008` (P2, after dead-loader canary check).
-3. **Pure `hl-core` Dedup & Constants:** `LEAF-001` (P2, `hl-core/src/validation/env_key.rs`), `LEAF-002` (P2) + `LEAF-016` (P3), `LEAF-006` (P3), `LEAF-007` (P3), `LEAF-010` (P3), and `LEAF-015` + `LEAF-017` + `LEAF-024` (P3, together in `hl-core/src/constants.rs`).
-4. **Remaining Wiring & Cleanup:** `LEAF-012` (P2) + `LEAF-025` (P3), `LEAF-019` (P3), `LEAF-021` (P2), `LEAF-004` (P3, after `LEAF-003`), plus dead `SIGNATURE_HEADER` removal.
-
-### Open Decisions & `[uncertain]` Items (9)
-
-- `LEAF-003`: RESOLVED. `docker-compose.yml` beats `compose.yml` in `hl-docker` rendering; both discovery paths route through `hl_inspect::find_compose_file`.
-- `LEAF-005`: RESOLVED. `hl_secrets::canonical_totp_issuer` uses the trimmed node name and falls back to `TOTP_ISSUER`. Callers without a manifest keep `TOTP_ISSUER`.
-- `LEAF-008`: The dead env-file loader was fixed, not deleted; it now scans `*.env` files under `runtime_env_dir()`. Remaining check: deployed-host canary confirming stack env secrets redact on the live path (lead `N-06`).
-- `LEAF-010`: RESOLVED. First-character rule (forbid leading `-`/`_`) moved into `validate_stack_name` as the single policy; zero test fixtures used leading `-`/`_` stack names.
-- `LEAF-011` (a): Confirm systemd `CREDENTIALS_DIRECTORY` behavior on a live host before removing local resolvers.
-- `LEAF-011` (b): Decide whether `hl-cli` and `hl-mcp` should honor systemd credentials.
-- `LEAF-012`: RESOLVED. The lowercase `cf_tunnel_id` fallback is intentional legacy support and stays, now centralized with a comment in `hl_ingress::tunnel_id` (declared, uppercase, then lowercase spelling).
-- `LEAF-017`: RESOLVED. The `cf_*_key` manifest fields are intentionally customizable and stay. Declared key names now drive `hl_ingress::tunnel_id` and the finalize sequence; all defaults come from the six constants in `hl-core::constants`.
-- `LEAF-024`: RESOLVED. `NodeConfig.proxy_network` stays (shipped in `example.homelab.toml` and test fixtures). `PROXY_NETWORK` is the single default in `hl-core::constants`, and the renderers read the manifest value through `manifest_proxy_network`.
-
-### Verification
-
-Run `cargo xtask ci` after every batch per `AGENTS.md` section 5. Changes touching `hl-backup`, `hl-secrets`, or `hl-core` must also pass the deterministic wipe-and-restore integration test.
-
----
-
-## Implementation Progress
-
-- [x] LEAF-003: Unified Compose discovery on `hl_inspect::find_compose_file` in `hl-docker/src/render/yaml.rs` + `hl-backup/src/runtime.rs` (added `hl-inspect` dep); `cargo check` + docker_render + disaster_recovery pass. Precedence now `docker-compose.yml` first in hl-docker.
-- [x] LEAF-023: New `crates/hl-core/src/git.rs` (`validate_revision`, `is_object_id`) + rewired `homelab-d/src/git_sync.rs` and `hl-cli/src/commands/apply/rollback.rs`; daemon_workflow + cli_workflow suites pass (34 + 39).
-- [x] LEAF-014: New `crates/hl-core/src/validation/restic.rs` (`validate_restic_repository`); delegated `hl-cli/src/util.rs` and enforced in `hl-wizard/src/flows/init.rs`; cli_workflow + wizard_workflow pass (39 + 14).
-- [x] LEAF-009: `hl-mcp` now uses `hl_ingress::entrypoint_for` (added `hl-ingress` dep); local `entrypoint` mapping deleted; observability_mcp suite passes (17). Behavior change: internal routes report `traefik_entrypoint: ""` instead of `"internal"`.
-- [x] LEAF-022: `unescape_env_value` added to `hl-secrets::env_writer` and re-exported; `hl-backup` `unescape` now delegates to it; round-trip test passes in secrets_workflow (19) + backup_env (2).
-- [x] LEAF-011: Converged identity loading on `hl_secrets::identity_path`/`load_identity` (absorbs LEAF-020): deleted `homelab-d/src/identity.rs`, rewired `web.rs` + `web/wizard.rs`; `hl-cli` delegates loads but keeps plain-path `save_identity`/`identity_exists`; `hl-mcp` identity + redact path delegate. Four suites pass (39+34+17+28). Behavior change: `hl-cli`/`hl-mcp` now honor `$CREDENTIALS_DIRECTORY`; live systemd credential verification deferred.
-- [x] LEAF-005: `TOTP_ISSUER`/`TOTP_ACCOUNT` defined once in `hl-secrets::totp` and re-exported (absorbs LEAF-018); `bundle.rs` private copies deleted; `hl-wizard`, `hl-cli::wizard`, `hl-mcp::identity` now re-export; `homelab-d` web literals replaced. Per-caller issuer policies preserved (`manifest.node.name` / session node name); canonical issuer policy was deferred here and resolved in Run 2 of 3. Five suites pass (19+14+39+28+17).
-- [x] LEAF-013: `load_vault_or_default` added to `hl-secrets::vault` and re-exported; rewired all 6 load-or-default sites (`hl-cli` add/session/secret/apply/plan + `hl-wizard` commit). cli_workflow + wizard_workflow + secrets_workflow + plan_workflow pass (39+2+19+14). Post-review fix: the `hl-cli` add/session/plan helpers restore the pre-identity guard (`if !layout.vault_path().is_file() { return Ok(VaultData::new()); }`) so a missing vault short-circuits to the default vault before any identity load. The original claim that every caller already had the identity in scope was inaccurate: the `secret` command and `hl-wizard` commit genuinely need it unconditionally (TOTP gate and vault re-encryption), `apply` loads it inline for the vault only, and the three guarded helpers no longer require it when the vault is absent. A new plan_workflow test pins the lazy behavior.
-- [x] LEAF-008: Unified redaction engine in `hl-secrets::redact` (`Zeroizing` storage, opt-in age patterns + SENSITIVE assignment masking, `redact_value` JSON walker) with `hl-mcp` and `homelab-d` rewired to thin wrappers preserving their public APIs. `load_env_files` stayed as-is at completion; a later fix replaced its `runtime_stacks_dir()` scan with `*.env` files under `layout.runtime_env_dir()` (`crates/hl-mcp/src/redact.rs:61-87`, covered by `tests/tests/observability_mcp/redaction.rs`); deployed-host canary confirmation remains DEFERRED (lead `N-06`). observability_mcp + web_console + secrets_workflow pass (17+19+28).
-- [x] LEAF-001: `is_valid_env_key` in `hl-core::validation::env_key` + rewire 5 sites (cron block moved to `validation/cron.rs` first to stay under the line cap; `validation.rs` now 168 lines). validation + inspect_workflow + secrets_workflow + wizard_workflow + cli_workflow pass.
-- [x] LEAF-002: `RouteConfig::hostname` in `hl-core` (trim, dot passthrough, empty-subdomain bare-domain fallback for internal routes) + rewire 4 sites; `full_hostname` and `domain_for` deleted. ingress_workflow + ingress_config + observability_mcp pass.
-- [x] LEAF-016: Admin webhook URL via `IngressConfig::admin_hostname` in `hl-cli` `print_summary` (fixes the empty-`admin_subdomain` and untrimmed-domain drift). cli_workflow passes (39).
-- [x] LEAF-006: `PathLayout::stack_env_file` added to `hl-core::layout`; `hl_docker::env_file_path` now a thin delegate; 5 inline `{stack}.env` copies rewired in `hl-secrets`, `hl-log`, `hl-backup`, `hl-cli`. docker_render + secrets_workflow + backup_env + plan_workflow + core_workflow + observability_mcp pass.
-- [x] LEAF-007: `load_manifest` in `hl-core::manifest` (re-exported at crate root) replaces 6 strict fs-read+parse copies; `WizardError`/`McpError` map via `#[from] CoreError`, `hl-tui` keeps `ManifestRead`/`ManifestParse` split, anyhow sites keep init/load hints. Lenient variants left as-is. core_workflow + manifest_validation + wizard_workflow + cli_workflow + daemon_workflow + observability_mcp pass (110 tests).
-- [x] LEAF-010: Consolidate stack-name validation on `hl_core::validation`. First-character rule (no leading `-`/`_`) MOVED INTO `validate_stack_name` (zero test fixtures affected); `is_valid_stack_name` now delegates to it; wizard `require_stack_name` delegates with its friendly message kept. validation + manifest_validation + wizard_workflow + observability_mcp + daemon_workflow + web_console + cli_workflow pass (138 tests).
-- [x] LEAF-015: `WEB_CONSOLE_PORT` in `hl-core::constants` (re-exported at crate root) replaces all 7 `8443` literals. `TAILSCALE_INTERNAL_PORT` aliases it in `hl-ingress`; `DEFAULT_HEALTH_ADDR` const became `default_health_addr()` composed via `format!` (clap `default_value_t` calls it); `homelab-d` local consts deleted. Only literal left is the source of truth. cli_workflow + ingress_workflow + remediation + deploy_units + daemon_workflow + web_console pass (125 tests).
-- [x] LEAF-017: Six key-name constants (`DEFAULT_CF_API_TOKEN_KEY`, `DEFAULT_CF_ACCOUNT_ID_KEY`, `DEFAULT_CF_ZONE_ID_KEY`, `DEFAULT_CF_TUNNEL_ID_KEY`, `GITHUB_WEBHOOK_SECRET_KEY`, `WEB_API_TOKEN_KEY`) defined in `hl-core::constants`, re-exported at crate root, and every writer/reader literal rewired (16 files: `hl-cli` tunnel/init/apply/init/backup/webhook_test, `hl-wizard` gates/init/commit/commit-manifest, `hl-secrets` env_writer, `homelab-d` provider/context-secrets/step/web/main). Manifest `cf_*_key` fields kept; wizard writers emit the constants so manifest and vault stay aligned. All six literals now exist only as constant definitions. cli_workflow + wizard_workflow + daemon_workflow + web_console + secrets_workflow + ingress_workflow + backup_env + plan_workflow + deploy_units + remediation + manifest_validation pass (165 tests).
-- [x] LEAF-024: `PROXY_NETWORK` defined in `hl-core::constants` (re-exported at crate root). `hl-docker::render::yaml::PROXY_NETWORK` is now a const alias (crate-root re-export preserved); `hl-wizard` local `DEFAULT_PROXY_NETWORK` deleted in favor of the import; `hl-cli::host_checks` probe/create/missing paths use the constant (`missing()` now returns owned strings so the fix command can be composed). `NodeConfig.proxy_network` field KEPT (shipped in `example.homelab.toml` and test fixtures); wiring it into renderers was deferred here and completed in Run 2 of 3. docker_render + docker_render_zero_touch + wizard_workflow + cli_workflow + manifest_validation + daemon_workflow pass (103 tests).
-- [x] LEAF-004: Local `hl_inspect_engine` in `hl-backup::runtime` deleted; `is_database_stack` now delegates to `hl_inspect::DatabaseEngine::from_image(image).is_some()` (same four engine prefixes, identical split logic). backup_env + disaster_recovery pass (2+3).
-- [x] LEAF-012: `tunnel_id` + `finalize_core_ingress` added in new `hl-ingress/src/finalize.rs` (re-exported at crate root; `hl-secrets` dep added, `IngressError::Secrets` variant added). `hl-cli` init/apply/backup finalize sequences replaced with the single shared call; `plan/dns.rs` and `homelab-d::context::cloudflare_runtime` route the tunnel lookup through `tunnel_id`. Also fixed the deferred `backup.rs` bootstrap path: `service_activation::activate` now seals `plain_identity_path` instead of the credential-preferring `identity_path`. cli_workflow + plan_workflow + disaster_recovery + daemon_workflow + ingress_workflow + ingress_config + web_console pass (126 tests); clippy clean on touched crates.
-- [x] LEAF-025: `lookup_admin` in `homelab-d/src/context/secrets.rs` is now the single case-tolerant helper (declared, uppercase, lowercase); `with_secret_bytes` (was declared/lowercase) and `admin_secret` (was exact-only) route through it. The manual `or_else` lowercase chain in `web.rs::WebState::new` is deleted since `admin_secret(WEB_API_TOKEN_KEY)` now covers the `web_api_token` spelling. `hl_secrets::with_admin_secret` left exact as required. daemon_workflow + ingress_workflow + remediation + secrets_workflow + web_console pass (100 tests); clippy clean.
-- [x] LEAF-019: `ComposeInvocation::args_prefix()` added in `hl-docker/src/compose_runner.rs`; `args(action)` now composes from it. `homelab-d/src/health.rs` (`docker_health`) and `homelab-d/src/deploy/docker.rs` (`compose_args`) both delegate to `args_prefix()` instead of rebuilding the three-flag prefix. `hl-log` and `hl-mcp` left decoupled as specified (their `--env-file`/`-f` order divergence untouched). cli_workflow + daemon_workflow + deploy_units + docker_render + docker_render_zero_touch + health_gate pass (91 tests); clippy clean.
-- [x] LEAF-021: Shared `inspected`, `ensure_git_checkout`, and private `has_source_file` now live in new `hl-wizard/src/source.rs` (module declared and functions re-exported from `lib.rs`; `WizardError::Inspect(#[from] hl_inspect::InspectError)` added for transparent inspection errors). Both local copies deleted: `hl-cli/src/wizard/source.rs` (callers `wizard/add.rs` and `wizard/add/volumes.rs` now call `hl_wizard::inspected`) and `homelab-d/src/web/inspect.rs` (callers `web/wizard.rs` and `web/wizard/step/event.rs` likewise; `From<WizardError> for ApiError` carries the errors). Module doc notes that `hl-wizard` spawns `git`, consistent with its journal I/O. cli_workflow + daemon_workflow + web_console + wizard_workflow pass (115 tests); clippy clean.
-- [x] CLEANUP-01: Dead `SIGNATURE_HEADER` constant and its doc comment removed from `homelab-d/src/webhook.rs` (zero references repo-wide; the live per-provider header comes from `webhook/provider.rs::signature_header`). daemon_workflow passes (34 tests); clippy clean.
-
-> **Progress Checkpoint:** Done: 24/24 | Next: none (queue complete, final gate passed)
-
----
-
-## Implementation Summary
-
-All 24 Implementation Progress queue items are complete. Final gates passed: `cargo xtask ci` exited 0 and `cargo test -p homelab-tests --test disaster_recovery` passed 3 tests. All changes remain unstaged.
-
-### Single sources of truth
-
-**`hl-core`:**
-
-- Constants: six Cloudflare, webhook, and web key names (`LEAF-017`), `WEB_CONSOLE_PORT` (`LEAF-015`), and `PROXY_NETWORK` (`LEAF-024`). The literals now exist only as definitions.
-- Shared logic: `is_valid_env_key` (`LEAF-001`), `validate_restic_repository` (`LEAF-014`), `validate_revision` and `is_object_id` (`LEAF-023`), stack-name rules in `validate_stack_name` (`LEAF-010`), `RouteConfig::hostname` (`LEAF-002`), `PathLayout::stack_env_file` (`LEAF-006`), and `load_manifest` (`LEAF-007`).
-
-**`hl-secrets`:**
-
-- Unified redaction engine in `redact.rs` (`LEAF-008`), `load_vault_or_default` (`LEAF-013`), canonical `TOTP_ISSUER` and `TOTP_ACCOUNT` (`LEAF-005`, absorbing `LEAF-018`), shared `unescape_env_value` (`LEAF-022`), and identity loading via `identity_path` and `load_identity` (`LEAF-011`, absorbing `LEAF-020`).
-
-**Cross-crate deduplication:**
-
-- Compose discovery through `hl_inspect::find_compose_file` (`LEAF-003`), database engine detection through `hl_inspect::DatabaseEngine` (`LEAF-004`), MCP entrypoint mapping through `hl_ingress::entrypoint_for` (`LEAF-009`), admin webhook hostname through `IngressConfig::admin_hostname` (`LEAF-016`), core-ingress finalize through `hl_ingress::finalize_core_ingress` and `tunnel_id` (`LEAF-012`), Compose argv prefix through `ComposeInvocation::args_prefix` (`LEAF-019`), wizard source inspection and Git checkout through `hl_wizard::source` (`LEAF-021`), and case-tolerant admin key lookup in `homelab-d` (`LEAF-025`).
-
-**Cleanup:**
-
-- Dead `SIGNATURE_HEADER` removed (`CLEANUP-01`). Pre-flight fixes: `bundle.rs` import, `secrets_workflow/env.rs` formatting, and `plain_identity_path` in `hl-cli::identity`.
-
-### Kept by scope lock
-
-- Manifest `cf_*_key` fields and the `NodeConfig.proxy_network` field stay; both are intentionally customizable.
-- The `restore_core_ingress` wrapper stays for the disaster recovery suite.
-- `hl-log` and `hl-mcp` Compose argv builders stay decoupled per the `LEAF-019` spec.
-- `hl_secrets::with_admin_secret` stays exact per the `LEAF-025` spec.
-
-### Deferred follow-ups (documented, not queue items)
-
-- `LEAF-008`: Deployed-host canary confirming the fixed `hl-mcp` env-file loader (`*.env` files under `runtime_env_dir()`) redacts stack env secrets on the live path. The loader was fixed, not deleted (lead `N-06`).
-- `LEAF-011`: Live-host verification of systemd `CREDENTIALS_DIRECTORY` behavior, including whether `hl-cli` and `hl-mcp` should honor it.
-- Minor cleanup notes: resolved in the post-extraction parity pass below.
-
-### Verification
-
-- Per item: `cargo check` or `cargo clippy` with `-D warnings` on touched crates, plus matching `homelab-tests` suites. All green. `cargo fmt --all -- --check` clean after every batch.
-- Mid-run gates after `LEAF-008` and `LEAF-024`: `cargo xtask ci` exited 0.
-- Final gate after `CLEANUP-01`: `cargo xtask ci` exited 0 and the `disaster_recovery` suite passed 3 tests.
-- The `proc-macro-error2` future-incompatibility warning is expected and does not fail CI.
-
-### Follow-up Parity Fixes (Post-Extraction)
-
-- `hl-cli` `plan::render` now returns `Result<String>` and propagates `serde_json` serialization errors instead of `unwrap_or_default()`. `plan_workflow` passes (4 tests).
-- `hl-mcp` `McpServer::new` now loads the shared persisted `TotpGuard::load(&layout)` state at `runtime/totp_guard.toml`. New test `observability_mcp::totp::failed_attempts_persist_lockout_across_servers`; `observability_mcp` passes (18 tests).
-- `homelab-d` `backup_credentials_now` now returns a named `BackupError::MissingCredential` error when an enabled backup policy has a missing or blank vault key, and returns `None` only when the policy is disabled. New tests in `daemon_workflow::backup_credentials`; `daemon_workflow` passes (36 tests) and `disaster_recovery` passes (3 tests).
-- `hl-cli` `run_apply` now skips identity loading when `vault.age` is absent through the local `load_vault` guard, matching `add`, `session`, and `plan`. New test `plan_workflow::apply_runs_without_vault_or_identity`; `plan_workflow` passes (4 tests).
-- Living docs (`ARCHITECTURE.md`, `AGENTS.md`, `README.md`, `docs/IDLE_FOOTPRINT_AUDIT.md`, `docs/SECURITY_AUDIT.md`) aligned with the extracted single sources of truth, actual workspace dependency edges, removed files and constants, and extraction behavior changes.
-- Still deferred: `LEAF-008` live-host canary for the `hl-mcp` env-file loader and `LEAF-011` live systemd `CREDENTIALS_DIRECTORY` verification. `LEAF-005` canonical TOTP issuer policy and `LEAF-024` `NodeConfig.proxy_network` renderer wiring were completed in Run 2 of 3.
+# Extraction Leaves
+
+## 1. Metadata & Baseline
+
+- Audit date: 2026-12-25
+- Branch: main
+- HEAD: e9fc110235f8309e87892e09646e4b24ea69f2c7 (Merge pull request #1 from HardBoss07/dev)
+- Tree state at audit start: clean. Root `EXTRACTION_LEAVES.md` did not exist before this write.
+- Scope: read-only audit of all workspace crates, `docs/`, `xtask/`, `deploy/`, and `tests/`. The prior audit `docs/EXTRACTION_LEAVES.md` (23 leaves) is treated as the completed baseline and its leaves are not re-reported here.
+- Gates run during the audit: `cargo xtask arch` PASS, `cargo fmt --all -- --check` PASS (exit 0, empty diff), `cargo xtask ci` PASS, and `cargo doc --workspace --no-deps` PASS (details in Section 6).
+- Method: every citation below was verified by direct file read at the exact line listed. No path, symbol, or line number is inferred.
+
+## 2. Summary & Queue Counts
+
+22 leaves are queued. Both breakdowns sum to the Section 3 queue.
+
+### By Status
+
+| Status | Count |
+| :----- | ----: |
+| Open `[ ]` | 0 |
+| Deferred | 0 |
+| Resolved `[x]` | 22 |
+| Total | 22 |
+
+### By Category
+
+| Category | Count | Leaves |
+| :------- | ----: | :----- |
+| Duplication | 8 | LEAF-001, LEAF-002, LEAF-004, LEAF-007, LEAF-008, LEAF-009, LEAF-010, LEAF-012 |
+| Constants and path literals | 4 | LEAF-003, LEAF-005, LEAF-006, LEAF-011 |
+| Dead code | 1 | LEAF-013 |
+| Structure (SRP headroom) | 1 | LEAF-014 |
+| Docs drift | 4 | LEAF-015, LEAF-016, LEAF-017, LEAF-018 |
+| Policy (error taxonomy) | 1 | LEAF-019 |
+| Invariants | 1 | LEAF-020 |
+| Wiring | 2 | LEAF-021, LEAF-022 |
+| Total | 22 | |
+
+## 3. Leaf Queue
+
+### LEAF-001: shell_quote and prepare_commands duplicated across CLI and daemon
+
+- Status: `[x]`
+- Category: Duplication
+- Location:
+  - `crates/hl-cli/src/firewall.rs:59-65` (`prepare_commands`), `crates/hl-cli/src/firewall.rs:67-78` (`shell_quote`)
+  - `crates/homelab-d/src/web/wizard/admin.rs:104-110` (`prepare_commands`), `crates/homelab-d/src/web/wizard/admin.rs:112-123` (`shell_quote`), mirror note at `crates/homelab-d/src/web/wizard/admin.rs:102-103`
+  - `crates/hl-docker/src/render/init_perms.rs:88-97` (divergent third `shell_quote`)
+- Observation: The `prepare_commands` and `shell_quote` copies in hl-cli and homelab-d are textually identical. The working-copy diff of `firewall.rs` reflects only the CRLF line endings that `.gitattributes` (`*.rs text eol=crlf`) imposes, not a content divergence. Both emit `install -d -m 0700 '<path>'` and `chown homelab:homelab '<path>'`, and the chown target hardcodes the username instead of `hl_core::HOMELAB_USER` (`crates/hl-core/src/constants.rs:45`). The hl-docker copy uses a different allowlist strategy (passes safe ASCII paths through unquoted, quotes everything else), so quoting behavior already differs across three call sites.
+- Action: Extract one shared quoting helper and Restic directory preparation builder into hl-core (hl-cli, homelab-d, and hl-docker all depend on hl-core). Use it at all three sites, route the chown username through `HOMELAB_USER`, and record whether `init_perms.rs` adopts the shared quoting or intentionally keeps its allowlist variant.
+- Verification: `cargo xtask arch`, `cargo fmt --all -- --check`, and workspace tests pass. Grep confirms no local `shell_quote` remains outside hl-core.
+
+### LEAF-002: Vault doctor check duplicated with divergent mode validation
+
+- Status: `[x]`
+- Category: Duplication
+- Location:
+  - `crates/hl-cli/src/commands/doctor/checks.rs:139` (`check_vault`), `crates/hl-cli/src/commands/doctor/checks.rs:221` (`check_mode`)
+  - `crates/homelab-d/src/web/doctor.rs:111` (`check_vault`), `crates/homelab-d/src/web/doctor.rs:126` (`mode_of`, symlink rejection documented at `crates/homelab-d/src/web/doctor.rs:124-125`)
+- Observation: Both doctor surfaces run the same "vault decryption" check and emit the same pass string `decrypted ({} admin keys)`. The identity load paths differ (checks.rs uses `crate::identity::load_identity` then `hl_secrets::load_vault`, doctor.rs chains `hl_secrets::load_identity` into `load_vault`). More importantly, mode validation diverged: `mode_of` uses `symlink_metadata` and rejects symlinks, while `check_mode` uses `fs::metadata` and follows links, so the same host can pass on one surface and fail on the other.
+- Action: Extract the shared vault check and one mode check into a module both crates call (hl-core or hl-secrets), adopting the stricter symlink-rejecting semantics.
+- Verification: Both doctor surfaces report identical vault and mode results for the same fixture. Tests cover symlink rejection on both surfaces.
+
+### LEAF-003: RESTIC_DROPIN constant declared twice
+
+- Status: `[x]`
+- Category: Constants and path literals
+- Location: `crates/hl-cli/src/firewall.rs:26`, `crates/homelab-d/src/web/wizard/admin.rs:20` (mirror note at `crates/homelab-d/src/web/wizard/admin.rs:19`)
+- Observation: Both crates define the same systemd drop-in path `/etc/systemd/system/homelab-d.service.d/restic-path.conf` as separate constants. hl-cli checks and installs it (`crates/hl-cli/src/firewall.rs:54`, `crates/hl-cli/src/firewall.rs:112`), homelab-d reports it in wizard step output (`crates/homelab-d/src/web/wizard/admin.rs:37`, `crates/homelab-d/src/web/wizard/admin.rs:58`). If the path changes on one side, the drop-in homelab-d references no longer matches the one hl-cli installs.
+- Action: Move to a single constant in hl-core constants and reference from both crates.
+- Verification: Grep confirms one definition. Tests cover drop-in install and the web wizard drop-in report.
+
+### LEAF-004: FNV-1a hash implemented twice
+
+- Status: `[x]`
+- Category: Duplication
+- Location: `crates/hl-log/src/filter.rs:190-199` (`color_code`, constants at `crates/hl-log/src/filter.rs:192` and `crates/hl-log/src/filter.rs:195`), `crates/hl-web/src/headers.rs:86-95` (`fnv1a_64`, constants at `crates/hl-web/src/headers.rs:87` and `crates/hl-web/src/headers.rs:91`)
+- Observation: Both crates embed the same FNV-1a 64-bit implementation with identical offset basis and prime (`0xcbf2_9ce4_8422_2325`, `0x0000_0100_0000_01b3`). hl-log uses it for stack color selection, hl-web for ETag bytes. Both crates depend on hl-core.
+- Action: Move `fnv1a_64` into hl-core as a `const fn` and call it from both crates.
+- Verification: Tests confirm color and ETag outputs are unchanged. Grep shows one hash implementation.
+
+### LEAF-005: Silent uid/gid fallback with hardcoded username
+
+- Status: `[x]`
+- Category: Constants and path literals
+- Location:
+  - Fallback sites: `crates/homelab-d/src/scheduler/cloudflared.rs:23`, `crates/hl-cli/src/commands/ingress_sync.rs:88`, `crates/hl-cli/src/service_activation/support.rs:32` (helper `homelab_uid_gid`, rationale comment at `crates/hl-cli/src/service_activation/support.rs:28-29`)
+  - Intended pattern: `crates/hl-core/src/ownership.rs:25`, `crates/hl-docker/src/bind_mounts.rs:133`, `crates/hl-core/src/layout/acme.rs:82`, `crates/hl-core/src/layout/acme.rs:105`
+  - Resolver: `crates/hl-core/src/host.rs:23`, constant `HOMELAB_USER` at `crates/hl-core/src/constants.rs:45`
+- Observation: Three sites inline `hl_core::user_uid_gid("homelab").unwrap_or((999, 987))` with a hardcoded username. The hl-cli helper documents the fallback as intentional for test and CI sandboxes, but hl-core ownership resolution fails loudly when the user is absent, and the intended-pattern sites resolve through `HOMELAB_USER`. The literal bypasses the constant, and the silent fallback policy disagrees with the loud policy.
+- Action: Consolidate into one shared resolver that uses `HOMELAB_USER`. Decide and document whether a missing homelab user fails loudly or falls back to (999, 987), then align all sites with the documented policy.
+- Verification: Grep finds no `user_uid_gid("homelab")` literals. Tests cover the documented behavior on and off the fallback.
+
+### LEAF-006: Core ingress constants bypassed by literals
+
+- Status: `[x]`
+- Category: Constants and path literals
+- Location:
+  - Canonical: `crates/hl-core/src/constants.rs:30` (`CORE_INGRESS_PROJECT`), `crates/hl-core/src/constants.rs:32` (`CORE_INGRESS_TRAEFIK_SERVICE`), `crates/hl-core/src/constants.rs:34` (`CORE_INGRESS_CLOUDFLARED_SERVICE`)
+  - Bypasses: `crates/hl-cli/src/wipe/model.rs:18` (redeclares the project name), `crates/hl-cli/src/wipe/model.rs:20` (`CONTROL_PLANE_CONTAINERS` literals duplicate the service names, consumed at `crates/hl-cli/src/wipe/plan.rs:11` and `crates/hl-cli/src/wipe/plan.rs:107`), `crates/hl-cli/src/service_activation.rs:227` (raw `["traefik", "cloudflared"]`), `crates/hl-core/src/layout.rs:157` (`stack_data_dir("core-ingress")`)
+- Observation: hl-core defines the project and service name constants, but wipe/model.rs redeclares the project name locally, lists the control-plane containers as raw literals, service_activation.rs passes the same pair as raw literals, and layout.rs hardcodes "core-ingress" in a path join inside the same crate that owns the constant. `CONTROL_PLANE_CONTAINERS` exists only in hl-cli (verified workspace-wide).
+- Action: Reference the hl-core constants at every site and derive `CONTROL_PLANE_CONTAINERS` from the two service constants.
+- Verification: Grep finds no core-ingress, traefik, or cloudflared literals outside constants.rs and allowlisted documented constants.
+
+### LEAF-007: Cloudflared reload command assembled twice
+
+- Status: `[x]`
+- Category: Duplication
+- Location: `crates/homelab-d/src/scheduler/cloudflared.rs:13-33` (`reload`), `crates/hl-cli/src/commands/ingress_sync.rs:72-98` (`reload_cloudflared`)
+- Observation: Both copies build the core ingress container name, join the `deploy/core-ingress/compose.yml` path with literals, and assemble the same `docker compose` invocation with `up -d --force-recreate cloudflared`, the same uid/gid fallback, and the same environment variables (TAILSCALE_IP, HOMELAB_UID, HOMELAB_GID), falling back to `docker restart` when the compose file is absent. The copies can drift on flags or environment. The ingress_sync copy additionally gates on `REMOTE_SYNC_DISABLED`.
+- Action: Extract shared compose path resolution and command assembly into hl-docker (both crates depend on it), keeping process execution and policy gates at the call sites. Route the path literals through hl-core constants (see LEAF-006).
+- Verification: Tests cover both reload paths. Grep confirms a single assembly site.
+
+### LEAF-008: previous_path duplicated byte-for-byte
+
+- Status: `[x]`
+- Category: Duplication
+- Location: `crates/homelab-d/src/health.rs:227` (pub), `crates/hl-cli/src/commands/apply.rs:187` (private)
+- Observation: The two bodies are identical apart from signature visibility. Both compute the `.previous` sibling path of a compose file with `compose.yml` as the fallback name.
+- Action: Move to hl-core next to the compose or atomic write helpers and call from both sites.
+- Verification: Tests pass. No local copies remain.
+
+### LEAF-009: Exposure label map duplicated
+
+- Status: `[x]`
+- Category: Duplication
+- Location: `crates/hl-inspect/src/presets/catalog.rs:166-172` (`exposure_label`, used at `crates/hl-inspect/src/presets/catalog.rs:160`), `crates/hl-mcp/src/tools.rs:213-219` (`exposure_name`, used at `crates/hl-mcp/src/tools.rs:106`), enum at `crates/hl-core/src/manifest/route.rs:6`. Note: `crates/hl-tui/src/snapshot.rs:84-91` is a deliberately different badge variant (`[PUBLIC]` style) and is not a consolidation target.
+- Observation: Two identical match arms map Exposure to "public", "zero-trust", "tailscale", "internal". Adding a tier to the enum requires updating both maps with no compiler help.
+- Action: Add one label function or method on Exposure in hl-core (both crates depend on it) and use it from catalog.rs and tools.rs. Keep the TUI badge formatting local or add a separate badge helper.
+- Verification: Tests pass. Grep confirms a single canonical map.
+
+### LEAF-010: Compose discovery filename list duplicated
+
+- Status: `[x]`
+- Category: Duplication
+- Location: `crates/hl-wizard/src/source.rs:97-106` (`has_source_file`), `crates/hl-inspect/src/compose_parser.rs:11-16` (`COMPOSE_FILENAMES`)
+- Observation: hl-wizard locally enumerates compose.yml, compose.yaml, docker-compose.yml, docker-compose.yaml plus Dockerfile to detect sources. hl-inspect publishes `COMPOSE_FILENAMES` with the same four compose names in priority order, and hl-wizard already depends on hl-inspect (`crates/hl-wizard/Cargo.toml:19`).
+- Action: Derive the compose names in `has_source_file` from `hl_inspect::COMPOSE_FILENAMES` and keep the Dockerfile check local.
+- Verification: Source detection behavior is unchanged. Tests cover discovery.
+
+### LEAF-011: TOTP minimum seed length declared twice
+
+- Status: `[x]`
+- Category: Constants and path literals
+- Location: `crates/hl-wizard/src/flows/init.rs:17` (`MIN_TOTP_SEED_BYTES = 20`, used at `crates/hl-wizard/src/flows/init.rs:107`), `crates/hl-secrets/src/totp.rs:19` (`TOTP_SEED_BYTES = 20`, used at `crates/hl-secrets/src/totp.rs:55` and `crates/hl-secrets/src/totp.rs:67`)
+- Observation: Both crates enforce the 20-byte minimum TOTP seed with separate private constants. hl-wizard depends on hl-secrets but cannot reference the private constant.
+- Action: Expose the seed length as a public constant or validation helper in hl-secrets and use it from the hl-wizard init flow.
+- Verification: Tests pass. The 20-byte policy has a single source.
+
+### LEAF-012: ENV_KEY_PATTERN regex duplicated in two JS assets
+
+- Status: `[x]`
+- Category: Duplication
+- Location: `crates/hl-web/src/ui/wizard-validate.js:14` (defined, used at `crates/hl-web/src/ui/wizard-validate.js:74`), `crates/hl-web/src/ui/secrets.js:8` (defined, used at `crates/hl-web/src/ui/secrets.js:146`)
+- Observation: Both embedded console assets define the identical regex `/^[A-Za-z_][A-Za-z0-9_]*$/` for environment key validation. They are separate scripts (`crates/hl-web/src/ui/index-scripts.html` loads helpers.js at line 5, secrets.js at line 11, wizard-validate.js at line 23) with no shared constants module. The JS-to-Rust mirror of server-side validation rules is intentional per the header at `crates/hl-web/src/ui/wizard-validate.js:1-5`. This leaf covers duplication inside JS only.
+- Action: Define the pattern once in a shared asset loaded before both consumers (for example helpers.js or a new constants asset wired through `crates/hl-web/src/assets.rs` and index-scripts.html) and reference it from both panels.
+- Verification: Console tests pass. Both panels reject the same invalid keys.
+
+### LEAF-013: Dead public surface with stale documentation
+
+- Status: `[x]`
+- Category: Dead code
+- Location (zero production references verified by workspace-wide grep across `crates/`, `tests/`, and `xtask/`):
+  - `crates/hl-docker/src/engine.rs:43-45` (`from_client`, doc at `crates/hl-docker/src/engine.rs:41`)
+  - `crates/hl-docker/src/engine.rs:178-191` (`log_stream`, stale doc at `crates/hl-docker/src/engine.rs:178` claims hl-log, hl-tui, and hl-mcp consumers; none of those crates depend on hl-docker or bollard; test-suite name matches are unrelated test functions)
+  - `crates/homelab-d/src/deploy.rs:175-184` (`ensure_auto_deploy`)
+  - `crates/homelab-d/src/context/secrets.rs:85-88` (`with_webhook_secret_bytes`)
+  - `crates/homelab-d/src/context/secrets.rs:118-133` (`with_cloudflare_runtime`; the private `cloudflare_runtime` helper at `crates/homelab-d/src/context/secrets.rs:13` remains used by `cloudflare_snapshot` at `crates/homelab-d/src/context/secrets.rs:146`, so removal does not orphan it)
+  - `crates/hl-core/src/validation/restic_root.rs:62-66` (`check_restic_root`, stale doc at `crates/hl-core/src/validation/restic_root.rs:62` claims "matching preflight call sites" but none exist; re-exported at `crates/hl-core/src/validation.rs:21`)
+- Observation: Six public items have no callers anywhere in the workspace. Two of the doc comments describe consumers or call sites that do not exist.
+- Action: Remove the six items and the re-export, or wire them up if they were intended for planned callers. Correct or delete the stale docs either way.
+- Verification: `cargo xtask arch`, clippy, and tests pass. Workspace grep confirms no dangling references.
+- Resolution (2026-12-25): all six items had zero callers and no existing inline duplicate or call-site gap to wire into, so all six were deleted along with their stale docs. `from_client` = deleted (`crates/hl-docker/src/engine.rs`). `log_stream` = deleted (`crates/hl-docker/src/engine.rs`, stale hl-log/hl-tui/hl-mcp consumer doc removed; those crates shell out to the `docker` CLI and do not depend on hl-docker or bollard). `ensure_auto_deploy` = deleted (`crates/homelab-d/src/deploy.rs`; the auto-deploy gate already lives as a filter in `crates/homelab-d/src/webhook/payload.rs`). `with_webhook_secret_bytes` = deleted (`crates/homelab-d/src/context/secrets.rs`; the webhook call site uses the generic `with_secret_bytes(provider.secret_keys(), ...)`). `with_cloudflare_runtime` = deleted (`crates/homelab-d/src/context/secrets.rs`; the private `cloudflare_runtime` helper is kept because `cloudflare_snapshot` still uses it). `check_restic_root` = deleted (`crates/hl-core/src/validation/restic_root.rs`, plus its re-export in `crates/hl-core/src/validation.rs`). Workspace grep confirms no dangling references; `cargo xtask ci` exit 0.
+
+### LEAF-014: Files sitting at the 250-line cap with zero headroom
+
+- Status: `[x]`
+- Category: Structure (SRP headroom)
+- Location: 250 lines: `crates/homelab-d/src/context.rs`, `crates/hl-web/src/ui/logs-panel.js`, `crates/hl-web/src/ui/index-panels-a.html`, `crates/hl-web/src/ui/core-dom.js`. 249 lines: `crates/homelab-d/src/web/wizard/step.rs`, `crates/hl-log/src/filter.rs`, `crates/hl-core/src/validation.rs`, `crates/hl-web/src/ui/stacks.js`. Cap: `xtask/src/arch_lint.rs:8` (`MAX_SOURCE_LINES = 250`).
+- Observation: Eight source and asset files sit exactly at or one line below the enforced cap, so any addition requires a split first. The files already aggregate multiple concerns: context.rs holds `CloudflareRuntime` (`crates/homelab-d/src/context.rs:42`), `DaemonContext` (`crates/homelab-d/src/context.rs:48`), and two impl blocks (`crates/homelab-d/src/context.rs:72`, `crates/homelab-d/src/context.rs:85`), and core-dom.js holds toasts, DOM builders, the confirmation dialog, and navigation (asset doc at `crates/hl-web/src/assets.rs:31-32`).
+- Action: Pre-split into cohesive submodules and assets before feature work lands (for example extract the runtime construction helpers out of context.rs, and split the DOM builder group out of core-dom.js), following modern module paths and the no-mod.rs rule.
+- Verification: `cargo xtask arch` passes. Every resulting file is under the cap with headroom. Part A (Rust half) landed 2026-12-25: `crates/homelab-d/src/context.rs` (174 lines) plus new `crates/homelab-d/src/context/build.rs` (98), `crates/homelab-d/src/web/wizard/step.rs` (134) plus new `crates/homelab-d/src/web/wizard/step/input.rs` (119), `crates/hl-log/src/filter.rs` (188) plus new `crates/hl-log/src/filter/parse.rs` (69), and `crates/hl-core/src/validation.rs` (147) plus new `crates/hl-core/src/validation/host.rs` (116). Public APIs, re-exports, and behavior unchanged; callers untouched; `cargo xtask ci` exit 0. Part B (UI assets) landed 2026-12-25: split the four near-cap console assets into cohesive modules and fragments. New files: `crates/hl-web/src/ui/core-dom-builders.js` (51 lines, shared DOM builders), `crates/hl-web/src/ui/logs-panel-auto.js` (64 lines, auto-refresh and SSE log wiring), `crates/hl-web/src/ui/stacks-actions.js` (88 lines, stack lifecycle and action handlers), and `crates/hl-web/src/ui/index-panels-a2.html` (166 lines, the second half of the former panels fragment). Parents now 234, 210, 183, and 84 lines. All four new assets are declared in `crates/hl-web/src/assets.rs`, registered in the `ASSETS` array, and loaded in dependency order from `crates/hl-web/src/ui/index-scripts.html`; `index-panels-a2.html` is concatenated into `INDEX_HTML`. Every resulting file is under the 250-line cap with headroom. `cargo xtask arch` passes and `cargo xtask ci` exits 0.
+
+### LEAF-015: SETUP_GAPS.md init flow description is stale
+
+- Status: `[x]`
+- Category: Docs drift
+- Location: `docs/SETUP_GAPS.md:3` (claims the document is retained as the "implemented initialization workflow and verification reference"), `docs/SETUP_GAPS.md:38` ("Replace the current 5-step `INIT_NODE_STEPS` ... with a 9-step"), `docs/SETUP_GAPS.md:40-57` (nine-step list ending at AdminCredentials). Code: `crates/hl-wizard/src/steps.rs:55-66` (`INIT_NODE_STEPS: [WizardStep; 10]`, AccessEmails last at `crates/hl-wizard/src/steps.rs:65`, variant at `crates/hl-wizard/src/steps.rs:17`, label at `crates/hl-wizard/src/steps.rs:42`). `docs/STARTUP.md:184` correctly says "all ten steps".
+- Observation: The shipped wizard runs ten steps ending in AccessEmails. SETUP_GAPS.md still describes a five-step current state and a nine-step target that never mentions AccessEmails, while STARTUP.md is correct. A reader following the gaps document miscounts the flow. Note: SETUP_GAPS.md begins with a UTF-8 BOM and must preserve it when edited.
+- Action: Update the section 2 state machine description to the ten-step reality including AccessEmails, or mark the section as a superseded historical spec.
+- Verification: Doc step lists match steps.rs. `cargo xtask ci` style checks pass.
+- Resolution (2026-12-25): updated `docs/SETUP_GAPS.md` section 2 to the shipped 10-step flow. The section now describes the `INIT_NODE_STEPS` array in `crates/hl-wizard/src/steps.rs` as a 10-step state machine, the step list adds `Step 10: AccessEmails` (validated operator emails for the `control.<domain>` Cloudflare Access policy; a blank list fails closed with explicit confirmation), and the post-commit ServiceActivation gate is no longer numbered as a wizard step since it runs after commit in `hl-cli` only. The leading UTF-8 BOM is preserved: the first 3 bytes verify as `ef bb bf` after the edit.
+
+### LEAF-016: ARCHITECTURE.md crate attribution drift
+
+- Status: `[x]`
+- Category: Docs drift
+- Location: `ARCHITECTURE.md:303` (the hl-inspect row attributes `DatabaseEngine::from_image` to "(hl-core)"). Actual: `crates/hl-inspect/src/model.rs:20` (enum) and `crates/hl-inspect/src/model.rs:30` (`from_image`). `ARCHITECTURE.md:69` and `ARCHITECTURE.md:291` attribute it correctly to hl_inspect.
+- Observation: The crate table contradicts both the code and the same document's prose sections.
+- Action: Fix the `ARCHITECTURE.md:303` row to attribute `DatabaseEngine::from_image` to hl-inspect.
+- Verification: Grep shows the attribution consistent across ARCHITECTURE.md and the code.
+- Resolution (2026-12-25): fixed `ARCHITECTURE.md:303` so the hl-inspect row attributes `DatabaseEngine::from_image` to hl-inspect instead of hl-core. Verified on disk: the `DatabaseEngine` enum is at `crates/hl-inspect/src/model.rs:20` and `from_image` is at `crates/hl-inspect/src/model.rs:30`. Grep confirms the attribution is consistent across `ARCHITECTURE.md:69`, `ARCHITECTURE.md:291`, and `ARCHITECTURE.md:303`. `cargo xtask ci` exit 0.
+
+### LEAF-017: SECURITY_AUDIT.md line citations are stale
+
+- Status: `[x]`
+- Category: Docs drift
+- Location: `docs/SECURITY_AUDIT.md:28` and `docs/SECURITY_AUDIT.md:210` (both cite the "unsafe archive path" literal at `crates/hl-secrets/src/bundle/staging.rs:108`), `docs/SECURITY_AUDIT.md:212` (cites `crates/hl-secrets/src/bundle/staging.rs:107-121` for traversal validation). Actual: the literal is at `crates/hl-secrets/src/bundle/staging.rs:112` and `validated_components` spans `crates/hl-secrets/src/bundle/staging.rs:111-132`.
+- Observation: Both citations land on closing braces of the preceding function rather than the validation code, so the security-relevant references are off by several lines.
+- Action: Update the three citations to `crates/hl-secrets/src/bundle/staging.rs:112` for the literal and `crates/hl-secrets/src/bundle/staging.rs:111-132` for the validation function.
+- Verification: Each citation resolves to the code it describes.
+- Resolution (2026-12-25): updated the three stale citations in `docs/SECURITY_AUDIT.md`. Verified on disk in `crates/hl-secrets/src/bundle/staging.rs`: the `unsafe archive path` literal is at line 112 and `validated_components` spans lines 111-132. `docs/SECURITY_AUDIT.md:28` and `docs/SECURITY_AUDIT.md:210` now cite `crates/hl-secrets/src/bundle/staging.rs:112` for the literal, and `docs/SECURITY_AUDIT.md:212` now cites `crates/hl-secrets/src/bundle/staging.rs:111-132` for the traversal validation. `cargo xtask ci` exit 0.
+
+### LEAF-018: SETUP_GAPS.md extra_hosts checklist item contradicts the shipped compose file
+
+- Status: `[x]`
+- Category: Docs drift
+- Location: `docs/SETUP_GAPS.md:115` (checked item: add `extra_hosts: ["host.docker.internal:host-gateway"]` to the traefik service). Shipped: `deploy/core-ingress/compose.yml:16-17` pins `"host.docker.internal:172.17.0.1"` with the intentional-override comment at `deploy/core-ingress/compose.yml:14-15`. `docs/SETUP_GAPS.md:15` (row C-01) confirms the pin is deliberate and verified.
+- Observation: The checked-off item describes host-gateway while the shipped file pins an explicit bridge IP. An auditor comparing the compose file to this checklist sees a mismatch.
+- Action: Reword the checklist item to describe the pinned-address approach, or mark it superseded by row C-01.
+- Verification: The doc matches `deploy/core-ingress/compose.yml`.
+- Resolution (2026-12-25): reworded the checked `extra_hosts` item in `docs/SETUP_GAPS.md` to describe the `host.docker.internal` mapping generically as host-dependent: the `host-gateway` special value, or a per-host Docker bridge IP pin where `docker0` differs, matching the override comment in the shipped `deploy/core-ingress/compose.yml`. No single address is presented as a universal requirement, and row C-01 stays consistent because it records the shipped pin as deliberate. `deploy/core-ingress/compose.yml` was not edited. The leading UTF-8 BOM is preserved: the first 3 bytes verify as `ef bb bf` after the edit.
+
+### LEAF-019: Cross-crate error enum IO variants (policy decision required)
+
+- Status: `[x]`
+- Category: Policy (error taxonomy)
+- Location:
+  - Message "failed to read or write {path}: {source}" at `crates/hl-backup/src/error.rs:27`, `crates/hl-docker/src/error.rs:14`, `crates/hl-ingress/src/error.rs:60`, `crates/hl-ipc/src/error.rs:76`, `crates/hl-log/src/error.rs:20`, `crates/hl-mcp/src/error.rs:26`, `crates/homelab-d/src/error.rs:9`
+  - Standardized to canonical message at `crates/hl-core/src/error.rs:7`, `crates/hl-secrets/src/error.rs:38`, `crates/hl-wizard/src/error.rs:20`, `crates/hl-inspect/src/error.rs:17`, `crates/hl-tui/src/error.rs:11`
+- Observation: Twelve crate error enums redeclare a path plus source IO variant. Seven shared one message, two shared another, and three were custom. AGENTS.md section 3.4 mandated per-crate typed error enums, so consolidation into a shared base was out of scope.
+- Action: Standardized all 12 IO error variants to the canonical message `"failed to read or write {path}: {source}"`. Updated AGENTS.md section 3.4 to document the three-part policy: per-crate enums, canonical IO message, and top-level user-facing enum with domain variants. No new top-level enum was introduced; homelab-d's `DaemonError` and hl-cli's `CliError` already serve as the top-level user-facing enums with appropriate domain variants.
+- Verification: Grep confirms all 12 IO variants match the canonical message. `cargo xtask ci` exit 0.
+
+### LEAF-020: Sign-out leaves secret values and TOTP codes in the DOM
+
+- Status: `[x]`
+- Category: Invariants
+- Location:
+  - `crates/hl-web/src/ui/auth.js:59-125` (`clearSessionScopedDom`: empties output nodes at `crates/hl-web/src/ui/auth.js:72-90`, replaces table children at `crates/hl-web/src/ui/auth.js:91-103`, resets selects at `crates/hl-web/src/ui/auth.js:104-122`, removes error banners at `crates/hl-web/src/ui/auth.js:123-124`; never clears any input value), its only input-clearing hook at `crates/hl-web/src/ui/auth.js:60-61`, and the sign-out path at `crates/hl-web/src/ui/auth.js:165-196` (scrub call at `crates/hl-web/src/ui/auth.js:194`)
+  - Login-side contrast: `crates/hl-web/src/ui/auth.js:132-133` (token scrub after grant), no-persistence promise at `crates/hl-web/src/ui/auth.js:6-7`
+  - `crates/hl-web/src/ui/secrets.js:20-25` (`hlSecrets.clear`: resets the key-name inventory cache at `crates/hl-web/src/ui/secrets.js:21` and clears `secret-rotate-key` at `crates/hl-web/src/ui/secrets.js:23-24`)
+  - Sensitive inputs left populated after sign-out: `secret-set-value` (`crates/hl-web/src/ui/index-panels-a.html:121`), `secret-set-key` (`crates/hl-web/src/ui/index-panels-a.html:112`), `secret-set-code` (`crates/hl-web/src/ui/index-panels-a.html:130`), `secret-rotate-code` (`crates/hl-web/src/ui/index-panels-a.html:180`), `backup-totp` (`crates/hl-web/src/ui/index-panels-a.html:241`), `status-totp` (`crates/hl-web/src/ui/index-panels-c.html:151`), `restore-code` (`crates/hl-web/src/ui/index-panels-c.html:67`), `rollback-code` (`crates/hl-web/src/ui/index-panels-c.html:22`)
+  - Stale non-sensitive state also survives: `log-container` (`crates/hl-web/src/ui/index-panels-b.html:17`), `log-pattern` (`crates/hl-web/src/ui/index-panels-b.html:43`), `journal-pattern` (`crates/hl-web/src/ui/index-panels-c.html:109`), `journal-since` and `journal-until` (`crates/hl-web/src/ui/index-panels-c.html:134` and `crates/hl-web/src/ui/index-panels-c.html:138`), `flow` select (`crates/hl-web/src/ui/index-panels-a.html:6`)
+- Observation: `signOut()` clears output nodes, tables, selects, and banners, but no text input value is reset anywhere on that path. The plaintext secret being stored (`secret-set-value`), TOTP codes, and restore and rollback codes remain in the DOM until a full reload. Login explicitly scrubs the API token (`crates/hl-web/src/ui/auth.js:132-133`) and the module header promises secrets are never persisted (`crates/hl-web/src/ui/auth.js:6-7`), but the sign-out path has no equivalent scrub. This is the highest-severity finding of the audit (MEDIUM): on a shared console, the next operator can read the previous session's typed secrets from the DOM.
+- Action: Extend `clearSessionScopedDom` (or `hlSecrets.clear`) to reset every sensitive input, ideally driven by one declarative list of session-scoped input ids that both scrub paths consult.
+- Verification: After `signOut()`, every enumerated input has an empty value. Console tests cover the sign-out scrub.
+- Resolution (2026-12-25): Added `SESSION_SENSITIVE_INPUT_IDS` declarative list in `crates/hl-web/src/ui/auth.js` (line 21) containing the 8 sensitive IDs: `secret-set-value`, `secret-set-key`, `secret-set-code`, `secret-rotate-code`, `backup-totp`, `status-totp`, `restore-code`, `rollback-code`. Extended `clearSessionScopedDom` (line 65) to iterate the list and clear each input's `.value` with null checks. The 6 non-sensitive inputs (`log-container`, `log-pattern`, `journal-pattern`, `journal-since`, `journal-until`, `flow`) are intentionally not cleared. Added test `auth_js_scrubs_sensitive_inputs_on_sign_out` in `tests/tests/web_console/security_ui.rs` asserting the list covers all 8 sensitive IDs, excludes the 6 non-sensitive IDs, and the clear loop is present. `cargo xtask ci` exit 0.
+
+### LEAF-021: Tab-switch refreshers render stale responses with no sequence guard
+
+- Status: `[x]`
+- Category: Wiring
+- Location:
+  - Unguarded dispatch: `crates/hl-web/src/ui/core-dom.js:232-234` (`show(view)` fires `refreshers[view]` on every tab switch when `hlCore.isAuthenticated()`, with no request sequence tracking)
+  - Unguarded refreshers: `crates/hl-web/src/ui/stacks.js:33` (registration) with body `crates/hl-web/src/ui/stacks.js:35-37`, `crates/hl-web/src/ui/status.js:31`, `crates/hl-web/src/ui/routes.js:13`, `crates/hl-web/src/ui/panels.js:14-15`, `crates/hl-web/src/ui/secrets.js:50`, `crates/hl-web/src/ui/journal.js:18` (body `crates/hl-web/src/ui/journal.js:20-24`), `crates/hl-web/src/ui/restore.js:18`, `crates/hl-web/src/ui/rollback.js:14`, `crates/hl-web/src/ui/wizard-session.js:182`
+  - Established contract to adopt: `crates/hl-web/src/ui/logs-panel.js:32` (`snapshotSeq`), the seq plus `isAuthenticated` rechecks at `crates/hl-web/src/ui/logs-panel.js:49-54` and `crates/hl-web/src/ui/logs-panel.js:119`, `crates/hl-web/src/ui/logs-panel.js:136`, `crates/hl-web/src/ui/logs-panel.js:145`, and the SSE controller identity checks at `crates/hl-web/src/ui/logs.js:14`, `crates/hl-web/src/ui/logs.js:105`, `crates/hl-web/src/ui/logs.js:114`
+- Observation: A grep for `seq`, `busy`, `isAuthenticated`, and `AbortController` in journal.js, status.js, routes.js, and stacks.js returns zero hits, so overlapping GETs render in completion order rather than request order. A 200 response that lands after `clearSessionScopedDom` has run re-renders the just-cleared table while signed out (narrow window: the server must have produced the response before cookie revocation). The dispatch-time `isAuthenticated` check at `crates/hl-web/src/ui/core-dom.js:234` does not close this because it runs before the response lands. The logs module already implements exactly the guards these panels lack.
+- Action: Adopt the logs-panel pattern (request sequence counter plus post-response `isAuthenticated` recheck) for the tab-switch refreshers, or centralize the guard in the `core-dom.js` refresher dispatcher so every panel inherits it.
+- Verification: No panel renders a response after a later sign-out or after an out-of-order response. Existing console tests pass.
+- Resolution: adopted a shared per-target request-token registry in `crates/hl-web/src/ui/core-dom.js` (`beginRequest`, `isCurrentRequest`, `invalidateRequests`) instead of a per-panel counter, because `stacks.js` and `secrets.js` each fire two parallel loads through `Promise.allSettled`. Every refresher bails out early when signed out, captures a token per DOM target before its await, and re-checks that token in both the success and error paths; `signOut()` in `crates/hl-web/src/ui/auth.js` calls `invalidateRequests()` before revoking the session; and `hl.stackSelect` in `crates/hl-web/src/ui/helpers.js` takes the caller token and drops the select write when superseded. Guarded panels: `stacks.js`, `status.js`, `routes.js`, `panels.js` (doctor and plan plus the apply-stack dropdown), `secrets.js`, `journal.js`, `restore.js`, `rollback.js`, and the onboarding refresher implemented in `wizard-pending.js`. `logs-panel.js` keeps its existing guard unchanged. See the Section 6 entry for token names and verification.
+
+### LEAF-022: `.card` class applied by JS has no CSS definition (inert)
+
+- Status: `[x]`
+- Category: Wiring
+- Location: `crates/hl-web/src/ui/status-cards.js:6` (`CARD_CLASSES = ["card", "status-card"]`), applied to every card node at `crates/hl-web/src/ui/status-cards.js:137`. No bare `.card` selector exists in any of the five stylesheets (`crates/hl-web/src/ui/styles.css`, `crates/hl-web/src/ui/styles-tokens.css`, `crates/hl-web/src/ui/styles-components.css`, `crates/hl-web/src/ui/styles-states.css`, `crates/hl-web/src/ui/styles-responsive.css`); the defined relatives are `.status-card` (`crates/hl-web/src/ui/styles-components.css:174`), `.card-row` (`crates/hl-web/src/ui/styles-components.css:26` and `crates/hl-web/src/ui/styles-components.css:188`), `.card-label` (`crates/hl-web/src/ui/styles-components.css:194`), and `.card-value` (`crates/hl-web/src/ui/styles-components.css:198`). No `index-*.html` fragment uses `class="card"`.
+- Observation: Every status card node receives the `card` class, but no stylesheet defines a bare `.card` selector, so all styling comes from `.status-card`. The JS-to-CSS reference is dangling but visually inert. It is the only dangling JS-applied class found by the exhaustive JS-to-CSS check.
+- Action: Either remove `"card"` from `CARD_CLASSES` or add the intended `.card` rule to the component stylesheet, depending on which was meant.
+- Verification: Every class applied from JS resolves to a CSS rule.
+
+## 4. Open Policy Decisions
+
+### Error taxonomy consolidation (LEAF-019, Resolved)
+
+Option A landed: all 12 per-crate IO error variants now use the canonical message `"failed to read or write {path}: {source}"`. AGENTS.md section 3.4 was updated to document the three-part policy: per-crate typed enums, canonical IO message, and top-level user-facing enums with domain variants. homelab-d's `DaemonError` and hl-cli's `CliError` already serve as the top-level user-facing enums. No shared IO error base was introduced; the policy amendment would have conflicted with the per-crate enum mandate. LEAF-019 is resolved and removed from the deferred queue.
+
+## 5. Deferred Live-Host Checks
+
+The audit was read-only and offline. The following checks require the deploy host and are deferred to the next maintenance window:
+
+1. Verify `/srv/homelab/secrets` is mode 0700 and every materialized `.env` is mode 0600 on the live host (the AGENTS.md secret hygiene rules are not observable from the repo).
+2. Verify the `homelab` user exists on the live host and its uid/gid match the values baked into deployed units and compose files (context for the uid/gid fallback findings in Section 3).
+3. Verify the docker0 bridge on the live host still uses 172.17.0.1 so the `host.docker.internal` pin in `deploy/core-ingress/compose.yml:17` stays correct (the compose comment at `deploy/core-ingress/compose.yml:14-15` documents the override procedure).
+4. Compare live Traefik dynamic configuration and cloudflared tunnel state against compiled output and reconciler logs.
+5. Re-run `cargo xtask ci` and the deterministic wipe-and-restore integration test on the host after any leaf fix lands.
+
+## 6. Progress Log
+
+All entries dated 2026-12-25.
+
+- Baseline recorded: branch main, HEAD e9fc110235f8309e87892e09646e4b24ea69f2c7, clean tree, root `EXTRACTION_LEAVES.md` absent before this write.
+- `cargo xtask arch`: PASS. `cargo fmt --all -- --check`: PASS (exit 0, empty diff). `cargo xtask ci`: PASS (arch, fmt, clippy, full test suite, doc-tests; exit 0). `cargo doc --workspace --no-deps`: PASS (exit 0; one pre-existing `rustdoc::invalid_html_tags` warning in hl-cli doc comments, not introduced by this audit).
+- Hygiene scan: no `unwrap`, `expect`, `panic`, `todo`, or `unimplemented` in non-test sources. No direct `File::create` or `fs::write` outside atomic helpers.
+- Prior audit `docs/EXTRACTION_LEAVES.md` (23 leaves) confirmed complete. Its resolutions were spot-checked (env key validator, `stack_env_file`, `canonical_totp_issuer`, hostname construction, redaction engine, `find_compose_file`) and are not re-reported.
+- Rejected candidates, with reasons: hardcoded `/srv/homelab` constants are allowlisted at `xtask/src/arch_lint/checks/roots.rs:16-20`. `ApplyReport` and `PlanReport` are used within their defining files and are not dead. The JS-to-Rust validation mirror is intentional per the header at `crates/hl-web/src/ui/wizard-validate.js:1-5`. The per-crate `run_git` copies and the `compose_file` copies were judged below the duplication threshold by the prior audit. Timeout values are local constants. No TODO or FIXME markers exist in the workspace.
+- Corrections applied during verification: `CONTROL_PLANE_CONTAINERS` exists only in hl-cli (`crates/hl-cli/src/wipe/model.rs:20`), not in hl-core. The CRLF in hl-cli working copies comes from `.gitattributes` (`*.rs text eol=crlf`), not content drift. The error enum count is 12, not 11. The exposure maps number three, but the hl-tui copy is a deliberate badge variant. The layout.rs core-ingress join is at `crates/hl-core/src/layout.rs:157`.
+- Consistency checks that found no drift: `reconcile_interval` default 60 is consistent across `crates/hl-core/src/manifest.rs:82`, `README.md:10`, `docs/STARTUP.md:234`, and `example.homelab.toml:26`. Webhook and internal listener addresses are consistent across deploy unit env (`deploy/homelab-d.service:28` and `deploy/homelab-d.service:33`, asserted by `tests/tests/deploy_units.rs:71`, `tests/tests/deploy_units.rs:75`, and `tests/tests/deploy_units.rs:178`), doctor defaults (`crates/hl-cli/src/commands/doctor/checks.rs:16` and `crates/hl-cli/src/commands/doctor/checks.rs:18`), CLI defaults (`crates/hl-cli/src/cli.rs:63`), and the daemon internal address (`crates/homelab-d/src/main.rs:15`). The daemon's compiled-in loopback webhook default (`crates/homelab-d/src/main.rs:11`) is overridden by the unit env.
+- UI wiring mismatch scan: delegated early and completed after the initial draft. Its three findings became LEAF-020, LEAF-021, and LEAF-022, and every cited line was re-verified by direct read before incorporation, which corrected two of the scan's line ranges (sign-out is `crates/hl-web/src/ui/auth.js:165-196`, refresher dispatch is `crates/hl-web/src/ui/core-dom.js:232-234`). The scan confirmed these categories clean: missing API paths, response field mismatches, DOM id mismatches, dead JS helpers, and error schema mismatches.
+- Note: `docs/SETUP_GAPS.md` begins with a UTF-8 BOM. LEAF-015 and LEAF-018 flag preserving it during edits.
+- Self-checks: `git status --short` shows only this new file. IDs are contiguous LEAF-001 through LEAF-022 with no duplicates. Section 2 counts match Section 3 (21 open, 1 deferred, 0 resolved, total 22). Section 4 references only LEAF-019, which is Deferred in Section 3. Section 5 contains no LEAF references. This document contains no em dashes, en dashes, or emojis.
+- LEAF-014 Part A landed 2026-12-25: the four near-cap Rust files were pre-split into cohesive submodules with clean re-exports and zero public API or behavior changes. New files: `crates/homelab-d/src/context/build.rs` (98 lines, `DaemonContext::new` and builder setters), `crates/homelab-d/src/web/wizard/step/input.rs` (119 lines, `StepRequest`, `TunnelMode`, and `StepInput` wire schema), `crates/hl-log/src/filter/parse.rs` (69 lines, raw line parsing helpers), and `crates/hl-core/src/validation/host.rs` (116 lines, stack, network, hostname, CGNAT, port, and socket validators). Parents now 174, 134, 188, and 147 lines. `cargo xtask ci` exit 0. LEAF-014 stays open for the UI asset half (Part B).
+- LEAF-003 landed 2026-12-25: moved `RESTIC_DROPIN` into `crates/hl-core/src/constants.rs` with a root re-export in `crates/hl-core/src/lib.rs`. `crates/hl-cli/src/firewall.rs` and `crates/homelab-d/src/web/wizard/admin.rs` now import it from hl-core, and the mirror note in admin.rs was removed. The drop-in suffix assertion in `tests/tests/cli_workflow/firewall.rs` now imports the constant from hl-core. Grep confirms one definition. `cargo xtask ci` clippy step remains blocked by pre-existing LEAF-014B work in `crates/hl-web/src/assets.rs` (3 asset constants not yet wired into the ASSETS array and lib.rs re-exports); arch, fmt, scoped clippy for hl-core and hl-cli, and the full test suite all pass.
+- LEAF-001 landed 2026-12-25: extracted the duplicated shell quoting and Restic host preparation helpers into `crates/hl-core/src/shell.rs` and re-exported them from the hl-core root. `shell_quote` adopts the allowlist strategy that `init_perms.rs` already applied: a non-empty value made only of ASCII alphanumerics, slash, dot, underscore, and hyphen passes through unquoted, and every other value is wrapped in single quotes with embedded single quotes escaped. `restic_prepare_commands` emits the `install -d -m 0700` and `chown` commands that quote the path through `shell_quote` and route the owner through `hl_core::HOMELAB_USER`. `crates/hl-cli/src/firewall.rs`, `crates/homelab-d/src/web/wizard/admin.rs`, and `crates/hl-docker/src/render/init_perms.rs` now call the shared helpers; the three local `shell_quote` copies, both `prepare_commands` copies, and the admin.rs mirror note are removed. `init_perms.rs` adopted the shared allowlist quoting, which matches its prior strategy, so its rendered init scripts and snapshots are unchanged. The `create_dir` root-branch executor in `firewall.rs` keeps its literal owner string because it runs `install` and `chown` as direct program arguments where shell quoting does not apply; it is distinct from the extracted builder and was left untouched. Centralized coverage lives in `tests/tests/core_shell.rs`, and the Restic preparation snapshots in `tests/tests/cli_workflow/firewall.rs` and `tests/tests/web_console/admin_credentials_restic.rs` now expect safe-ASCII paths to pass through unquoted. Grep confirms one `fn shell_quote` definition in hl-core. `cargo xtask arch`, `cargo deny`, and `cargo fmt --all -- --check` pass; scoped clippy for hl-core, hl-cli, and hl-docker passes with `-D warnings` and homelab-d reports no admin.rs findings; `cargo test --workspace` passes. The workspace `cargo xtask ci` clippy step remains blocked by the pre-existing LEAF-014B dead-code constants in `crates/hl-web/src/assets.rs`, which are out of scope for this leaf.
+- LEAF-002 landed 2026-12-25: extracted the duplicated vault doctor check into `crates/hl-secrets/src/doctor.rs` as `vault_check(layout) -> SecretsResult<usize>` plus `vault_pass_detail(n)` for the shared `decrypted ({n} admin keys)` pass string, and extracted the mode validation into `crates/hl-core/src/mode.rs` as `check_mode(path, expected) -> Result<String, String>`; both are re-exported from their crate roots. The shared `check_mode` uses `symlink_metadata` and rejects symlinks, adopting the stricter homelab-d semantics everywhere; the hl-cli doctor previously used `fs::metadata` and followed links, so a symlinked secrets directory now fails on both surfaces. Both `check_vault` call sites in `crates/hl-cli/src/commands/doctor/checks.rs` and `crates/homelab-d/src/web/doctor.rs` now call the shared probe and keep their own error formatting; the local hl-cli `check_mode`, `fs::metadata` mode check, and the homelab-d `mode_of` and `mode_verdict` helpers are removed. The identity load paths reconcile cleanly because `hl_cli::identity::load_identity` only wraps `hl_secrets::load_identity`. The `check_identity` check itself was left out of scope. Centralized coverage lives in `tests/tests/web_console/doctor.rs` (`doctor_vault_checks_agree_on_an_identical_fixture` asserts both surfaces report the identical pass detail, and `doctor_surfaces_reject_the_same_symlinked_secrets_dir` asserts identical symlink rejection) and `tests/tests/cli_workflow/doctor.rs` (`root_layout_rejects_a_symlinked_secrets_dir`). `cargo xtask arch`, `cargo xtask deny`, and `cargo fmt --all -- --check` pass; scoped clippy for hl-core, hl-secrets, and hl-cli passes with `-D warnings`; `cargo test --workspace` passes, including the deterministic wipe-and-restore integration test required for hl-core and hl-secrets changes. The workspace `cargo xtask ci` clippy step remains blocked by the pre-existing LEAF-014B dead-code constants in `crates/hl-web/src/assets.rs`, which are out of scope for this leaf.
+- LEAF-006 landed 2026-12-25: core ingress identifier literals now resolve through the hl-core constants. The duplicate `CORE_INGRESS_PROJECT` declaration was removed from `crates/hl-cli/src/wipe/model.rs` and `CONTROL_PLANE_CONTAINERS` is derived from `CORE_INGRESS_TRAEFIK_SERVICE` and `CORE_INGRESS_CLOUDFLARED_SERVICE`, so `crates/hl-cli/src/wipe/plan.rs` consumes the same values through its existing import. `crates/hl-cli/src/wipe.rs` no longer re-exports the project name from the wipe model, and `crates/hl-cli/src/wipe/discovery.rs` imports `CORE_INGRESS_PROJECT` from hl-core. `crates/hl-cli/src/service_activation.rs` passes the two service constants to `containers_running` instead of the raw pair. `crates/hl-core/src/layout.rs` builds the ACME directory from `crate::CORE_INGRESS_PROJECT`. Remaining matches in the crates/ grep are intentionally kept: the canonical definitions in `crates/hl-core/src/constants.rs`, host path layout names (`runtime/traefik`, `runtime/cloudflared`, `secrets/cloudflared`, `traefik.yml`, and the `deploy/core-ingress/compose.yml` path constant in `crates/hl-cli/src/service_activation.rs`), operator-facing message and error text, the Traefik static config and cloudflared config template content in `crates/hl-ingress/src/static_config.rs`, the `TRAEFIK_TUNNEL_HOST` Cloudflare hostname label, and the `traefik_entrypoint` MCP payload key. The two duplicated reload copies in `crates/homelab-d/src/scheduler/cloudflared.rs` and `crates/hl-cli/src/commands/ingress_sync.rs` keep their `deploy/core-ingress` path joins and `cloudflared` compose service arguments because LEAF-007 owns their deduplication and its action already routes those literals through the hl-core constants. `cargo xtask arch`, `cargo fmt --all -- --check`, scoped clippy for hl-core and hl-cli with `-D warnings`, and `cargo test --workspace` all pass. The workspace `cargo xtask ci` clippy step remains blocked by the pre-existing LEAF-014B dead-code constants in `crates/hl-web/src/assets.rs`, which are out of scope for this leaf.
+- LEAF-005 landed 2026-12-25: removed the three silent `user_uid_gid("homelab").unwrap_or((999, 987))` fallbacks and centralized account resolution in `crates/hl-core/src/host.rs`. The new `homelab_uid_gid()` resolves through the `HOMELAB_USER` constant and fails loudly with an error that names the account and carries the `useradd --system --shell /usr/sbin/nologin homelab` remediation hint, matching the loud policy in `ownership.rs`. `homelab_uid_gid_with(lookup)` is a test injection seam and no production environment backdoor exists. `crates/homelab-d/src/scheduler/cloudflared.rs` logs the resolution error through `tracing::error` and takes the plain container restart path instead of fabricating ids; `crates/hl-cli/src/commands/ingress_sync.rs` propagates the error; and the hl-cli fallback helper is removed, with `crates/hl-cli/src/service_activation.rs` resolving the ids once and threading them into `activation_commands`, `activate_root`, and `run_compose`. The verification helpers moved to `crates/hl-cli/src/service_activation/verify.rs` to keep the parent under the 250 line cap. `/api/doctor` now reports a `homelab service account` check, `/api/status` always returns a `warnings` string array and logs through `tracing::warn`, and the web console renders the warnings and repeats the count in the refresh toast. Coverage is centralized in `tests/tests/core_host.rs` plus the CLI activation, doctor, and status suites, which cross-check host dependent expectations against the public resolver instead of assuming host state. Grep confirms zero `user_uid_gid("homelab")` literals and zero `(999, 987)` fallbacks in the workspace crates, and `node --check` passes on the touched UI scripts. `cargo xtask ci` exits 0.
+- LEAF-007 landed 2026-12-25: extracted the duplicated cloudflared reload command assembly into `crates/hl-docker/src/cloudflared.rs`, re-exported from the hl-docker root. The module exposes `core_cloudflared_command(layout, manifest) -> DockerResult<tokio::process::Command>`, `core_cloudflared_restart_command()`, `core_cloudflared_container_name()`, and `core_ingress_compose_path(layout)`. The compose path builds from `CORE_INGRESS_PROJECT` and `COMPOSE_STANDALONE_FILE_NAME`, the container name from `core_ingress_container_name(CORE_INGRESS_CLOUDFLARED_SERVICE)`, and the uid/gid pair from the fail-loud `homelab_uid_gid()` mapped into `DockerError::Core`, so no caller fabricates ids. When the compose file is absent the helper returns the plain `docker restart` command. Process execution and policy gates stay at the call sites: the daemon scheduler keeps its `tracing::error` log and restart fallback on resolution failure, and the CLI ingress sync keeps the `REMOTE_SYNC_DISABLED` gate and propagates the error with `?`. Centralized coverage lives in `tests/tests/docker_cloudflared_reload.rs`, which drives the assembled command through a recording `docker` PATH stub and asserts the compose-preferred args, the `TAILSCALE_IP`, `HOMELAB_UID`, and `HOMELAB_GID` environment, the restart fallback, and the loud CLI failure; host dependent expectations are cross-checked against the public resolver instead of assumed. Grep confirms one cloudflared reload command assembly site in the workspace crates. `cargo xtask ci` exits 0.
+- LEAF-004 landed 2026-12-25: moved the duplicated FNV-1a 64-bit hash into `crates/hl-core/src/fnv.rs` as `pub const fn fnv1a_64` with the offset basis and prime as private module constants, re-exported from the hl-core root. `crates/hl-log/src/filter.rs` `color_code` and `crates/hl-web/src/headers.rs` `etag_bytes` now call the shared helper, and both local copies are removed, so the hash constants exist only in hl-core. The compile-time ETag path is preserved because the shared helper is itself a `const fn`. Coverage lives in `tests/tests/core_fnv.rs`: RFC 9923 reference vectors, pinned stack color codes, and an end-to-end check that the served asset ETag equals the hash of the asset body and that `If-None-Match` returns 304; the empty-input path is exercised through `color_code`. The `homelab-tests` crate gains an `hl-web` dev-dependency for the router-level ETag check. `cargo xtask ci` exits 0.
+- LEAF-008 landed 2026-12-25: moved the byte-for-byte duplicated `previous_path` helper into `crates/hl-core/src/fs_atomic.rs` as `pub fn previous_path(target: &Path) -> PathBuf`, re-exported from the hl-core root, with the body and the `compose.yml` fallback name kept unchanged. Both local copies are removed: the pub copy in `crates/homelab-d/src/health.rs` and the private copy in `crates/hl-cli/src/commands/apply.rs`. All callers now resolve through `hl_core::previous_path`: `crates/homelab-d/src/health.rs`, `crates/homelab-d/src/web/apply/render.rs`, `crates/homelab-d/src/context/deploy/rollback.rs`, `crates/hl-cli/src/commands/apply.rs`, and `crates/hl-cli/src/commands/apply/rollback.rs`, and the five test call sites in the web console and daemon workflow rollback suites no longer reference `homelab_d::health::previous_path`. Grep confirms exactly one `fn previous_path` definition workspace-wide. `cargo xtask ci` exits 0.
+- LEAF-009 landed 2026-12-25: added the canonical label method `pub const fn Exposure::label(self) -> &'static str` in `crates/hl-core/src/manifest/route.rs`, following the `label` name and `self` receiver convention already used by `Severity::label` and `WizardStep::label`. Removed the duplicated `exposure_label` match in `crates/hl-inspect/src/presets/catalog.rs` and the duplicated `exposure_name` match in `crates/hl-mcp/src/tools.rs`; both call sites now call `exposure.label()` through the existing hl-core re-export. The `crates/hl-tui/src/snapshot.rs` badge variant stays local as the leaf documents. Grep confirms the lowercase Exposure label map exists only in hl-core. `cargo xtask ci` exits 0.
+- LEAF-010 landed 2026-12-25: `has_source_file` in `crates/hl-wizard/src/source.rs` now iterates `hl_inspect::COMPOSE_FILENAMES` instead of the hardcoded compose name list, and the `Dockerfile` existence check stays local as the leaf action requires. `COMPOSE_FILENAMES` in `crates/hl-inspect/src/compose_parser.rs` is unchanged and keeps its priority order; it is now re-exported from the hl-inspect root in `crates/hl-inspect/src/lib.rs` so `hl_inspect::COMPOSE_FILENAMES` resolves as the action names it. Source detection behavior is unchanged: the same five filenames are probed for existence. `cargo xtask ci` exits 0.
+- LEAF-011 landed 2026-12-25: exposed the 20 byte TOTP seed minimum as `pub const TOTP_SEED_BYTES: usize = 20` in `crates/hl-secrets/src/totp.rs` and re-exported it from the hl-secrets root. The duplicate `MIN_TOTP_SEED_BYTES` constant was removed from `crates/hl-wizard/src/flows/init.rs`, and the TOTP enrollment step now validates against `hl_secrets::TOTP_SEED_BYTES`, so the policy has a single source. A workspace grep over `crates/` confirms exactly one definition of the constant. `cargo xtask ci` exits 0.
+- LEAF-013 landed 2026-12-25: removed the six dead public items. A workspace grep over `crates/`, `tests/`, and `xtask/` confirmed zero callers for each item, and none replaced an existing inline duplicate or filled a concrete call-site gap, so all six were deleted with their stale docs rather than wired. Deleted `from_client` and `log_stream` from `crates/hl-docker/src/engine.rs`; the `log_stream` doc falsely claimed hl-log, hl-tui, and hl-mcp consumers, but those crates shell out to the `docker` CLI and do not depend on hl-docker or bollard, and the `DockerEngine` struct doc now drops the stale log streaming claim. Deleted `ensure_auto_deploy` from `crates/homelab-d/src/deploy.rs`; the automatic deployment gate already exists as the `auto_deploy` filters at `crates/homelab-d/src/webhook/payload.rs:123` and `:156`. Deleted `with_webhook_secret_bytes` and `with_cloudflare_runtime` from `crates/homelab-d/src/context/secrets.rs`; the webhook call site uses the generic `with_secret_bytes(provider.secret_keys(), ...)`, and `cloudflare_snapshot` already provides the Cloudflare runtime path, so the private `cloudflare_runtime` helper is kept. Deleted `check_restic_root` from `crates/hl-core/src/validation/restic_root.rs` together with its re-export in `crates/hl-core/src/validation.rs`; the hl-cli preflight calls `validate_restic_root_under` directly. Workspace grep confirms no dangling references. `cargo xtask ci` exits 0.
+- LEAF-013 landed 2026-12-25: removed the six dead public items that a workspace grep over `crates/`, `tests/`, and `xtask/` confirmed have zero callers. Deleted `from_client` and `log_stream` from `crates/hl-docker/src/engine.rs`; the `log_stream` doc falsely claimed hl-log, hl-tui, and hl-mcp consumers, but those crates shell out to the `docker` CLI and do not depend on hl-docker or bollard, and the `DockerEngine` struct doc was updated to drop the stale log streaming claim. Deleted `ensure_auto_deploy` from `crates/homelab-d/src/deploy.rs`; the automatic deployment gate already exists as a filter in `crates/homelab-d/src/webhook/payload.rs`. Deleted `with_webhook_secret_bytes` and `with_cloudflare_runtime` from `crates/homelab-d/src/context/secrets.rs`; the webhook call site uses the generic `with_secret_bytes(provider.secret_keys(), ...)`, and `cloudflare_snapshot` already provides the Cloudflare runtime path, so the private `cloudflare_runtime` helper is kept. Deleted `check_restic_root` from `crates/hl-core/src/validation/restic_root.rs` together with its re-export in `crates/hl-core/src/validation.rs`; the preflight sites call `validate_restic_root_under` directly. No item was wired because none replaced an existing inline duplicate or filled a concrete call-site gap. `cargo xtask ci` exits 0.
+- LEAF-019 landed 2026-12-25: standardized all 12 per-crate IO error variants to the canonical message `"failed to read or write {path}: {source}"`. Updated five files that had divergent messages: `crates/hl-core/src/error.rs`, `crates/hl-secrets/src/error.rs`, `crates/hl-wizard/src/error.rs`, `crates/hl-inspect/src/error.rs`, and `crates/hl-tui/src/error.rs`. Updated AGENTS.md section 3.4 to document the three-part policy: per-crate typed enums with thiserror, canonical IO message for path-plus-source variants, and top-level user-facing enums (such as `DaemonError` in homelab-d or `CliError` in hl-cli) that surface domain-specific variants while keeping internal-only helper errors private. No new top-level enum was introduced; the existing daemon and CLI error enums already satisfy the policy. `cargo xtask ci` exits 0.
+- LEAF-012 landed 2026-12-25: defined the duplicated environment key regex once in a new shared console asset `crates/hl-web/src/ui/constants.js`, which assigns `window.ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/` and is wired through `crates/hl-web/src/assets.rs` as `CONSTANTS_JS` plus the `/constants.js` ASSETS entry, and is loaded in `crates/hl-web/src/ui/index-scripts.html` after `ui-helpers.js`, ahead of both `secrets.js` and `wizard-validate.js`. The two identical local `const ENV_KEY_PATTERN` declarations were removed from `crates/hl-web/src/ui/secrets.js` and `crates/hl-web/src/ui/wizard-validate.js`; both panels now resolve the pattern from the shared asset, their validation behavior is unchanged, and the intentional JS-to-Rust mirror of `hl_core::validation::is_valid_env_key` stays intact. Grep confirms the anchored pattern appears exactly once under `crates/hl-web/src/ui/`, `node --check` passes on the new asset and both edited scripts, and `cargo xtask ci` exits 0. Section 2 status counts now match Section 3: 8 open, 0 deferred, 14 resolved, total 22. The Open cell already read 8 against a true Section 3 count of 9 before this edit, so the decrement applies to the true count and the cell now equals it.
+- LEAF-022 landed 2026-12-25: removed the inert `"card"` entry from `CARD_CLASSES` in `crates/hl-web/src/ui/status-cards.js`, so every card node now carries only `status-card`, which resolves to the `.status-card` rule in `crates/hl-web/src/ui/styles-components.css`. All five stylesheets are untouched and no `index-*.html` fragment is affected. A grep across `crates/hl-web/src/ui/` and `tests/` confirms no bare `.card` selector, no `class="card"` fragment, and no test expects the `card` class; the only remaining `card`-prefixed classes are `.card-row`, `.card-label`, and `.card-value`, all defined in the component stylesheet. `node --check` passes on the edited script and `cargo xtask ci` exits 0. Section 2 status counts now read 7 open, 0 deferred, 15 resolved, total 22.
+- LEAF-020 landed 2026-12-25: added the declarative `SESSION_SENSITIVE_INPUT_IDS` list in `crates/hl-web/src/ui/auth.js` (line 21) containing the 8 sensitive input IDs: `secret-set-value`, `secret-set-key`, `secret-set-code`, `secret-rotate-code`, `backup-totp`, `status-totp`, `restore-code`, `rollback-code`. Extended `clearSessionScopedDom` (line 65) to iterate the list and clear each input's `.value` with null checks before the panel cache reset. The 6 non-sensitive inputs (`log-container`, `log-pattern`, `journal-pattern`, `journal-since`, `journal-until`, `flow`) are intentionally not cleared. Added test `auth_js_scrubs_sensitive_inputs_on_sign_out` in `tests/tests/web_console/security_ui.rs` asserting the list covers all 8 sensitive IDs, excludes the 6 non-sensitive IDs, and the clear loop is present. `node --check` passes on auth.js and `cargo xtask ci` exits 0. Section 2 status counts now read 6 open, 0 deferred, 16 resolved, total 22.
+- LEAF-021 landed 2026-12-25: guarded all 9 tab-switch refresher panels (10 refresher registrations) against overlapping out-of-order responses and post-sign-out renders. `crates/hl-web/src/ui/core-dom.js` now owns a per-target request-token registry: `beginRequest(target)` mints the next token and invalidates every older in-flight request for that target, `isCurrentRequest(target, seq)` is true only while the captured token is still the latest and the session is authenticated, and `invalidateRequests()` bumps every live token at once. `signOut()` in `crates/hl-web/src/ui/auth.js` calls `hl.invalidateRequests()` before revoking the session, so no late DOM write or `notifyError()` banner can appear after sign out. Each refresher bails out early when signed out, captures a token per DOM target before its await, and re-checks that token in both the success and error paths, matching the `logs-panel.js` contract; `hl.stackSelect` in `crates/hl-web/src/ui/helpers.js` takes the caller token and drops the select write when superseded. The 9 guarded panels and their tokens: `stacks.js` (`stacks`, `stacks-presets`), `status.js` (`status`), `routes.js` (`routes`), `panels.js` (`doctor`, `plan`, and `apply-stack` for the plan dropdown), `secrets.js` (`secrets`, `secrets-stacks`), `journal.js` (`journal-stack`), `restore.js` (`restore-stack`), `rollback.js` (`rollback-stack`), and `wizard-pending.js` (`wizard-pending`, registered as `onboarding` by `wizard-session.js`). `logs-panel.js` keeps its existing guard unchanged. Coverage lives in `tests/tests/web_console/refresh_guards.rs`, which asserts the core registry exports, the sign-out invalidation hook, the `stackSelect` token guard, and the early bail, token capture, and post-response recheck in every panel. `node --check` passes on all 12 touched scripts and `cargo xtask ci` exits 0. Section 2 status counts now read 5 open, 0 deferred, 17 resolved, total 22.
+- LEAF-015 and LEAF-018 landed 2026-12-25: `docs/SETUP_GAPS.md` section 2 now describes the shipped 10-step `INIT_NODE_STEPS` flow ending in AccessEmails, matching `crates/hl-wizard/src/steps.rs` and `docs/STARTUP.md`, and the stale 5-step and 9-step wording is replaced; the post-commit ServiceActivation gate is no longer numbered as a wizard step. The GAP-01 `extra_hosts` checklist item now documents `host.docker.internal` generically as host-dependent (the `host-gateway` special value or a per-host Docker bridge IP pin with an override, as the shipped `deploy/core-ingress/compose.yml` does) instead of presenting one address as universal, and row C-01 stays consistent. `deploy/core-ingress/compose.yml` was not edited. The file's leading UTF-8 BOM is preserved and verified: the first 3 bytes are `ef bb bf`. `cargo xtask ci` exits 0. Section 2 status counts now read 3 open, 0 deferred, 19 resolved, total 22.
+- LEAF-016 and LEAF-017 landed 2026-12-25: fixed the crate attribution in `ARCHITECTURE.md:303` so the hl-inspect row credits `DatabaseEngine::from_image` to hl-inspect instead of hl-core; verified on disk that the enum is at `crates/hl-inspect/src/model.rs:20` and `from_image` is at `crates/hl-inspect/src/model.rs:30`, and grep confirms all three ARCHITECTURE.md mentions (lines 69, 291, and 303) attribute it to hl-inspect. Updated the three stale citations in `docs/SECURITY_AUDIT.md`: verified on disk that the `unsafe archive path` literal is at `crates/hl-secrets/src/bundle/staging.rs:112` and `validated_components` spans `crates/hl-secrets/src/bundle/staging.rs:111-132`, so `docs/SECURITY_AUDIT.md:28` and `docs/SECURITY_AUDIT.md:210` now cite `crates/hl-secrets/src/bundle/staging.rs:112` for the literal and `docs/SECURITY_AUDIT.md:212` now cites `crates/hl-secrets/src/bundle/staging.rs:111-132` for the traversal validation span. `cargo xtask ci` exits 0. Section 2 status counts now read 1 open, 0 deferred, 21 resolved, total 22.
+- LEAF-014 Part B landed 2026-12-25 and the leaf closed: split the four near-cap console assets into cohesive modules and fragments. New files verified on disk: `crates/hl-web/src/ui/core-dom-builders.js` (51 lines), `crates/hl-web/src/ui/logs-panel-auto.js` (64 lines), `crates/hl-web/src/ui/stacks-actions.js` (88 lines), and `crates/hl-web/src/ui/index-panels-a2.html` (166 lines). Parents now 234 (`core-dom.js`), 210 (`logs-panel.js`), 183 (`stacks.js`), and 84 (`index-panels-a.html`), all under the cap with headroom. All four new assets are declared in `crates/hl-web/src/assets.rs`, registered in the `ASSETS` array, and loaded in dependency order from `crates/hl-web/src/ui/index-scripts.html`; `index-panels-a2.html` is concatenated into `INDEX_HTML`. `cargo xtask arch` passes and `cargo xtask ci` exits 0. Section 2 status counts now read 0 open, 0 deferred, 22 resolved, total 22.
+- Docs alignment closeout landed 2026-12-25: aligned the documentation with the final codebase after all 22 leaves. Markdown files changed: `ARCHITECTURE.md` (internal console listener description now documents the `authorize` guard, bearer-or-session-cookie acceptance, and the CSRF origin verdict), `README.md` (operator web console section now documents the session-cookie sign-in flow through `POST /api/auth/login` and `POST /api/auth/logout`; the verification section already matches the `cargo xtask ci` gate and was left unchanged), `docs/SECURITY_AUDIT.md` (trust model entrypoints now cite current line ranges: `crates/homelab-d/src/webhook/router.rs:20-124`, `crates/homelab-d/src/webhook.rs:16-49`, `crates/homelab-d/src/context.rs:104-109`, `crates/homelab-d/src/web/router.rs:14-53`, `crates/homelab-d/src/web.rs:152-191`, `crates/hl-web/src/lib.rs:24-41`, `crates/hl-web/src/assets.rs:128-170`; the `hl-web` coverage row lists the split asset tree; `R-01` and `R-06` cite current files), and `docs/STARTUP.md` (console access steps now describe the `Sign In` flow that trades the token for a hardened session cookie and `Sign Out`). No file under `docs/EXTRACTION_LEAVES.md`, `prompts/CONTEXT.txt`, or any `.rs`, `.js`, `.css`, `.html`, or `deploy/` path was modified by this closeout. Dated historical audit entries in `docs/AUDIT.md`, `docs/DEPLOYMENT_READINESS_AUDIT.md`, `docs/IDLE_FOOTPRINT_AUDIT.md`, and the checked historical checklists in `docs/SETUP_GAPS.md` were intentionally left as records of their audit baselines. Final gate: `cargo xtask ci` exit 0. The queue is now fully resolved: LEAF-001 through LEAF-022 contiguous, 0 open, 0 deferred, 22 resolved.

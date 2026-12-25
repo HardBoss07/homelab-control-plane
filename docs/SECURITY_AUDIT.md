@@ -25,7 +25,7 @@ Commands executed and observed results:
 | CI gate            | `cargo xtask ci`                                 | 0    | Arch lint, `cargo deny check`, formatting, clippy with `-D warnings`, and workspace tests all pass           |
 | Advisory scan      | `cargo audit --no-fetch`                         | 0    | 421 dependencies; `.cargo/audit.toml` ignores `RUSTSEC-2026-0620` and eight warnings (see `B-01` and `B-04`) |
 | Policy scan        | `cargo deny check`                               | 0    | Output reports `advisories ok, bans ok, licenses ok, sources ok`; duplicate-version warnings only            |
-| Unsafe scan        | `unsafe` over `crates/`                          | n/a  | 1 match, the literal error string at `crates/hl-secrets/src/bundle/staging.rs:108`; no unsafe blocks         |
+| Unsafe scan        | `unsafe` over `crates/`                          | n/a  | 1 match, the literal error string at `crates/hl-secrets/src/bundle/staging.rs:112`; no unsafe blocks         |
 | Panic scan         | `.unwrap()`, `.expect(`, `panic!` over `crates/` | n/a  | 0 matches in non-test code                                                                                   |
 | Process spawn scan | `Command::new` over `crates/`                    | n/a  | 21 matches; all pass argument vectors, with no shell interpolation                                           |
 | Marker scan        | `TODO`, `FIXME`, `HACK` over `crates/`           | n/a  | 0 matches                                                                                                    |
@@ -77,9 +77,9 @@ The three prior confirmed findings remain resolved: `F-01` removed direct host e
 
 ### 2.1 Untrusted Entrypoints
 
-- GitHub webhook `POST /webhooks/{provider}` (`crates/homelab-d/src/webhook/router.rs:20-89`, `crates/homelab-d/src/webhook.rs:21-49`). Trusted only after constant-time HMAC verification and delivery-id replay checking (`crates/homelab-d/src/context.rs:176`).
-- Operator console `/api/*` (`crates/homelab-d/src/web/router.rs:15-31`, `crates/homelab-d/src/web.rs:114-160`). Trusted only after the `Authorization` bearer token matches in constant time; failures are counted and paced.
-- Static console `/`, `/index.html`, `/styles.css`, `/app.js`, and `/wizard.js` (`crates/hl-web/src/lib.rs:22-72`). Deliberately unauthenticated, no data, and served with a per-response CSP nonce and security headers.
+- GitHub webhook `POST /webhooks/{provider}` (`crates/homelab-d/src/webhook/router.rs:20-124`, `crates/homelab-d/src/webhook.rs:16-49`). Trusted only after constant-time HMAC verification and delivery-id replay checking (`crates/homelab-d/src/context.rs:104-109`, `crates/homelab-d/src/webhook/replay.rs`).
+- Operator console `/api/*` (`crates/homelab-d/src/web/router.rs:14-53`, `crates/homelab-d/src/web.rs:152-191`). Trusted only after the `Authorization` bearer token matches in constant time or a server-side session cookie issued by `POST /api/auth/login` resolves to a live session; cookie-only mutations additionally pass a CSRF origin verdict. Failures are counted and paced.
+- Static console `/`, `/index.html`, and the split asset modules under `ui/` served through the `ASSETS` table (`crates/hl-web/src/lib.rs:24-41`, `crates/hl-web/src/assets.rs:128-170`). Deliberately unauthenticated, no data, and served with a per-response CSP nonce and security headers.
 - Local IPC line protocol (`crates/homelab-d/src/ipc.rs:61-115`). Trusted by transport: Unix socket mode `0600` (`crates/hl-ipc/src/wire.rs:15`, `crates/homelab-d/src/ipc.rs:81-86`), or loopback TCP on non-Unix platforms (`crates/homelab-d/src/ipc.rs:106-110`).
 - Upstream Git sources and Compose files (`crates/homelab-d/src/git_sync.rs:10-66`, `crates/hl-wizard/src/source.rs:19-104`, `crates/hl-docker/src/render`). Untrusted content, read as build input. Git runs through argument vectors; revision strings pass `validate_revision` (`crates/hl-core/src/git.rs:10-30`).
 - Cloudflare API responses (`crates/hl-ingress/src/cloudflare/client.rs` and related modules). Untrusted JSON, deserialized into typed models.
@@ -113,7 +113,7 @@ The three prior confirmed findings remain resolved: `F-01` removed direct host e
 | `hl-cli`     | `commands/apply.rs`, `commands/apply/rollback.rs`, `commands/backup.rs`, `commands/secret.rs`, `prompts.rs`, `identity.rs`, `wizard/init.rs`                                                 | Operator CLI                            | Covered, `C-20`, `C-21`                   |
 | `hl-tui`     | `snapshot.rs`, `dashboard.rs`, `main.rs`                                                                                                                                                     | Local dashboard                         | Covered, `B-04` via `lru`                 |
 | `hl-log`     | `main.rs`                                                                                                                                                                                    | Local log tailer                        | Covered, no open issue                    |
-| `hl-web`     | `lib.rs`, `ui/index.html`, `ui/*.js`, `ui/styles.css`                                                                                                                                        | Static console shell                    | Covered, `H-01`, `R-06`                   |
+| `hl-web`     | `lib.rs`, `assets.rs`, `ui/*.html`, `ui/*.js`, `ui/styles*.css`                                                                                                                            | Static console shell                    | Covered, `H-01`, `R-06`                   |
 | `xtask`      | `arch_lint.rs`, `runner.rs`, `main.rs`, CI tasks                                                                                                                                             | Build gates                             | Covered, no open issue                    |
 | `tests`      | `tests/**`                                                                                                                                                                                   | Test fixtures                           | Covered, `F-04` regression tests          |
 | `deploy/`    | `homelab-d.service`, `core-ingress/compose.yml`                                                                                                                                              | Host and ingress deployment             | Covered, `F-01`, `F-03`, `C-16`           |
@@ -205,12 +205,12 @@ The three prior confirmed findings remain resolved: `F-01` removed direct host e
 
 ### 6.2 Rejected Candidates
 
-- [x] R-01 Unauthenticated `/` and `/index.html` is not a finding. The shell contains no data, and every `/api/*` route is behind the bearer middleware (`crates/homelab-d/src/web/router.rs:15-31`, `crates/homelab-d/src/web.rs:114`). Login needs an unauthenticated page.
+- [x] R-01 Unauthenticated `/` and `/index.html` is not a finding. The shell contains no data, and every `/api/*` route is behind the `authorize` guard, which accepts the bearer token or a server-side session cookie (`crates/homelab-d/src/web/router.rs:52`, `crates/homelab-d/src/web.rs:152`). Login needs an unauthenticated page.
 - [x] R-02 Predictable wizard session ids are not exploitable. Session routes require the bearer token, and active sessions are capped and expiring with zeroizing TOTP seeds (`crates/homelab-d/src/web/sessions.rs`). No data is exposed without the token.
-- [x] R-03 No unsafe code or panic macros in production paths. The only `unsafe` hit is the literal error message "unsafe archive path" at `crates/hl-secrets/src/bundle/staging.rs:108`.
+- [x] R-03 No unsafe code or panic macros in production paths. The only `unsafe` hit is the literal error message "unsafe archive path" at `crates/hl-secrets/src/bundle/staging.rs:112`.
 - [x] R-04 No shell injection in process execution. Calls use `Command::new` with argument vectors, including `crates/hl-wizard/src/source.rs:74-77`, `crates/homelab-d/src/git_sync.rs:71-73`, `crates/hl-backup/src/runner.rs`, and `crates/hl-docker/src/compose_runner.rs`.
-- [x] R-05 Recovery bundle extraction validates entry paths and rejects traversal. `crates/hl-secrets/src/bundle/archive.rs` and `crates/hl-secrets/src/bundle/staging.rs:107-121`.
-- [x] R-06 No DOM XSS sink in the console. `crates/hl-web/src/ui/index.html`, `crates/hl-web/src/ui/app.js`, and `crates/hl-web/src/ui/wizard.js` contain no `innerHTML`, `insertAdjacentHTML`, `document.write`, or `eval` sinks; data rendering uses text nodes.
+- [x] R-05 Recovery bundle extraction validates entry paths and rejects traversal. `crates/hl-secrets/src/bundle/archive.rs` and `crates/hl-secrets/src/bundle/staging.rs:111-132`.
+- [x] R-06 No DOM XSS sink in the console. The current console sources (`crates/hl-web/src/ui/index-*.html`, `crates/hl-web/src/ui/*.js`) contain no `innerHTML`, `insertAdjacentHTML`, `document.write`, or `eval` sinks; data rendering uses text nodes.
 
 ## 7. Final Verification
 
