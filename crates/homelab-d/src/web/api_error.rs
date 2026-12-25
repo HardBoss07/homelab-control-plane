@@ -1,7 +1,10 @@
 //! Structured JSON error body shared by every console endpoint.
 //!
-//! Every 4xx/5xx response carries `{ "error": message, "code": stable_code,
-//! "field": optional_field }` so the console can render actionable feedback.
+//! Every 4xx/5xx response carries the stable schema
+//! `{ "error", "code", "field", "title", "detail", "remediation" }`.
+//! `error`, `code`, and `field` keep their exact original values so the
+//! console tests and UI keep working; `title`, `detail`, and `remediation`
+//! are additive fields derived from the stable code.
 
 use axum::Json;
 use axum::http::StatusCode;
@@ -10,23 +13,24 @@ use serde_json::json;
 
 use crate::error::DaemonError;
 
+mod guidance;
+
+use guidance::{guidance, redact_opaque_ids};
+
 /// Error body returned to the console with a stable JSON shape:
-/// `{ "error": message, "code": stable_code, "field": optional_field }`.
+/// `{ "error", "code", "field", "title", "detail", "remediation" }`.
 pub(crate) struct ApiError {
     status: StatusCode,
     code: &'static str,
     field: Option<&'static str>,
     message: String,
+    title: &'static str,
+    remediation: &'static str,
 }
 
 impl ApiError {
     pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        Self {
-            status,
-            code: status_code(status),
-            field: None,
-            message: message.into(),
-        }
+        Self::build(status, status_code(status), None, message)
     }
 
     pub(crate) fn not_found(message: impl Into<String>) -> Self {
@@ -43,23 +47,18 @@ impl ApiError {
 
     /// A 400 rejection naming the one request field that failed validation.
     pub(crate) fn validation(field: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::BAD_REQUEST,
-            code: "validation_failed",
-            field: Some(field),
-            message: message.into(),
-        }
+        Self::build(
+            StatusCode::BAD_REQUEST,
+            "validation_failed",
+            Some(field),
+            message,
+        )
     }
 
     /// A 409 rejection for state that conflicts with the request, such as a
     /// secret key that already exists.
     pub(crate) fn conflict(code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::CONFLICT,
-            code,
-            field: None,
-            message: message.into(),
-        }
+        Self::build(StatusCode::CONFLICT, code, None, message)
     }
 
     /// Builds an error with an explicit status, stable code, and optional field.
@@ -69,11 +68,24 @@ impl ApiError {
         field: Option<&'static str>,
         message: impl Into<String>,
     ) -> Self {
+        Self::build(status, code, field, message)
+    }
+
+    /// Fills the title and remediation defaults from the stable code.
+    fn build(
+        status: StatusCode,
+        code: &'static str,
+        field: Option<&'static str>,
+        message: impl Into<String>,
+    ) -> Self {
+        let (title, remediation) = guidance(code, status);
         Self {
             status,
             code,
             field,
             message: message.into(),
+            title,
+            remediation,
         }
     }
 }
@@ -192,6 +204,9 @@ impl IntoResponse for ApiError {
                 "error": self.message,
                 "code": self.code,
                 "field": self.field,
+                "title": self.title,
+                "detail": redact_opaque_ids(&self.message),
+                "remediation": self.remediation,
             })),
         )
             .into_response()
