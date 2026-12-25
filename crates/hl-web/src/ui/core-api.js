@@ -1,40 +1,32 @@
-// Shared console core, transport half: API token storage, the fetch wrapper
+// Shared console core, transport half: the session-cookie fetch wrapper
 // with structured errors, and TOTP validation. Loaded before core-dom.js,
 // which adds the DOM builders, toasts, and navigation on top of this object.
+// Authentication rides on the HttpOnly session cookie granted by
+// POST /api/auth/login. The raw API token never enters this module, and
+// no request path persists it in cookies, web storage, or the DOM.
 
 (function () {
-  const TOKEN_STORAGE_KEY = "hl-token";
-  const HEADER_AUTHORIZATION = "Authorization";
   const HEADER_CONTENT_TYPE = "Content-Type";
   const HEADER_ACTOR = "X-Homelab-Actor";
-  const BEARER_PREFIX = "Bearer ";
   const JSON_CONTENT_TYPE = "application/json";
   const MAX_RAW_ERROR_CHARS = 200;
   const TOTP_PATTERN = /^[0-9]{6}$/;
   const DEFAULT_ACTOR = "web";
-
-  const tokenInput = document.getElementById("token");
-
-  const stored = sessionStorage.getItem(TOKEN_STORAGE_KEY);
-  if (stored) tokenInput.value = stored;
-  tokenInput.addEventListener("change", () =>
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, tokenInput.value),
-  );
 
   for (const input of document.querySelectorAll("input.totp")) {
     input.maxLength = 6;
     input.inputMode = "numeric";
   }
 
-  function token() {
-    return tokenInput.value.trim();
-  }
-
+  // One fetch wrapper for every console request: the same-origin
+  // credentials flag lets the hardened session cookie authenticate each
+  // call, and every non-2xx body is parsed once into the six-key
+  // structured error shape (error, code, field, title, detail,
+  // remediation) that the banner renderer consumes.
   async function api(path, options) {
-    const init = Object.assign({ headers: {} }, options || {});
-    init.headers = Object.assign(
-      { [HEADER_AUTHORIZATION]: BEARER_PREFIX + token() },
-      init.headers,
+    const init = Object.assign(
+      { credentials: "same-origin", headers: {} },
+      options || {},
     );
     if (init.body && !init.headers[HEADER_CONTENT_TYPE]) {
       init.headers[HEADER_CONTENT_TYPE] = JSON_CONTENT_TYPE;
@@ -55,6 +47,12 @@
       const failure = new Error(message);
       failure.code = data.code || null;
       failure.field = data.field || null;
+      // The server sends every non-2xx body with the full six-key schema,
+      // so the banner renderer can show title, redacted detail, and the
+      // remediation instead of a bare message line.
+      failure.title = data.title || null;
+      failure.detail = data.detail || null;
+      failure.remediation = data.remediation || null;
       failure.status = response.status;
       throw failure;
     }
@@ -81,7 +79,6 @@
     api: api,
     validationError: validationError,
     requireTotp: requireTotp,
-    token: token,
     HEADER_ACTOR: HEADER_ACTOR,
     DEFAULT_ACTOR: DEFAULT_ACTOR,
   };

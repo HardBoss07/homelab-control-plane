@@ -1,7 +1,7 @@
-// Shared console core, DOM half: status line and toasts, DOM builders, field
-// highlighting, the confirmation dialog, and view switching. Loaded right
-// after core-api.js, which creates window.hlCore; this file adds the
-// remaining surface to that object.
+// Shared console core, DOM half: one toast at a time, tab-scoped error
+// banners, DOM builders, field highlighting, the confirmation dialog, and
+// view switching. Loaded right after core-api.js, which creates
+// window.hlCore; this file adds the remaining surface to that object.
 
 (function () {
   const TOAST_TTL_MS = 6000;
@@ -10,27 +10,58 @@
 
   const statusLine = document.getElementById("status");
   const toastBox = document.getElementById("toasts");
-  const token = window.hlCore.token;
+  let toastNode = null;
+  let toastTimer = null;
 
+  // One toast at a time: every notify() rewrites the same node instead of
+  // stacking, so a burst of refreshes never leaves a wall of toasts. The
+  // status line keeps the latest message as a plain-text fallback.
   function notify(message, ok) {
     statusLine.textContent = message;
     statusLine.className = ok ? "ok" : "error";
-    const item = el(
-      "div",
-      ok ? "toast toast-ok" : "toast toast-error",
-      message,
-    );
-    toastBox.appendChild(item);
-    window.setTimeout(() => item.remove(), TOAST_TTL_MS);
+    if (!toastNode) {
+      toastNode = el("div", "toast");
+      toastBox.appendChild(toastNode);
+    }
+    toastNode.className = ok ? "toast toast-ok" : "toast toast-error";
+    toastNode.textContent = message;
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastNode.textContent = "";
+      toastTimer = null;
+    }, TOAST_TTL_MS);
   }
 
+  // Renders a structured failure exactly once, as a banner inside the
+  // visible section the error came from: title, redacted detail, and
+  // remediation, each its own line built with textContent only. Reporting
+  // another failure replaces the banner instead of stacking a second one,
+  // so errors never bleed across tabs and never double-render.
   function notifyError(error, scope) {
-    const hints = [];
-    if (error.code) hints.push("code: " + error.code);
-    if (error.field) hints.push("field: " + error.field);
     if (error.field) highlightField(error.field, scope);
-    const prefix = hints.length ? hints.join(" | ") + " | " : "";
-    notify(prefix + error.message, false);
+    const section = document.querySelector("main > section:not(.hidden)");
+    if (!section) {
+      notify(error.message || "Request failed.", false);
+      return;
+    }
+    for (const stale of section.querySelectorAll(".error-banner"))
+      stale.remove();
+    const banner = errorBanner(error);
+    const heading = section.querySelector("h2");
+    if (heading) section.insertBefore(banner, heading.nextSibling);
+    else section.prepend(banner);
+  }
+
+  function errorBanner(error) {
+    const box = el("div", "error-banner");
+    box.setAttribute("data-state", "on");
+    const title = error.title || error.message || "Request failed";
+    box.appendChild(el("div", "banner-title", title));
+    const detail = error.detail && error.detail !== title ? error.detail : null;
+    if (detail) box.appendChild(el("div", "banner-detail", detail));
+    if (error.remediation)
+      box.appendChild(el("div", "banner-remediation", error.remediation));
+    return box;
   }
 
   // Scopes the field lookup to the given container, the visible section, or
@@ -176,20 +207,31 @@
   }
 
   function show(view) {
-    // Clear stale inline errors and the previous status banner so switching
-    // tabs never carries an outdated message into the next view.
+    // Clear stale inline errors, the previous status banner, the toast, and
+    // any error banners so switching tabs never carries an outdated message
+    // into the next view.
     for (const node of document.querySelectorAll(".field-error"))
       node.classList.remove("field-error");
     statusLine.textContent = "";
     statusLine.className = "muted";
+    if (toastNode) {
+      toastNode.textContent = "";
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    for (const node of document.querySelectorAll(".error-banner"))
+      node.remove();
     for (const section of document.querySelectorAll("main > section")) {
       section.classList.toggle("hidden", section.id !== "view-" + view);
     }
     for (const button of document.querySelectorAll("nav button")) {
-      button.classList.toggle("active", button.dataset.view === view);
+      const active = button.dataset.view === view;
+      button.classList.toggle("active", active);
+      button.setAttribute("data-state", active ? "on" : "off");
     }
     const refresher = refreshers[view];
-    if (refresher && token()) refresher();
+    // auth.js owns the session state and exposes isAuthenticated on hlCore.
+    if (refresher && window.hlCore.isAuthenticated()) refresher();
   }
 
   for (const button of document.querySelectorAll("nav button")) {
