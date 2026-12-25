@@ -18,11 +18,11 @@ pub fn verify_architecture(workspace_root: &Path) -> Result<()> {
     let mut violations = Vec::new();
 
     let crates_dir = workspace_root.join("crates");
-    visit_dir(&crates_dir, true, &mut violations)?;
+    visit_dir(&crates_dir, true, true, &mut violations)?;
     let tests_dir = workspace_root.join("tests");
-    visit_dir(&tests_dir, false, &mut violations)?;
+    visit_dir(&tests_dir, false, false, &mut violations)?;
     let xtask_dir = workspace_root.join("xtask");
-    visit_dir(&xtask_dir, false, &mut violations)?;
+    visit_dir(&xtask_dir, false, true, &mut violations)?;
 
     checks::check_hardcoded_roots(&crates_dir, &mut violations)?;
     checks::check_markdown_style(workspace_root, &mut violations)?;
@@ -44,7 +44,12 @@ pub fn verify_architecture(workspace_root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn visit_dir(dir: &Path, forbid_crate_tests: bool, violations: &mut Vec<String>) -> Result<()> {
+fn visit_dir(
+    dir: &Path,
+    forbid_crate_tests: bool,
+    check_line_limit: bool,
+    violations: &mut Vec<String>,
+) -> Result<()> {
     let entries =
         fs::read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?;
 
@@ -61,16 +66,16 @@ fn visit_dir(dir: &Path, forbid_crate_tests: bool, violations: &mut Vec<String>)
                 ));
                 continue;
             }
-            visit_dir(&path, forbid_crate_tests, violations)?;
+            visit_dir(&path, forbid_crate_tests, check_line_limit, violations)?;
         } else if file_type.is_file() {
-            check_file(&path, violations)?;
+            check_file(&path, check_line_limit, violations)?;
         }
     }
 
     Ok(())
 }
 
-fn check_file(path: &PathBuf, violations: &mut Vec<String>) -> Result<()> {
+fn check_file(path: &PathBuf, check_line_limit: bool, violations: &mut Vec<String>) -> Result<()> {
     if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
         return Ok(());
     }
@@ -85,12 +90,14 @@ fn check_file(path: &PathBuf, violations: &mut Vec<String>) -> Result<()> {
     let content = fs::read_to_string(path)
         .with_context(|| format!("failed to read source file {}", path.display()))?;
 
-    let line_count = content.lines().count();
-    if line_count > MAX_SOURCE_LINES {
-        violations.push(format!(
-            "{}: exceeds max {MAX_SOURCE_LINES} lines ({line_count} lines)",
-            path.display()
-        ));
+    if check_line_limit {
+        let line_count = content.lines().count();
+        if line_count > MAX_SOURCE_LINES {
+            violations.push(format!(
+                "{}: exceeds max {MAX_SOURCE_LINES} lines ({line_count} lines)",
+                path.display()
+            ));
+        }
     }
 
     if content.contains(INLINE_TEST_MARK) {

@@ -16,9 +16,11 @@ use super::common::{
 };
 
 async fn expired_cookie(state: &Arc<WebState>) -> String {
-    let stale = state.auth_sessions().lock().await.create(
-        homelab_d::clock::now_unix().saturating_sub(SESSION_IDLE_TTL_SECS + 1),
-    );
+    let stale = state
+        .auth_sessions()
+        .lock()
+        .await
+        .create(homelab_d::clock::now_unix().saturating_sub(SESSION_IDLE_TTL_SECS + 1));
     cookie_header(stale.token.as_str())
 }
 #[tokio::test]

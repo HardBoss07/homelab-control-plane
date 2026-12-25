@@ -26,6 +26,17 @@ multiple-versions = "warn"
 # wildcards. Keep the check visible as a warning until they gain versions.
 wildcards = "warn"
 allow-wildcard-paths = true
+skip = [
+    # Pulled in by age -> i18n-embed / i18n-embed-fl
+    { name = "thiserror", version = "=1.0.69" },
+    { name = "thiserror-impl", version = "=1.0.69" },
+    { name = "toml", version = "=0.5.11" },
+
+    # Windows-only transitive deps (unused on Linux)
+    { name = "windows-link", version = "=0.2.1" },
+    { name = "windows-sys", version = "=0.52.0" },
+    { name = "windows-sys", version = "=0.61.2" },
+]
 
 [sources]
 unknown-registry = "deny"

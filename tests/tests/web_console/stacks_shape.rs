@@ -133,11 +133,21 @@ fn removal_fixture(env: &TestEnv) -> Result<(TotpSeed, Manifest)> {
 }
 fn removal_manifest() -> Result<Manifest> {
     let mut manifest = super::common::manifest();
-    let web = manifest.stacks.get_mut("web_app").context("missing web_app fixture")?;
-    web.routes.first_mut().context("missing web_app route")?.exposure = hl_core::Exposure::Public;
+    let web = manifest
+        .stacks
+        .get_mut("web_app")
+        .context("missing web_app fixture")?;
+    web.routes
+        .first_mut()
+        .context("missing web_app route")?
+        .exposure = hl_core::Exposure::Public;
     Ok(manifest)
 }
-async fn spawn_cloudflare_mock() -> Result<(String, Arc<Mutex<Option<Value>>>, tokio::task::JoinHandle<()>)> {
+async fn spawn_cloudflare_mock() -> Result<(
+    String,
+    Arc<Mutex<Option<Value>>>,
+    tokio::task::JoinHandle<()>,
+)> {
     let captured = Arc::new(Mutex::new(None));
     let app = axum::Router::new()
         .fallback(cloudflare_mock)
@@ -213,8 +223,16 @@ async fn run_removal_child() -> Result<()> {
     let code = seed.generate_code("node", "admin", now_unix())?;
     let (base, captured, server) = spawn_cloudflare_mock().await?;
     let client = hl_ingress::CloudflareClient::new("token", "account", "zone")?.with_base_url(base);
-    let runtime = homelab_d::CloudflareRuntime { client, tunnel_id: "tunnel-1".into() };
-    let context = DaemonContext::new(layout.clone(), manifest_fixture, Arc::new(ImageDeployer::default()))?.with_cloudflare(runtime);
+    let runtime = homelab_d::CloudflareRuntime {
+        client,
+        tunnel_id: "tunnel-1".into(),
+    };
+    let context = DaemonContext::new(
+        layout.clone(),
+        manifest_fixture,
+        Arc::new(ImageDeployer::default()),
+    )?
+    .with_cloudflare(runtime);
     let state = web_state(context);
     let app = homelab_d::web_router(Arc::clone(&state));
     let (status, body) = call(
