@@ -29,6 +29,7 @@ hl-log.workspace = true
 hl-mcp.workspace = true
 hl-secrets.workspace = true
 hl-tui.workspace = true
+hl-web.workspace = true
 hl-wizard.workspace = true
 ratatui.workspace = true
 async-trait.workspace = true

@@ -1555,6 +1555,7 @@ dependencies = [
  "hl-mcp",
  "hl-secrets",
  "hl-tui",
+ "hl-web",
  "hl-wizard",
  "hmac 0.12.1",
  "homelab-d",
