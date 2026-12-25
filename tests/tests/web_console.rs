@@ -26,12 +26,16 @@ mod common;
 mod doctor;
 #[path = "web_console/error_codes.rs"]
 mod error_codes;
+#[path = "web_console/error_mapping.rs"]
+mod error_mapping;
 #[path = "web_console/journal.rs"]
 mod journal;
 #[path = "web_console/lifecycle.rs"]
 mod lifecycle;
 #[path = "web_console/log_hardening.rs"]
 mod log_hardening;
+#[path = "web_console/log_query.rs"]
+mod log_query;
 #[path = "web_console/log_snapshot_perf.rs"]
 mod log_snapshot_perf;
 #[path = "web_console/log_snapshot_utf8.rs"]
@@ -44,6 +48,8 @@ mod logs;
 mod parity;
 #[path = "web_console/parity_secrets.rs"]
 mod parity_secrets;
+#[path = "web_console/pending_discard.rs"]
+mod pending_discard;
 #[path = "web_console/plan.rs"]
 mod plan;
 #[path = "web_console/restore.rs"]
@@ -52,6 +58,8 @@ mod restore;
 mod rollback;
 #[path = "web_console/rollback_actor.rs"]
 mod rollback_actor;
+#[path = "web_console/routes_shape.rs"]
+mod routes_shape;
 #[path = "web_console/secret_gating.rs"]
 mod secret_gating;
 #[path = "web_console/security.rs"]
@@ -62,10 +70,18 @@ mod security_access;
 mod security_auth;
 #[path = "web_console/security_ui.rs"]
 mod security_ui;
+#[path = "web_console/session_auth.rs"]
+mod session_auth;
+#[path = "web_console/session_auth_revocation.rs"]
+mod session_auth_revocation;
+#[path = "web_console/session_store.rs"]
+mod session_store;
 #[path = "web_console/sessions.rs"]
 mod sessions;
 #[path = "web_console/stacks.rs"]
 mod stacks;
+#[path = "web_console/stacks_shape.rs"]
+mod stacks_shape;
 #[path = "web_console/status.rs"]
 mod status;
 #[path = "web_console/tunnel_setup.rs"]
