@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use hl_core::{CORE_INGRESS_CLOUDFLARED_SERVICE, CORE_INGRESS_TRAEFIK_SERVICE};
+
 /// systemd unit managed by the control plane.
 pub const UNIT_NAME: &str = "homelab-d.service";
 /// Installed unit path outside the control plane root.
@@ -14,10 +16,11 @@ pub const SEALED_CREDENTIAL: &str = "/etc/credstore.encrypted/homelab-age.cred";
 pub const RUNTIME_STATE_DIR: &str = "/run/homelab-d";
 /// Confirmation phrase used when no manifest names the node.
 pub const DEFAULT_CONFIRMATION_PHRASE: &str = "WIPE homelab-control-plane";
-/// Compose project that serves Traefik and cloudflared.
-pub const CORE_INGRESS_PROJECT: &str = "core-ingress";
 /// Container names owned by the core ingress stack.
-pub const CONTROL_PLANE_CONTAINERS: &[&str] = &["traefik", "cloudflared"];
+pub const CONTROL_PLANE_CONTAINERS: &[&str] = &[
+    CORE_INGRESS_TRAEFIK_SERVICE,
+    CORE_INGRESS_CLOUDFLARED_SERVICE,
+];
 /// Binaries installed by `scripts/install.sh` and preserved by a wipe.
 pub const PRESERVED_BINARIES: &[&str] = &[
     "homelab-d",

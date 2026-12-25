@@ -104,6 +104,25 @@ fn root_layout_requires_every_directory() -> Result<()> {
 }
 
 #[test]
+fn root_layout_rejects_a_symlinked_secrets_dir() -> Result<()> {
+    let env = TestEnv::new()?;
+    // Replace the real secrets directory with a symlink so the shared mode
+    // probe must reject the link itself instead of following it to the
+    // target permissions.
+    let outside = env.layout().root().join("outside-secrets");
+    std::fs::rename(env.layout().secrets_dir(), &outside)?;
+    std::os::unix::fs::symlink(&outside, env.layout().secrets_dir())?;
+    let failed = check_root(env.layout());
+    assert_eq!(failed.status, CheckStatus::Fail);
+    assert!(
+        failed.detail.contains("symlink"),
+        "the symlinked secrets directory must be rejected: {}",
+        failed.detail
+    );
+    Ok(())
+}
+
+#[test]
 fn identity_check_requires_readable_0600_key() -> Result<()> {
     let env = TestEnv::new()?;
     let identity = VaultIdentity::generate();

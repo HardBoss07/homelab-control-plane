@@ -3,12 +3,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use hl_core::{Manifest, PathLayout};
+use hl_core::{CORE_INGRESS_PROJECT, Manifest, PathLayout};
 
 use super::exec::WipeHost;
-use super::model::{
-    CORE_INGRESS_PROJECT, DockerStack, RUNTIME_STATE_DIR, STATE_SUBDIRS, StackOrigin,
-};
+use super::model::{DockerStack, RUNTIME_STATE_DIR, STATE_SUBDIRS, StackOrigin};
 
 /// Discovers manifest stacks, core ingress, and labeled Compose projects.
 pub(super) fn discover_stacks(

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result};
-use hl_core::atomic_write_unmanaged;
+use hl_core::{RESTIC_DROPIN, atomic_write_unmanaged, restic_prepare_commands};
 
 use crate::host_checks::is_root;
 use crate::prompts::Prompt;
@@ -22,8 +22,6 @@ pub use ufw::{
 
 /// Managed root that systemd already grants write access to.
 pub const MANAGED_ROOT: &str = "/srv/homelab";
-/// Drop-in that grants `homelab-d` Restic write access outside the root.
-pub const RESTIC_DROPIN: &str = "/etc/systemd/system/homelab-d.service.d/restic-path.conf";
 
 /// Returns the local filesystem path a Restic target writes to, if any.
 #[must_use]
@@ -52,30 +50,6 @@ pub fn dropin_content(path: &str) -> String {
 #[must_use]
 pub fn dropin_installed() -> bool {
     Path::new(RESTIC_DROPIN).is_file()
-}
-
-/// Commands that create and chown a Restic repository directory.
-#[must_use]
-pub fn prepare_commands(path: &str) -> Vec<String> {
-    let quoted = shell_quote(path);
-    vec![
-        format!("install -d -m 0700 {quoted}"),
-        format!("chown homelab:homelab {quoted}"),
-    ]
-}
-
-fn shell_quote(value: &str) -> String {
-    let mut quoted = String::with_capacity(value.len() + 2);
-    quoted.push('\'');
-    for ch in value.chars() {
-        if ch == '\'' {
-            quoted.push_str("'\\''");
-        } else {
-            quoted.push(ch);
-        }
-    }
-    quoted.push('\'');
-    quoted
 }
 
 fn run_program(program: &str, args: &[&str]) -> Result<()> {
@@ -177,7 +151,7 @@ pub fn prepare_restic(prompt: &mut dyn Prompt, repository: &str) -> Result<()> {
         ))?;
     } else {
         prompt.message("Create the Restic repository directory with:")?;
-        for command in prepare_commands(&path) {
+        for command in restic_prepare_commands(&path) {
             prompt.message(&format!("sudo {command}"))?;
         }
         if needs_dropin(repository) {

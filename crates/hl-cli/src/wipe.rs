@@ -19,10 +19,9 @@ pub use error::WipeError;
 pub use exec::{OpOutcome, OpResult, WipeHost, WipeReport, execute, validate_confirmation};
 pub use host::SystemHost;
 pub use model::{
-    CORE_INGRESS_PROJECT, DEFAULT_CONFIRMATION_PHRASE, DockerStack, INSTALLED_UNIT, ManagedProject,
-    NetworkPlan, PRESERVED_BINARIES, PreservedItem, PreservedKind, RUNTIME_STATE_DIR,
-    SEALED_CREDENTIAL, STATE_SUBDIRS, StackOrigin, SystemdAction, UNIT_DROPIN_DIR, UNIT_NAME,
-    WipeOptions, WipePlan,
+    DEFAULT_CONFIRMATION_PHRASE, DockerStack, INSTALLED_UNIT, ManagedProject, NetworkPlan,
+    PRESERVED_BINARIES, PreservedItem, PreservedKind, RUNTIME_STATE_DIR, SEALED_CREDENTIAL,
+    STATE_SUBDIRS, StackOrigin, SystemdAction, UNIT_DROPIN_DIR, UNIT_NAME, WipeOptions, WipePlan,
 };
 pub use paths::{validate_delete_target, validate_plan_paths, validate_root};
 pub use plan::build_plan;

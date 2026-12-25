@@ -1,10 +1,16 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use anyhow::Result;
 use hl_cli::cli::CliCommand;
 use hl_cli::service_activation::{
     activation_commands, containers_running, daemon_installed, healthz_ok, locate_deploy,
     systemd_active,
 };
-use std::path::Path;
+use hl_core::{IngressConfig, Manifest, NodeConfig, homelab_uid_gid};
+use homelab_tests::TestEnv;
+
+use super::common::ScriptedPrompt;
 
 fn deploy_tree(base: &Path) -> Result<()> {
     let deploy = base.join("deploy");
@@ -41,6 +47,8 @@ fn activation_commands_seal_identity_and_start_core_ingress() -> Result<()> {
         Path::new("/srv/homelab/secrets/identity.key"),
         &paths,
         "100.64.0.10",
+        1000,
+        1000,
     );
     let script = commands.join("\n");
     assert!(script.contains("sudo systemd-creds encrypt --name=age-identity"));
@@ -48,11 +56,69 @@ fn activation_commands_seal_identity_and_start_core_ingress() -> Result<()> {
     assert!(script.contains("sudo install -m 0644"));
     assert!(script.contains("sudo systemctl enable --now homelab-d"));
     assert!(script.contains("TAILSCALE_IP=100.64.0.10"));
-    assert!(script.contains("HOMELAB_UID="));
-    assert!(script.contains("HOMELAB_GID="));
+    assert!(script.contains("HOMELAB_UID=1000"));
+    assert!(script.contains("HOMELAB_GID=1000"));
     assert!(script.contains("docker compose"));
     assert!(script.contains("pull"));
     assert!(script.contains("up -d"));
+    Ok(())
+}
+
+fn manifest() -> Manifest {
+    Manifest {
+        node: NodeConfig {
+            name: "node-01".into(),
+            domain: "example.com".into(),
+            tailscale_ip: "100.64.0.1".into(),
+            proxy_network: "proxy-net".into(),
+            proxy_cidr: None,
+        },
+        ingress: IngressConfig {
+            provider: "cloudflare".into(),
+            cf_api_token_key: "CF_API_TOKEN".into(),
+            cf_account_id_key: "CF_ACCOUNT_ID".into(),
+            cf_zone_id_key: "CF_ZONE_ID".into(),
+            cf_tunnel_id_key: "CF_TUNNEL_ID".into(),
+            admin_subdomain: "control".into(),
+            reconcile_interval_secs: 60,
+            access_emails: Vec::new(),
+        },
+        backup: None,
+        stacks: BTreeMap::new(),
+    }
+}
+
+#[test]
+fn activate_fails_loudly_when_the_service_account_is_missing() -> Result<()> {
+    // The loud-failure contract only exists while the account is absent from
+    // the host user database, so the assertion is gated on the public
+    // resolver instead of assuming a particular host state.
+    if homelab_uid_gid().is_ok() {
+        return Ok(());
+    }
+    let env = TestEnv::new()?;
+    let deploy = env.layout().root().join("deploy");
+    std::fs::create_dir_all(deploy.join("core-ingress"))?;
+    std::fs::write(deploy.join("homelab-d.service"), "[Unit]\n")?;
+    std::fs::write(deploy.join("core-ingress/compose.yml"), "services: {}\n")?;
+
+    let mut prompt = ScriptedPrompt::new_non_interactive(Vec::new());
+    let error = hl_cli::service_activation::activate(
+        env.layout(),
+        &manifest(),
+        Path::new("/srv/homelab/secrets/identity.key"),
+        &mut prompt,
+    )
+    .expect_err("a missing service account must fail activation loudly");
+    let message = error.to_string();
+    assert!(
+        message.contains("homelab"),
+        "the error must name the missing account: {message}"
+    );
+    assert!(
+        message.contains("useradd"),
+        "the error must carry the remediation hint: {message}"
+    );
     Ok(())
 }
 

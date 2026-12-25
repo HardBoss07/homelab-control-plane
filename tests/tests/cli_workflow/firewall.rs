@@ -1,14 +1,14 @@
-//! Pure firewall and Restic preparation helpers in `hl-cli`.
+//! Pure firewall rules and the shared Restic preparation commands.
 //!
 //! These tests exercise decision logic only; they never mutate the live
 //! `ufw` firewall or the host filesystem.
 
 use hl_cli::firewall::{
-    BRIDGE_GATEWAY, BRIDGE_POOL, MANAGED_ROOT, MESH_INTERFACE, RESTIC_DROPIN, WEBHOOK_PORT,
-    console_allowed, console_rule, dropin_content, internal_console_allowed, internal_console_rule,
-    local_path, missing_rules, needs_dropin, parse_status, prepare_commands, rule_summary,
-    webhook_allowed, webhook_rule,
+    BRIDGE_GATEWAY, BRIDGE_POOL, MANAGED_ROOT, MESH_INTERFACE, WEBHOOK_PORT, console_allowed,
+    console_rule, dropin_content, internal_console_allowed, internal_console_rule, local_path,
+    missing_rules, needs_dropin, parse_status, rule_summary, webhook_allowed, webhook_rule,
 };
+use hl_core::{HOMELAB_USER, RESTIC_DROPIN, restic_prepare_commands};
 
 const ACTIVE_STATUS: &str = "\
 Status: active
@@ -216,19 +216,22 @@ fn dropin_is_required_only_outside_the_managed_root() {
 }
 
 #[test]
-fn prepare_commands_create_a_private_owned_directory() {
+fn restic_prepare_commands_create_a_private_owned_directory() {
+    let owner = format!("{HOMELAB_USER}:{HOMELAB_USER}");
+    // Safe ASCII paths pass through unquoted by the shared allowlist quoter.
     assert_eq!(
-        prepare_commands("/mnt/backups/restic"),
+        restic_prepare_commands("/mnt/backups/restic"),
         vec![
-            "install -d -m 0700 '/mnt/backups/restic'".to_owned(),
-            "chown homelab:homelab '/mnt/backups/restic'".to_owned(),
+            "install -d -m 0700 /mnt/backups/restic".to_owned(),
+            format!("chown {owner} /mnt/backups/restic"),
         ]
     );
+    // Paths carrying shell metacharacters or quotes are single-quote escaped.
     assert_eq!(
-        prepare_commands("/mnt/backups/$(touch pwn); it's"),
+        restic_prepare_commands("/mnt/backups/$(touch pwn); it's"),
         vec![
             "install -d -m 0700 '/mnt/backups/$(touch pwn); it'\\''s'".to_owned(),
-            "chown homelab:homelab '/mnt/backups/$(touch pwn); it'\\''s'".to_owned(),
+            format!("chown {owner} '/mnt/backups/$(touch pwn); it'\\''s'"),
         ]
     );
 }

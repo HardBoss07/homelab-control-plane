@@ -4,16 +4,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
-use hl_core::{Manifest, PathLayout, WEB_CONSOLE_PORT};
+use hl_core::{
+    CORE_INGRESS_CLOUDFLARED_SERVICE, CORE_INGRESS_TRAEFIK_SERVICE, Manifest, PathLayout,
+    WEB_CONSOLE_PORT,
+};
 
 use crate::host_checks::is_root;
 use crate::prompts::Prompt;
 
 mod health;
 mod support;
+mod verify;
 pub use health::response_ok as healthz_ok;
 pub use support::daemon_installed;
 use support::{DAEMON_BINARY, compose_command, install_command, run, run_compose};
+use verify::{verify_interactive, verify_services};
 
 const UNIT_NAME: &str = "homelab-d.service";
 const INGRESS_COMPOSE: &str = "core-ingress/compose.yml";
@@ -48,6 +53,8 @@ pub fn activation_commands(
     identity: &Path,
     paths: &DeployPaths,
     tailscale_ip: &str,
+    uid: u32,
+    gid: u32,
 ) -> Vec<String> {
     vec![
         format!("sudo install -d -m 0700 {CREDSTORE_DIR}"),
@@ -61,8 +68,8 @@ pub fn activation_commands(
         ),
         "sudo systemctl daemon-reload".to_owned(),
         "sudo systemctl enable --now homelab-d".to_owned(),
-        compose_command(paths, "pull", tailscale_ip),
-        compose_command(paths, "up -d", tailscale_ip),
+        compose_command(paths, "pull", tailscale_ip, uid, gid),
+        compose_command(paths, "up -d", tailscale_ip, uid, gid),
     ]
 }
 
@@ -84,7 +91,13 @@ pub fn containers_running(output: &str, names: &[&str]) -> bool {
 }
 
 /// Seals the identity, installs the unit, and starts the daemon and ingress as root.
-pub fn activate_root(identity: &Path, paths: &DeployPaths, tailscale_ip: &str) -> Result<()> {
+pub fn activate_root(
+    identity: &Path,
+    paths: &DeployPaths,
+    tailscale_ip: &str,
+    uid: u32,
+    gid: u32,
+) -> Result<()> {
     if !daemon_installed(Path::new(DAEMON_BINARY)) {
         bail!(
             "{DAEMON_BINARY} is missing; install it first: {}",
@@ -125,8 +138,8 @@ pub fn activate_root(identity: &Path, paths: &DeployPaths, tailscale_ip: &str) -
             OsStr::new("homelab-d"),
         ],
     )?;
-    run_compose(paths, "pull", tailscale_ip)?;
-    run_compose(paths, "up -d", tailscale_ip)?;
+    run_compose(paths, "pull", tailscale_ip, uid, gid)?;
+    run_compose(paths, "up -d", tailscale_ip, uid, gid)?;
     Ok(())
 }
 
@@ -160,13 +173,15 @@ pub fn activate(
         )?;
     }
 
+    let (uid, gid) = hl_core::homelab_uid_gid()?;
     if is_root() {
-        activate_root(identity, &paths, &manifest.node.tailscale_ip)?;
+        activate_root(identity, &paths, &manifest.node.tailscale_ip, uid, gid)?;
         verify_services()?;
         prompt.message("homelab-d and core ingress services are active.")?;
     } else {
         prompt.message("Run these commands in a second terminal window:")?;
-        for command in activation_commands(identity, &paths, &manifest.node.tailscale_ip) {
+        let commands = activation_commands(identity, &paths, &manifest.node.tailscale_ip, uid, gid);
+        for command in commands {
             prompt.message(&command)?;
         }
         prompt.message(&format!(
@@ -185,32 +200,6 @@ pub fn activate(
     print_summary(manifest, prompt)
 }
 
-fn verify_interactive(prompt: &mut dyn Prompt) -> Result<()> {
-    let options = vec![
-        "Verify services are running now".to_owned(),
-        "Finish without starting services".to_owned(),
-    ];
-    loop {
-        if prompt.select("Service activation", &options)? == 1 {
-            return Ok(());
-        }
-        if services_ready() {
-            prompt.message("homelab-d and core ingress services are active.")?;
-            return Ok(());
-        }
-        prompt.message("Services are not active yet. Finish activation and try again.")?;
-    }
-}
-
-fn verify_services() -> Result<()> {
-    for _ in 0..15 {
-        if services_ready() {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_secs(2));
-    }
-    bail!("homelab-d or core ingress containers did not become active")
-}
 fn services_ready() -> bool {
     let active = Command::new("systemctl")
         .args(["is-active", "homelab-d"])
@@ -224,7 +213,10 @@ fn services_ready() -> bool {
         .is_some_and(|output| {
             containers_running(
                 &String::from_utf8_lossy(&output.stdout),
-                &["traefik", "cloudflared"],
+                &[
+                    CORE_INGRESS_TRAEFIK_SERVICE,
+                    CORE_INGRESS_CLOUDFLARED_SERVICE,
+                ],
             )
         });
     active && running && health::ready()

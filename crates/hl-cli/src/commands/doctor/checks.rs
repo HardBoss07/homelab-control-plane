@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hl_core::PathLayout;
+use hl_core::{PathLayout, check_mode};
 use hl_secrets::SecretsError;
 
 use super::probe::status_code;
@@ -135,20 +135,24 @@ pub fn check_identity(layout: &PathLayout) -> Check {
 }
 
 /// Checks that `vault.age` decrypts with the saved identity.
+///
+/// The decrypt chain is shared with the web console doctor through
+/// `hl_secrets::vault_check`. Only the failure presentation stays local so
+/// permission errors keep their actionable diagnostics.
 #[must_use]
 pub fn check_vault(layout: &PathLayout) -> Check {
-    let identity = match crate::identity::load_identity(layout) {
-        Ok(identity) => identity,
-        Err(error) => return Check::fail("vault decryption", error.to_string()),
-    };
-    match hl_secrets::load_vault(layout, &identity) {
-        Ok(data) => Check::pass(
+    match hl_secrets::vault_check(layout) {
+        Ok(admin_keys) => Check::pass(
             "vault decryption",
-            format!("decrypted ({} admin keys)", data.admin.len()),
+            hl_secrets::vault_pass_detail(admin_keys),
         ),
         Err(SecretsError::Io { path, source }) => Check::fail(
             "vault decryption",
             crate::diagnostics::describe_secret_read_failure(&path, &source),
+        ),
+        Err(SecretsError::InvalidIdentity(detail)) => Check::fail(
+            "vault decryption",
+            format!("saved age identity is invalid: {detail}"),
         ),
         Err(error) => Check::fail("vault decryption", error.to_string()),
     }
@@ -215,22 +219,5 @@ pub fn check_internal_health(address: &str) -> Check {
             format!("{address} returned {}", first_line(&response)),
         ),
         Err(error) => Check::fail("internal console guard", format!("{address}: {error}")),
-    }
-}
-
-fn check_mode(path: &Path, expected: u32) -> Result<String, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?
-        .permissions()
-        .mode()
-        & 0o777;
-    if mode == expected {
-        Ok(format!("{} has mode {mode:04o}", path.display()))
-    } else {
-        Err(format!(
-            "{} has mode {mode:04o}, expected {expected:04o}",
-            path.display()
-        ))
     }
 }
