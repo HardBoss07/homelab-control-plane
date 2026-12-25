@@ -31,7 +31,10 @@
         .getElementById("doctor-table")
         .replaceChildren(hl.table(["check", "status", "detail"], checks));
       const health = document.getElementById("doctor-health");
-      health.textContent = value.healthy ? "healthy" : "not healthy";
+      health.replaceChildren(
+        hl.statusDot(value.healthy ? "ok" : "error"),
+        document.createTextNode(value.healthy ? "healthy" : "not healthy"),
+      );
       health.className = value.healthy ? "ok" : "error";
       hl.notify(
         value.healthy
@@ -42,6 +45,7 @@
     }
 
     async function loadPlan() {
+      await refreshStackDropdown();
       const value = await hl.api("/api/plan");
       const rows = (value.stacks || []).map((entry) => [
         entry.stack,
@@ -66,6 +70,14 @@
           ? "Plan built: changes pending."
           : "Plan built: everything is up to date.",
         true,
+      );
+    }
+
+    // The apply form picks a stack from a dropdown, so the plan view
+    // repopulates it from /api/stacks each time the view refreshes.
+    function refreshStackDropdown() {
+      return hl.stackSelect("apply-stack", true).catch((error) =>
+        hl.notifyError(error),
       );
     }
 

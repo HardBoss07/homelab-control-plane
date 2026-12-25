@@ -11,9 +11,7 @@
     const output = document.getElementById("status-output");
     const cards = window.hlStatusCards();
 
-    document
-      .getElementById("load-status")
-      .addEventListener("click", refreshStatus);
+    hl.wire("load-status", refreshStatus);
     document
       .getElementById("status-plan")
       .addEventListener("click", () => runQuick("status-plan", planSummary));

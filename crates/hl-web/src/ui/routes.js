@@ -9,9 +9,7 @@
     hl = hl || window.hlCore;
     const output = document.getElementById("routes-output");
 
-    document
-      .getElementById("load-routes")
-      .addEventListener("click", loadRoutes);
+    hl.wire("load-routes", loadRoutes);
     hl.registerRefresher("routes", loadRoutes);
 
     async function loadRoutes() {
@@ -33,7 +31,7 @@
         "p",
         "muted",
         "node " +
-          displayOr(value.node, EMPTY_TEXT) +
+          nodeDisplay(value) +
           ", " +
           names.length +
           " router(s), " +
@@ -45,7 +43,12 @@
         box.appendChild(hl.el("p", "muted", "No routers are compiled yet."));
         return;
       }
-      box.appendChild(routeTable(routers, services, hl));
+      // The route table is the widest element in the panel, so it gets its
+      // own horizontal scroll wrapper: at 640px and 375px the table scrolls
+      // inside the cell instead of overflowing the bento grid.
+      const scrollWrap = hl.el("div", "table-scroll");
+      scrollWrap.appendChild(routeTable(routers, services, hl));
+      box.appendChild(scrollWrap);
       box.appendChild(rawDetails(hl, value));
     }
 
@@ -134,6 +137,18 @@
       return value === null || value === undefined || value === ""
         ? fallback
         : String(value);
+    }
+
+    // The normalized /api/routes contract carries the node as a display string
+    // under "node" ("name (root-domain)") plus the bare name under
+    // "node_name". Read the display string and fall back to the bare name, so
+    // a missing or non-string value can never render as "[object Object]".
+    function nodeDisplay(value) {
+      const node = value.node;
+      if (typeof node === "string" && node !== "") return node;
+      const name = value.node_name;
+      if (typeof name === "string" && name !== "") return name;
+      return EMPTY_TEXT;
     }
   };
 })();

@@ -154,11 +154,10 @@
         error: "badge-error",
       };
       const labels = { ok: "ok", warn: "attention", error: "problem" };
-      return hl.el(
-        "span",
-        "badge " + (classes[state] || "badge-ok"),
-        labels[state] || "ok",
-      );
+      const node = hl.el("span", "badge " + (classes[state] || "badge-ok"));
+      node.appendChild(hl.statusDot(state));
+      node.appendChild(document.createTextNode(labels[state] || "ok"));
+      return node;
     }
 
     function timeText(hl, unix) {
