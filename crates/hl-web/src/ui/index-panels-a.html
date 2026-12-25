@@ -18,8 +18,7 @@
           </button>
         </div>
         <p class="muted">
-          Session: <span id="wizard-id">none</span> | Step:
-          <span id="wizard-step">none</span>
+          Session: <span id="wizard-id">none</span> | Step: <span id="wizard-step">none</span>
         </p>
         <div id="wizard-pending">
           <p class="muted">
@@ -37,6 +36,10 @@
           </div>
         </form>
         <pre id="wizard-output">No wizard session yet.</pre>
+        <details id="wizard-debug" class="raw-details hidden">
+          <summary>Debug payload</summary>
+          <pre id="wizard-debug-json"></pre>
+        </details>
       </section>
 
       <section id="view-stacks" class="hidden">
@@ -49,12 +52,12 @@
           afterward.
         </p>
         <button id="load-stacks" type="button">Refresh stacks</button>
-        <div id="stacks-table"><p class="muted">Press Refresh stacks.</p></div>
+        <div id="stacks-table" class="table-scroll"><p class="muted">Press Refresh stacks.</p></div>
         <h3>Preset catalog</h3>
         <button id="load-presets" class="secondary" type="button">
           Refresh presets
         </button>
-        <div id="presets-table">
+        <div id="presets-table" class="table-scroll">
           <p class="muted">Press Refresh presets.</p>
         </div>
         <h3>Password generator</h3>
@@ -127,8 +130,14 @@
               id="secret-set-code"
               class="totp"
               data-name="totp"
-              autocomplete="off"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="6-digit code"
+              autocomplete="one-time-code"
             />
+            <p class="muted">
+              Enter the 6-digit code from your authenticator app.
+            </p>
           </div>
           <button id="do-secret-set" type="button">Store secret</button>
         </div>
@@ -151,6 +160,11 @@
             <label for="secret-rotate-stack">Stack</label>
             <select id="secret-rotate-stack"></select>
           </div>
+          <div id="secret-rotate-key-helper-wrap">
+            <label for="secret-rotate-key-helper">Key helper</label>
+            <select id="secret-rotate-key-helper"></select>
+            <p class="muted">Stored key names only; picking one fills Key.</p>
+          </div>
           <div>
             <label for="secret-rotate-key">Key</label
             ><input
@@ -166,8 +180,14 @@
               id="secret-rotate-code"
               class="totp"
               data-name="totp"
-              autocomplete="off"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="6-digit code"
+              autocomplete="one-time-code"
             />
+            <p class="muted">
+              Enter the 6-digit code from your authenticator app.
+            </p>
           </div>
           <button id="do-secret-rotate" type="button">Rotate secret</button>
         </div>
@@ -183,19 +203,19 @@
           reachability checks.
         </p>
         <button id="load-doctor" type="button">Run doctor</button>
-        <p>Health: <span id="doctor-health" class="muted">not run</span></p>
-        <div id="doctor-table"><p class="muted">Press Run doctor.</p></div>
+        <p>Health: <span id="doctor-health" class="muted"><span class="status-dot" data-state="idle"></span>not run</span></p>
+        <div id="doctor-table" class="table-scroll"><p class="muted">Press Run doctor.</p></div>
       </section>
 
       <section id="view-plan" class="hidden">
         <h2>Deployment plan</h2>
         <button id="load-plan" type="button">Build plan</button>
         <p id="plan-summary" class="muted">No plan built.</p>
-        <div id="plan-table"><p class="muted">Press Build plan.</p></div>
+        <div id="plan-table" class="table-scroll"><p class="muted">Press Build plan.</p></div>
         <div class="row">
           <div>
-            <label for="apply-stack">Stack (blank applies all)</label
-            ><input id="apply-stack" placeholder="web_app" />
+            <label for="apply-stack">Stack (All stacks applies all)</label
+            ><select id="apply-stack"></select>
           </div>
           <div>
             <label for="apply-no-start"
