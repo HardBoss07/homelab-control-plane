@@ -1,22 +1,42 @@
 /* Console component layer: tables, toasts, the confirmation modal, secret
 chips, status cards, badges, quick-range buttons, and the raw inspection
-panel. Loads after styles.css so these rules override the base layer. */
+panel. Loads after styles.css so these rules override the base layer, and
+reads the same bento-apple tokens from styles-tokens.css. */
 
+/* Horizontal scroll wrapper for wide data tables. The container carries
+   the id; at 640px and 375px the table scrolls inside the wrapper instead
+   of overflowing the bento cell, and on desktop it never scrolls. */
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
 .data-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
   margin-bottom: 8px;
 }
+/* Fixed-width digits keep telemetry, ports, timestamps, ids, and log
+   metadata aligned: every table, pre block, secret value, TOTP field, and
+   status card row renders tabular numerals in all three polarities. */
+.data-table,
+pre,
+.secret-value,
+.totp,
+.card-row,
+#status-output,
+#wizard-id,
+#wizard-step {
+  font-variant-numeric: tabular-nums;
+}
 .data-table th,
 .data-table td {
   text-align: left;
   padding: 6px 8px;
-  border-bottom: 1px solid #26313c;
+  border-bottom: 1px solid var(--ds-border);
 }
 .data-table th {
-  color: #8fb4d8;
-  font-weight: 600;
+  color: var(--ds-text-secondary);
 }
 .stack-actions {
   white-space: nowrap;
@@ -31,50 +51,70 @@ panel. Loads after styles.css so these rules override the base layer. */
   gap: 6px;
 }
 .toast {
-  background: #1d2b36;
-  border: 1px solid #33414f;
-  border-radius: 4px;
+  background: var(--ds-bg-surface-alt);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-comp-radius);
   padding: 8px 10px;
   font-size: 12px;
+  transition: var(--ds-transition);
 }
 .toast-ok {
-  border-color: #3d6b4a;
+  border-color: var(--ds-success);
 }
 .toast-error {
-  border-color: #8c3b4a;
+  border-color: var(--ds-danger);
+}
+.error-banner {
+  background: var(--ds-bg-surface-alt);
+  border: 1px solid var(--ds-danger);
+  border-radius: var(--ds-comp-radius);
+  padding: 8px 10px;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+.error-banner .banner-title {
+  font-weight: 600;
+  color: var(--ds-danger);
+}
+.error-banner .banner-detail {
+  margin-top: 4px;
+}
+.error-banner .banner-remediation {
+  margin-top: 4px;
+  color: var(--ds-text-secondary);
 }
 .field-error {
-  outline: 2px solid #8c3b4a;
+  outline: 2px solid var(--ds-danger);
 }
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(8, 11, 14, 0.75);
+  background: rgba(0, 0, 0, 0.75);
   display: grid;
   place-items: center;
   z-index: 10;
 }
 .modal-box {
-  background: #161d24;
-  border: 1px solid #33414f;
-  border-radius: 8px;
+  background: var(--ds-bg-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-card-radius);
   padding: 16px;
   max-width: 420px;
   display: grid;
   gap: 8px;
+  box-shadow: var(--ds-comp-shadow);
 }
 .modal-box input {
   min-width: 0;
   width: 100%;
 }
 .warn {
-  color: #d8b46a;
+  color: var(--ds-warning);
 }
 .secret-group h4 {
   font-size: 12px;
   margin: 10px 0 4px;
-  color: #9fb0c0;
-  font-weight: 600;
+  color: var(--ds-text-secondary);
 }
 .chips {
   display: flex;
@@ -82,14 +122,17 @@ panel. Loads after styles.css so these rules override the base layer. */
   gap: 6px;
 }
 .chip {
-  background: #0d1116;
-  border: 1px solid #33414f;
-  border-radius: 4px;
+  background: var(--ds-bg-inset);
+  color: var(--ds-text-inset);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-badge-radius);
   padding: 4px 8px;
   font-size: 12px;
+  transition: var(--ds-transition);
 }
 .secret-value {
-  color: #86d99b;
+  font-family: var(--ds-font-mono);
+  color: var(--ds-success-inset);
   letter-spacing: 1px;
 }
 #doctor-health {
@@ -98,12 +141,12 @@ panel. Loads after styles.css so these rules override the base layer. */
 /* Lower-contrast placeholder text so example values never look filled in. */
 input::placeholder,
 textarea::placeholder {
-  color: #5c6b78;
+  color: var(--ds-text-secondary);
   opacity: 0.75;
 }
 /* Visible required-field marker. */
 .req {
-  color: #ff8f8f;
+  color: var(--ds-danger);
   margin-left: 3px;
   font-weight: 600;
 }
@@ -129,20 +172,18 @@ button:disabled {
 }
 /* Status summary cards with severity badges. */
 .status-card {
-  background: #0d1116;
-  border: 1px solid #33414f;
-  border-radius: 6px;
+  background: var(--ds-bg-surface-alt);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-comp-radius);
   padding: 10px 12px;
   display: grid;
   gap: 6px;
+  transition: var(--ds-transition);
 }
 .status-card h4 {
   margin: 0 0 4px;
   font-size: 12px;
-  color: #8fb4d8;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  color: var(--ds-text-secondary);
 }
 .card-row {
   display: flex;
@@ -151,51 +192,50 @@ button:disabled {
   font-size: 12px;
 }
 .card-label {
-  color: #9fb0c0;
+  color: var(--ds-text-secondary);
   min-width: 150px;
 }
 .card-value {
-  color: #d5dde5;
+  color: var(--ds-text-primary);
 }
 .badge {
-  border-radius: 4px;
+  border-radius: var(--ds-badge-radius);
   padding: 2px 8px;
   font-size: 11px;
   border: 1px solid;
+  background: var(--ds-bg-surface);
+  transition: var(--ds-transition);
 }
 .badge-ok {
-  color: #86d99b;
-  border-color: #3d6b4a;
-  background: #12261a;
+  color: var(--ds-success);
+  border-color: var(--ds-success);
 }
 .badge-warn {
-  color: #d8b46a;
-  border-color: #8a6d3b;
-  background: #262012;
+  color: var(--ds-warning);
+  border-color: var(--ds-warning);
 }
 .badge-error {
-  color: #ff8f8f;
-  border-color: #8c3b4a;
-  background: #261216;
+  color: var(--ds-danger);
+  border-color: var(--ds-danger);
 }
 /* Collapsible raw JSON inspection panel. */
 .raw-details {
-  border: 1px solid #33414f;
-  border-radius: 4px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-comp-radius);
   padding: 8px 10px;
-  background: #161d24;
+  background: var(--ds-bg-surface-alt);
   margin-top: 8px;
 }
 .raw-details summary {
   cursor: pointer;
   font-size: 12px;
-  color: #9fb0c0;
+  color: var(--ds-text-secondary);
 }
 .raw-details pre {
   margin-top: 8px;
 }
 .rule-cell {
-  font-family: inherit;
+  font-family: var(--ds-font-mono);
   word-break: break-all;
 }
 #stream-state {

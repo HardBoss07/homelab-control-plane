@@ -1,0 +1,60 @@
+/* Console state layer: hover, pressed, and data-state hooks mapped to the
+bento-apple tokens. Loads after styles-components.css, so these rules win
+over the base and component layers without touching either. Hover lifts a
+control with the component shadow; pressing removes the shadow so the
+control reads as pushed down; focus-visible keeps the 2px accent ring
+declared in styles.css. data-state carries the on/off contract for nav
+tabs, theme toggles, and alert banners, and colors the functional status
+dots that mark every health indicator. */
+
+button:not(:disabled):hover {
+  box-shadow: var(--ds-comp-shadow);
+}
+
+button:not(:disabled):active {
+  box-shadow: none;
+}
+
+nav button[data-state="on"] {
+  background: var(--ds-accent-secondary);
+  border-color: var(--ds-accent-secondary);
+  color: var(--ds-on-secondary);
+}
+
+.theme-toggle button[data-state="on"] {
+  background: var(--ds-accent-secondary);
+  border-color: var(--ds-accent-secondary);
+  color: var(--ds-on-secondary);
+}
+
+.error-banner {
+  transition: var(--ds-transition);
+}
+
+.error-banner[data-state="on"] {
+  box-shadow: var(--ds-comp-shadow);
+}
+
+/* One functional dot per health indicator: the state rides in data-state,
+so a dot never decorates a surface that carries no state. */
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--ds-text-secondary);
+}
+
+.status-dot[data-state="ok"] {
+  background: var(--ds-success);
+}
+
+.status-dot[data-state="warn"] {
+  background: var(--ds-warning);
+}
+
+.status-dot[data-state="error"] {
+  background: var(--ds-danger);
+}

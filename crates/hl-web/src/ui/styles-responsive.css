@@ -1,0 +1,74 @@
+/* Console responsive layer: the tablet and phone breakpoints for the
+bento layout. Loads after the state layer, so breakpoint rules win over
+every earlier layer without editing it. Tablet shrinks the container to
+960px, collapses the multi-column bento grid to 2 columns, and scales
+the display, section, and body faces down. Phone goes single column,
+puts a 44px floor on every touch target, and scales the type down again. */
+
+@media (max-width: 1024px) {
+  main {
+    max-width: 960px;
+    padding: 1.5rem;
+  }
+  .bento-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  header h1 {
+    font-size: 2.35rem;
+  }
+  h2 {
+    font-size: 1.3rem;
+  }
+  body {
+    font-size: 0.95rem;
+  }
+  section {
+    padding: 1.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  main {
+    max-width: 100%;
+    padding: 1rem;
+  }
+  .bento-grid {
+    grid-template-columns: 1fr;
+  }
+  header h1 {
+    font-size: 1.8rem;
+  }
+  h2 {
+    font-size: 1.15rem;
+  }
+  body {
+    font-size: 0.9rem;
+  }
+  section {
+    padding: 0.9rem;
+  }
+  button,
+  nav button,
+  select,
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Phone floor: the scroll wrappers already keep every table inside its
+   cell at 375px, so this block only tightens the table type and cell
+   padding to keep the compact layout readable. */
+@media (max-width: 375px) {
+  section {
+    padding: 0.75rem;
+  }
+  .data-table {
+    font-size: 11px;
+  }
+  .data-table th,
+  .data-table td {
+    padding: 6px 6px;
+  }
+}
