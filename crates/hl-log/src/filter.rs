@@ -1,10 +1,13 @@
 use std::collections::BTreeSet;
 
-use hl_core::{SEVERITY_COLUMN_WIDTH, STACK_COLUMN_WIDTH};
+use hl_core::{SEVERITY_COLUMN_WIDTH, STACK_COLUMN_WIDTH, fnv1a_64};
 
 use crate::error::{LogError, LogResult};
 use crate::search::{Search, SearchMode, validate_window};
 pub use crate::severity::Severity;
+
+mod parse;
+pub use parse::parse_log_line;
 
 /// One parsed log line scoped to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,79 +124,11 @@ impl LogFilter {
     }
 }
 
-/// Parses one raw output line into a stack-scoped entry.
-#[must_use]
-pub fn parse_log_line(stack: &str, line: &str) -> LogEntry {
-    let cleaned = strip_ansi(line);
-    let (container, content) = match cleaned.split_once(" | ") {
-        Some((prefix, rest)) => {
-            let prefix = prefix.trim();
-            let container = (!prefix.is_empty()).then(|| prefix.to_owned());
-            (container, rest.trim())
-        }
-        None => (None, cleaned.trim()),
-    };
-    let (timestamp, remainder) = split_timestamp(content);
-    let severity = detect_severity(remainder).unwrap_or(Severity::Info);
-    LogEntry {
-        stack: stack.to_owned(),
-        container,
-        timestamp,
-        severity,
-        message: remainder.trim().to_owned(),
-    }
-}
-
-fn split_timestamp(content: &str) -> (Option<String>, &str) {
-    let mut parts = content.splitn(2, char::is_whitespace);
-    let Some(first) = parts.next() else {
-        return (None, content);
-    };
-    let looks_like_time = first.starts_with(|c: char| c.is_ascii_digit())
-        && (first.contains(':') || first.contains('T'));
-    if !looks_like_time {
-        return (None, content);
-    }
-    let rest = parts.next().unwrap_or("");
-    (Some(first.to_owned()), rest)
-}
-
-fn detect_severity(content: &str) -> Option<Severity> {
-    content.split_whitespace().find_map(|token| {
-        let trimmed = token
-            .trim_matches(|c: char| matches!(c, '[' | ']' | '(' | ')' | ':' | ',' | '-' | '|'));
-        Severity::parse(trimmed)
-    })
-}
-
-fn strip_ansi(input: &str) -> String {
-    let mut output = String::with_capacity(input.len());
-    let mut characters = input.chars();
-    while let Some(character) = characters.next() {
-        if character == '\u{1b}' {
-            if characters.next() == Some('[') {
-                for next in characters.by_ref() {
-                    if next.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-            }
-        } else {
-            output.push(character);
-        }
-    }
-    output
-}
-
 /// Returns a deterministic ANSI color code for a stack name.
 #[must_use]
 pub fn color_code(stack: &str) -> u8 {
     const PALETTE: [u8; 12] = [31, 32, 33, 34, 35, 36, 91, 92, 93, 94, 95, 96];
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in stack.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
+    let hash = fnv1a_64(stack.as_bytes());
     let index = (hash % PALETTE.len() as u64) as usize;
     PALETTE[index]
 }

@@ -14,7 +14,7 @@ pub enum InspectError {
     #[error("invalid preset definition: {0}")]
     InvalidPreset(String),
 
-    #[error("failed to read inspection input at {path}: {source}")]
+    #[error("failed to read or write {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]

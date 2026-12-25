@@ -17,7 +17,7 @@ pub enum WizardError {
     #[error("wizard session is incomplete: step {0} has not been answered")]
     IncompleteSession(usize),
 
-    #[error("failed to read or write wizard journal at {path}: {source}")]
+    #[error("failed to read or write {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]

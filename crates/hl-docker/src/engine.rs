@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use bollard::Docker;
-use bollard::container::{ListContainersOptions, LogOutput, LogsOptions, Stats, StatsOptions};
+use bollard::container::{ListContainersOptions, Stats, StatsOptions};
 use bollard::models::ContainerInspectResponse;
 use bollard::network::{CreateNetworkOptions, ListNetworksOptions};
 use futures_util::StreamExt;
@@ -24,7 +24,7 @@ pub struct ContainerMetrics {
     pub memory_bytes: u64,
 }
 
-/// Docker Engine client used for network setup, health, metrics, and log streaming.
+/// Docker Engine client used for network setup, health, and metrics.
 #[derive(Debug, Clone)]
 pub struct DockerEngine {
     docker: Docker,
@@ -36,12 +36,6 @@ impl DockerEngine {
         Ok(Self {
             docker: Docker::connect_with_local_defaults()?,
         })
-    }
-
-    /// Wraps an existing Docker client, primarily for injection in tests.
-    #[must_use]
-    pub fn from_client(docker: Docker) -> Self {
-        Self { docker }
     }
 
     /// Returns the wrapped Docker client.
@@ -173,21 +167,6 @@ impl DockerEngine {
             Some(Err(error)) => Err(error.into()),
             None => Ok(None),
         }
-    }
-
-    /// Streams container stdout and stderr for `hl-log`, `hl-tui`, and `hl-mcp`.
-    pub fn log_stream(
-        &self,
-        container: &str,
-        follow: bool,
-    ) -> impl futures_util::Stream<Item = Result<LogOutput, bollard::errors::Error>> + '_ {
-        let options = LogsOptions::<String> {
-            follow,
-            stdout: true,
-            stderr: true,
-            ..Default::default()
-        };
-        self.docker.logs(container, Some(options))
     }
 }
 

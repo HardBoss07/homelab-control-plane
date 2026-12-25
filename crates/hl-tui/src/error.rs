@@ -8,7 +8,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum TuiError {
     /// The manifest file could not be read.
-    #[error("failed to read manifest at {path}: {source}")]
+    #[error("failed to read or write {path}: {source}")]
     ManifestRead {
         path: PathBuf,
         #[source]

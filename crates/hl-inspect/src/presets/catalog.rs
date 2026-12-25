@@ -157,19 +157,10 @@ pub fn format_preset_list(entries: &[PresetCatalogEntry]) -> String {
         ));
         if let Some(exposure) = entry.recommended_exposure {
             output.push_str("; recommended exposure: ");
-            output.push_str(exposure_label(exposure));
+            output.push_str(exposure.label());
         }
     }
     output
-}
-
-fn exposure_label(exposure: Exposure) -> &'static str {
-    match exposure {
-        Exposure::Public => "public",
-        Exposure::ZeroTrust => "zero-trust",
-        Exposure::Tailscale => "tailscale",
-        Exposure::Internal => "internal",
-    }
 }
 
 pub(super) fn validate_preset_secrets(

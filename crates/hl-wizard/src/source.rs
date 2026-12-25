@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH, SourceType, create_dir_handoff, handoff_tree};
-use hl_inspect::{InspectedSource, ServiceInfo, SourceStrategy, find_preset, inspect_directory};
+use hl_inspect::{
+    COMPOSE_FILENAMES, InspectedSource, ServiceInfo, SourceStrategy, find_preset, inspect_directory,
+};
 
 use crate::data::AddStackData;
 use crate::error::{WizardError, WizardResult};
@@ -95,13 +97,8 @@ pub fn ensure_git_checkout(layout: &PathLayout, stack: &str, repo: &str) -> Wiza
 
 /// Returns true when the directory holds a Compose file or a Dockerfile.
 fn has_source_file(dir: &std::path::Path) -> bool {
-    [
-        "compose.yml",
-        "compose.yaml",
-        "docker-compose.yml",
-        "docker-compose.yaml",
-        "Dockerfile",
-    ]
-    .iter()
-    .any(|name| dir.join(name).is_file())
+    COMPOSE_FILENAMES
+        .iter()
+        .chain(["Dockerfile"].iter())
+        .any(|name| dir.join(name).is_file())
 }

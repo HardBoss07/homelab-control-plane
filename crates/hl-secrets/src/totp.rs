@@ -16,7 +16,7 @@ pub const TOTP_ISSUER: &str = "Homelab Control Plane";
 pub const TOTP_ACCOUNT: &str = "admin";
 const TOTP_SKEW: u8 = 1;
 pub(crate) const TOTP_STEP_SECONDS: u64 = 30;
-const TOTP_SEED_BYTES: usize = 20;
+pub const TOTP_SEED_BYTES: usize = 20;
 
 /// TOTP issuer policy: trimmed manifest node name when non-empty, else [`TOTP_ISSUER`].
 ///

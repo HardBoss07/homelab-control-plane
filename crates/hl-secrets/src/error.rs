@@ -35,7 +35,7 @@ pub enum SecretsError {
     #[error("failed to serialize secret vault TOML: {0}")]
     TomlSerialize(#[from] toml::ser::Error),
 
-    #[error("filesystem operation failed at {path}: {source}")]
+    #[error("failed to read or write {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]

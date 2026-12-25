@@ -1,6 +1,7 @@
 //! Security headers and compile-time ETag validation for console responses.
 
 use axum::http::{HeaderMap, HeaderValue, header};
+use hl_core::fnv1a_64;
 
 const COOP: header::HeaderName = header::HeaderName::from_static("cross-origin-opener-policy");
 const CORP: header::HeaderName = header::HeaderName::from_static("cross-origin-resource-policy");
@@ -81,15 +82,4 @@ pub(crate) const fn etag_bytes(bytes: &[u8]) -> [u8; ETAG_LEN] {
         i += 1;
     }
     out
-}
-
-const fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut i = 0;
-    while i < bytes.len() {
-        hash ^= bytes[i] as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        i += 1;
-    }
-    hash
 }

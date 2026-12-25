@@ -103,7 +103,7 @@ fn inspect_routes(server: &McpServer) -> McpResult<Value> {
                 "subdomain": route.subdomain,
                 "domain": domain,
                 "path_prefix": route.path_prefix,
-                "exposure": exposure_name(route.exposure),
+                "exposure": route.exposure.label(),
                 "service": route.service,
                 "port": route.port,
                 "traefik_entrypoint": hl_ingress::entrypoint_for(route.exposure),
@@ -207,14 +207,5 @@ fn build_mode(mode: hl_core::BuildMode) -> &'static str {
         hl_core::BuildMode::Ghcr => "ghcr",
         hl_core::BuildMode::Local => "local",
         hl_core::BuildMode::Image => "image",
-    }
-}
-
-fn exposure_name(exposure: Exposure) -> &'static str {
-    match exposure {
-        Exposure::Public => "public",
-        Exposure::ZeroTrust => "zero-trust",
-        Exposure::Tailscale => "tailscale",
-        Exposure::Internal => "internal",
     }
 }

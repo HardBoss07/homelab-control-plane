@@ -9,7 +9,9 @@ pub mod model;
 pub mod presets;
 pub mod source;
 
-pub use compose_parser::{find_compose_file, parse_compose_file, parse_compose_str};
+pub use compose_parser::{
+    COMPOSE_FILENAMES, find_compose_file, parse_compose_file, parse_compose_str,
+};
 pub use compose_scanner::{
     DEFAULT_SECRET_BYTES, SecretReference, generate_secret, scan_compose_secrets,
 };

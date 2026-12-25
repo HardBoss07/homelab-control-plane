@@ -6,15 +6,13 @@ use hl_core::{
     GITHUB_WEBHOOK_SECRET_KEY, TAILSCALE_CIDR, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX,
     TAILSCALE_SECOND_OCTET_MIN, WEB_API_TOKEN_KEY,
 };
-use hl_secrets::TotpSeed;
+use hl_secrets::{TOTP_SEED_BYTES, TotpSeed};
 use zeroize::Zeroizing;
 
 use crate::data::{NodeInitData, wrap_secrets};
 use crate::error::{WizardError, WizardResult};
 use crate::events::{StepOutcome, WizardEvent};
 use crate::steps::{INIT_NODE_STEPS, WizardStep};
-
-const MIN_TOTP_SEED_BYTES: usize = 20;
 
 pub fn apply(
     data: &mut NodeInitData,
@@ -104,9 +102,9 @@ pub fn apply(
                 unix_time,
             },
         ) => {
-            if seed.len() < MIN_TOTP_SEED_BYTES {
+            if seed.len() < TOTP_SEED_BYTES {
                 return Err(WizardError::Validation(format!(
-                    "TOTP seed must contain at least {MIN_TOTP_SEED_BYTES} bytes"
+                    "TOTP seed must contain at least {TOTP_SEED_BYTES} bytes"
                 )));
             }
             let totp = TotpSeed::from_slice(&seed)?;

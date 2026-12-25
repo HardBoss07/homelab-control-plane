@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use hl_core::{PathLayout, StackConfig, VolumeMapping};
+use hl_core::{PathLayout, StackConfig, VolumeMapping, shell_quote};
 use serde_json::{Map, Value, json};
 
 use super::yaml::host_path;
@@ -82,17 +82,5 @@ pub fn add_init_services(
             );
             *depends = Value::Object(merged);
         }
-    }
-}
-
-fn shell_quote(value: &str) -> String {
-    let safe = !value.is_empty()
-        && value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "/._-".contains(character));
-    if safe {
-        value.to_owned()
-    } else {
-        format!("'{}'", value.replace('\'', "'\\''"))
     }
 }
