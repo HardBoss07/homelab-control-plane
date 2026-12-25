@@ -133,7 +133,7 @@ fn write_rollback_compose(
     yaml: &str,
 ) -> DaemonResult<()> {
     let stale_path = other_strategy_path(layout, stack_name, rendered_path);
-    let stale_previous = crate::health::previous_path(&stale_path);
+    let stale_previous = hl_core::previous_path(&stale_path);
     let rendered_snapshot = snapshot_file(rendered_path)?;
     let stale_snapshot = snapshot_file(&stale_path)?;
 

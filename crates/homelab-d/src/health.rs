@@ -1,8 +1,8 @@
 //! Container health inspection used by the post-deploy health gate.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use hl_core::{BYTES_PER_MIB, PathLayout, StackConfig};
+use hl_core::{BYTES_PER_MIB, PathLayout, StackConfig, previous_path};
 use hl_docker::{ContainerMetrics, DockerEngine};
 use serde::Serialize;
 
@@ -220,14 +220,4 @@ pub fn rollback_snapshot_path(layout: &PathLayout, stack: &str) -> Option<PathBu
     ]
     .into_iter()
     .find(|target| previous_path(target).is_file())
-}
-
-/// Returns the `.previous` sibling path for a Compose file target.
-#[must_use]
-pub fn previous_path(target: &Path) -> PathBuf {
-    let name = target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("compose.yml");
-    target.with_file_name(format!("{name}.previous"))
 }

@@ -4,7 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use hl_core::{BuildMode, PathLayout, atomic_write_str, is_object_id, validate_revision};
+use hl_core::{
+    BuildMode, PathLayout, atomic_write_str, is_object_id, previous_path, validate_revision,
+};
 use hl_docker::{
     ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, invocation_for_stack,
     render_compose_yaml, run_compose,
@@ -18,8 +20,6 @@ use crate::commands::vault::load_vault_optional;
 use crate::error::CliError;
 use crate::prompts::Prompt;
 use crate::util::read_manifest;
-
-use super::previous_path;
 
 /// Rolls a stack back to the last recorded digest and optionally restarts it.
 pub async fn run_rollback(

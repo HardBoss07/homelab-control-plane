@@ -25,7 +25,7 @@ async fn rollback_strategy_switch_removes_stale_override_files() -> Result<()> {
     std::fs::write(layout.manifest_path(), manifest.to_toml_string()?)?;
 
     let override_file = hl_docker::override_file_path(layout, "web_app");
-    let override_previous = homelab_d::health::previous_path(&override_file);
+    let override_previous = hl_core::previous_path(&override_file);
     if let Some(parent) = override_file.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -95,7 +95,7 @@ async fn rollback_same_strategy_rewrites_in_place_and_drops_stray_files() -> Res
     )?;
 
     let override_file = hl_docker::override_file_path(layout, "web_app");
-    let override_previous = homelab_d::health::previous_path(&override_file);
+    let override_previous = hl_core::previous_path(&override_file);
     let stray_standalone = hl_docker::standalone_file_path(layout, "web_app");
     if let Some(parent) = override_file.parent() {
         std::fs::create_dir_all(parent)?;

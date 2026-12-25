@@ -3,12 +3,11 @@
 use std::fs;
 use std::path::Path;
 
-use hl_core::{Manifest, PathLayout, atomic_write_str};
+use hl_core::{Manifest, PathLayout, atomic_write_str, previous_path};
 use hl_docker::{ComposeStrategy, override_file_path, render_compose_yaml, standalone_file_path};
 use hl_secrets::{StackEnvGuard, VaultData};
 
 use crate::error::{DaemonError, DaemonResult};
-use crate::health::previous_path;
 
 /// Writes Compose and scoped `.env` files for one stack.
 ///

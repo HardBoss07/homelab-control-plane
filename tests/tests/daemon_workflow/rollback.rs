@@ -124,7 +124,7 @@ async fn rollback_without_target_leaves_live_compose_untouched() -> Result<()> {
     if let Some(parent) = compose.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let previous = homelab_d::health::previous_path(&compose);
+    let previous = hl_core::previous_path(&compose);
     std::fs::write(&compose, "services: live\n")?;
     std::fs::write(&previous, "services: stale\n")?;
 
@@ -161,7 +161,7 @@ async fn rollback_checkout_failure_leaves_live_compose_untouched() -> Result<()>
     if let Some(parent) = compose.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let previous = homelab_d::health::previous_path(&compose);
+    let previous = hl_core::previous_path(&compose);
     std::fs::write(&compose, "services: live\n")?;
     std::fs::write(&previous, "services: stale\n")?;
     std::fs::create_dir_all(layout.stack_source_dir("web_app"))?;

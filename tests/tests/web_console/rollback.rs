@@ -126,7 +126,7 @@ async fn rollback_no_start_restores_and_pins_without_starting_containers() -> Re
     if let Some(parent) = compose.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let previous = homelab_d::health::previous_path(&compose);
+    let previous = hl_core::previous_path(&compose);
     std::fs::write(&compose, "services: {}\n")?;
     std::fs::write(&previous, "services:\n  web:\n    image: previous\n")?;
 

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use hl_core::{Manifest, PathLayout, atomic_write_str};
+use hl_core::{Manifest, PathLayout, atomic_write_str, previous_path};
 use hl_docker::{
     ComposeAction, ComposeStrategy, DockerEngine, choose_strategy, ensure_bind_mount_dirs,
     invocation_for_stack, override_file_path, render_compose_yaml, run_compose,
@@ -182,12 +182,4 @@ fn snapshot_previous(target: &Path) -> Result<()> {
             .with_context(|| format!("failed to snapshot {}", target.display()))?;
     }
     Ok(())
-}
-
-fn previous_path(target: &Path) -> PathBuf {
-    let name = target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("compose.yml");
-    target.with_file_name(format!("{name}.previous"))
 }
