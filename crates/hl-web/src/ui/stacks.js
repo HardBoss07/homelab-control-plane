@@ -1,5 +1,6 @@
-// Stack inventory panel: lifecycle actions, TOTP-confirmed removal, the
-// vendored preset catalog, and the strong password generator.
+// Stack inventory panel: the preset catalog and the strong password
+// generator. The lifecycle action button builders (start, stop, restart,
+// update, remove) live in stacks-actions.js, which loads before this file.
 
 (function () {
   const PASSWORD_MIN = 12;
@@ -18,7 +19,11 @@
     "actions",
   ];
   const PRESET_COLUMNS = [
-    "name", "image", "services", "secrets", "backup hook",
+    "name",
+    "image",
+    "services",
+    "secrets",
+    "backup hook",
   ];
 
   window.hlStacks = function (hl) {
@@ -26,6 +31,7 @@
     const tableBox = document.getElementById("stacks-table");
     const presetBox = document.getElementById("presets-table");
     const passwordOutput = document.getElementById("password-output");
+    const lifecycle = window.hlStacksActions(hl, refreshAll);
 
     hl.wire("load-stacks", loadStacks);
     hl.wire("load-presets", loadPresets);
@@ -37,9 +43,12 @@
     }
 
     async function loadStacks() {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("stacks");
       note(tableBox, "Loading stacks...");
       try {
         const value = await hl.api("/api/stacks");
+        if (!hl.isCurrentRequest("stacks", seq)) return;
         const stacks = value.stacks || [];
         if (!stacks.length) return note(tableBox, "No stacks configured.");
         const node = hl.el("table", "data-table");
@@ -50,6 +59,7 @@
         tableBox.replaceChildren(node);
         hl.notify(stacks.length + " stack(s) listed.", true);
       } catch (error) {
+        if (!hl.isCurrentRequest("stacks", seq)) return;
         note(tableBox, "Stacks failed to load.");
         hl.notifyError(error);
       }
@@ -86,9 +96,9 @@
         row.appendChild(hl.el("td", "", hl.displayText(text)));
       const actions = hl.el("td", "stack-actions");
       for (const action of ["start", "stop", "restart"])
-        actions.appendChild(actionButton(stack.name, action));
-      actions.appendChild(updateButton(stack.name));
-      actions.appendChild(removeButton(stack.name));
+        actions.appendChild(lifecycle.actionButton(stack.name, action));
+      actions.appendChild(lifecycle.updateButton(stack.name));
+      actions.appendChild(lifecycle.removeButton(stack.name));
       row.appendChild(actions);
       return row;
     }
@@ -101,85 +111,12 @@
       return null;
     }
 
-    function actionButton(stack, action) {
-      const button = hl.el("button", action === "stop" ? "danger" : "", action);
-      button.type = "button";
-      button.addEventListener("click", () =>
-        hl.withBusy(button, async () => {
-          const value = await hl.api(
-            "/api/stacks/" + encodeURIComponent(stack) + "/" + action,
-            { method: "POST" },
-          );
-          hl.notify("Stack " + value.stack + " " + value.action + ".", true);
-        }),
-      );
-      return button;
-    }
-
-    function updateButton(stack) {
-      const button = hl.el("button", "", "update image");
-      button.type = "button";
-      button.addEventListener("click", () =>
-        hl.withBusy(button, async () => {
-          const values = await hl.confirmDialog({
-            title: "Update image for " + stack,
-            message:
-              "This redeploys the stack at its pinned digest and runs the pre-update backup when configured. A current 6-digit TOTP code is required.",
-            fields: [{ name: "code", label: "TOTP code", totp: true }],
-          });
-          if (!values) return;
-          const value = await hl.api(
-            "/api/update/" + encodeURIComponent(stack),
-            { method: "POST", body: JSON.stringify({ code: values.code }) },
-          );
-          const label = value.changed
-            ? "updated to " + value.digest
-            : "already current";
-          hl.notify("Stack " + value.stack + " " + label + ".", true);
-        }),
-      );
-      return button;
-    }
-
-    function removeButton(stack) {
-      const button = hl.el("button", "danger", "remove");
-      button.type = "button";
-      button.addEventListener("click", () =>
-        hl.withBusy(button, async () => {
-          const values = await hl.confirmDialog({
-            title: "Remove stack " + stack,
-            message:
-              "This stops every container of the stack, deletes it from the manifest, and removes its scoped .env file.",
-            fields: [
-              {
-                name: "confirm",
-                label: "Type the stack name exactly",
-                require: stack,
-              },
-              { name: "code", label: "TOTP code", totp: true },
-            ],
-          });
-          if (!values) return;
-          const value = await hl.api(
-            "/api/stacks/" + encodeURIComponent(stack) + "/remove",
-            {
-              method: "POST",
-              body: JSON.stringify({
-                code: values.code,
-                confirm: values.confirm,
-              }),
-            },
-          );
-          hl.notify("Stack " + value.stack + " removed.", true);
-          refreshAll();
-        }),
-      );
-      return button;
-    }
-
     async function loadPresets() {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("stacks-presets");
       try {
         const value = await hl.api("/api/presets");
+        if (!hl.isCurrentRequest("stacks-presets", seq)) return;
         const presets = value.presets || [];
         const node = hl.el("table", "data-table");
         node.appendChild(headRow(PRESET_COLUMNS));
@@ -203,6 +140,7 @@
         presetBox.replaceChildren(node);
         hl.notify(presets.length + " preset(s) listed.", true);
       } catch (error) {
+        if (!hl.isCurrentRequest("stacks-presets", seq)) return;
         hl.notifyError(error);
       }
     }

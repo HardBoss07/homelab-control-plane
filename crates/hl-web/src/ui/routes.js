@@ -13,11 +13,15 @@
     hl.registerRefresher("routes", loadRoutes);
 
     async function loadRoutes() {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("routes");
       try {
         const value = await hl.api("/api/routes");
+        if (!hl.isCurrentRequest("routes", seq)) return;
         renderRoutes(output, value, hl);
         hl.notify("Routes loaded.", true);
       } catch (error) {
+        if (!hl.isCurrentRequest("routes", seq)) return;
         hl.notifyError(error);
       }
     }

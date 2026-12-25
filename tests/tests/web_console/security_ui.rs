@@ -105,6 +105,64 @@ async fn console_scripts_avoid_shadowing_and_client_restic_gate() -> Result<()> 
 }
 
 #[tokio::test]
+async fn auth_js_scrubs_sensitive_inputs_on_sign_out() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    let response = app
+        .clone()
+        .oneshot(Request::builder().uri("/auth.js").body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
+    let text = String::from_utf8(body.to_vec())?;
+    let normalized = normalize_script(&text);
+
+    // All 9 sensitive IDs must be in the list
+    let sensitive_ids = [
+        "secret-set-value",
+        "secret-set-key",
+        "secret-set-code",
+        "secret-rotate-key",
+        "secret-rotate-code",
+        "backup-totp",
+        "status-totp",
+        "restore-code",
+        "rollback-code",
+    ];
+    for id in sensitive_ids {
+        assert!(
+            normalized.contains(&format!("\"{id}\"")),
+            "/auth.js missing sensitive ID: {id}"
+        );
+    }
+
+    // The 6 non-sensitive IDs must NOT be in the list
+    let non_sensitive_ids = [
+        "log-container",
+        "log-pattern",
+        "journal-pattern",
+        "journal-since",
+        "journal-until",
+        "flow",
+    ];
+    for id in non_sensitive_ids {
+        assert!(
+            !normalized.contains(&format!("\"{id}\"")),
+            "/auth.js should not clear non-sensitive ID: {id}"
+        );
+    }
+
+    // The clear loop must be present
+    assert!(
+        normalized.contains("input.value = \"\"") || normalized.contains("input.value=\"\""),
+        "/auth.js missing input.value = \"\" clear"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn split_console_assets_are_embedded_and_served() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);

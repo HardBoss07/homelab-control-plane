@@ -18,9 +18,11 @@
     hl.registerRefresher("journal", refreshStackDropdown);
 
     function refreshStackDropdown() {
-      hl.stackSelect("journal-stack", true).catch((error) =>
-        hl.notifyError(error),
-      );
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("journal-stack");
+      hl.stackSelect("journal-stack", true, seq).catch((error) => {
+        if (hl.isCurrentRequest("journal-stack", seq)) hl.notifyError(error);
+      });
     }
 
     function journalQuery() {

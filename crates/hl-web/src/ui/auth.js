@@ -17,6 +17,11 @@
     "with Cloudflare Access, so the API token and the session cookie " +
     "never cross the network unencrypted.";
 
+  // Sign-out scrub list: only these inputs can hold session secrets.
+  const SESSION_SENSITIVE_INPUT_IDS = [
+    "secret-set-value", "secret-set-key", "secret-set-code", "secret-rotate-key", "secret-rotate-code", "backup-totp", "status-totp", "restore-code", "rollback-code",
+  ];
+
   const tokenLabel = document.getElementById("auth-token-label");
   const tokenInput = document.getElementById("auth-token");
   const signInButton = document.getElementById("auth-signin");
@@ -31,8 +36,7 @@
     return authenticated;
   }
 
-  // Compact signed-in status: the session expiry the daemon reported, so
-  // the operator sees how long the cookie lives without opening a panel.
+  // Compact signed-in status: the daemon-reported session expiry.
   function expiryText(expiresAt) {
     if (!expiresAt) return "Signed in.";
     const date = new Date(expiresAt * 1000);
@@ -57,6 +61,11 @@
   }
 
   function clearSessionScopedDom() {
+    // Scrub the secret inputs before the panel cache reset below.
+    for (const id of SESSION_SENSITIVE_INPUT_IDS) {
+      const input = document.getElementById(id);
+      if (input) input.value = "";
+    }
     if (window.hlSecrets && typeof window.hlSecrets.clear === "function")
       window.hlSecrets.clear();
     const fields = document.getElementById("wizard-fields");
@@ -137,9 +146,8 @@
     signOutButton.classList.remove("hidden");
   }
 
-  // Re-runs the current view after a cookie restore or a fresh sign in,
-  // because the initial show() ran before authentication was known and
-  // therefore skipped that view's refresher.
+  // Re-runs the current view after a cookie restore or sign in, because
+  // the initial show() ran before authentication was known.
   function refreshCurrentView() {
     const section = document.querySelector("main > section:not(.hidden)");
     if (section && section.id.indexOf("view-") === 0)
@@ -163,6 +171,8 @@
   }
 
   async function signOut() {
+    // Drop in-flight responses so nothing renders after sign out.
+    hl.invalidateRequests();
     stopLogsActivity();
     try {
       const result = await hl.api(LOGOUT_PATH, { method: "POST" });

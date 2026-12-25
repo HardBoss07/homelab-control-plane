@@ -15,11 +15,13 @@
       .getElementById("load-snapshots")
       .addEventListener("click", loadSnapshots);
     document.getElementById("do-restore").addEventListener("click", doRestore);
-    hl.registerRefresher("restore", () =>
-      hl
-        .stackSelect("restore-stack", false)
-        .catch((error) => hl.notifyError(error)),
-    );
+    hl.registerRefresher("restore", () => {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("restore-stack");
+      hl.stackSelect("restore-stack", false, seq).catch((error) => {
+        if (hl.isCurrentRequest("restore-stack", seq)) hl.notifyError(error);
+      });
+    });
 
     function loadSnapshots() {
       hl.withBusy(snapshotButton, async () => {

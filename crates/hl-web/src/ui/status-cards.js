@@ -3,7 +3,7 @@
 // module calls render() with the two API payloads.
 
 (function () {
-  const CARD_CLASSES = ["card", "status-card"];
+  const CARD_CLASSES = ["status-card"];
   const NEVER_TEXT = "never";
 
   window.hlStatusCards = function () {
@@ -12,6 +12,13 @@
       box.appendChild(maintenanceCard(maintenance, hl));
       box.appendChild(runtimeCard(maintenance, hl));
       box.appendChild(osUpdatesCard(osUpdates, hl));
+      // The status endpoint reports degraded host lookups, such as a missing
+      // service account, through a warnings array. Render them as a visible
+      // card instead of dropping them inside the payload.
+      const warnings = maintenance.warnings || [];
+      if (warnings.length) {
+        box.appendChild(warningsCard(warnings, hl));
+      }
     }
 
     function maintenanceCard(maintenance, hl) {
@@ -100,6 +107,14 @@
             hl.healthStackState(stack),
           );
         }
+      }
+      return card;
+    }
+
+    function warningsCard(warnings, hl) {
+      const card = createCard(hl, "Warnings");
+      for (const warning of warnings) {
+        row(hl, card, "Warning", warning, "warn");
       }
       return card;
     }

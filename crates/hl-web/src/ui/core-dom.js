@@ -1,12 +1,12 @@
 // Shared console core, DOM half: one toast at a time, tab-scoped error
-// banners, DOM builders, field highlighting, the confirmation dialog, and
-// view switching. Loaded right after core-api.js, which creates
-// window.hlCore; this file adds the remaining surface to that object.
+// banners, field highlighting, the confirmation dialog, and view
+// switching. The DOM builders (el, displayText, table, print) live in
+// core-dom-builders.js, which loads before this file.
 
 (function () {
   const TOAST_TTL_MS = 6000;
-  const JSON_INDENT_SPACES = 2;
   const TOTP_PATTERN = /^[0-9]{6}$/;
+  const el = window.hlCore.el;
 
   const statusLine = document.getElementById("status");
   const toastBox = document.getElementById("toasts");
@@ -82,44 +82,6 @@
     }
     if (!node) node = document.getElementById(name);
     if (node) node.classList.add("field-error");
-  }
-
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  function displayText(value) {
-    if (value === null || value === undefined) return "-";
-    if (typeof value === "boolean") return value ? "yes" : "no";
-    return String(value);
-  }
-
-  function table(columns, rows) {
-    const node = el("table", "data-table");
-    const head = el("thead");
-    const headRow = el("tr");
-    for (const column of columns) headRow.appendChild(el("th", "", column));
-    head.appendChild(headRow);
-    node.appendChild(head);
-    const body = el("tbody");
-    for (const row of rows) {
-      const cells = el("tr");
-      for (const cell of row)
-        cells.appendChild(el("td", "", displayText(cell)));
-      body.appendChild(cells);
-    }
-    node.appendChild(body);
-    return node;
-  }
-
-  function print(id, value) {
-    document.getElementById(id).textContent =
-      typeof value === "string"
-        ? value
-        : JSON.stringify(value, null, JSON_INDENT_SPACES);
   }
 
   // Modal confirmation dialog. Each entry in options.fields renders one input;
@@ -206,6 +168,29 @@
     refreshers[view] = fn;
   }
 
+  // Per-target request tokens: beginRequest(target) mints the next token
+  // and invalidates every older in-flight request for that target, so
+  // out-of-order responses from overlapping refreshes are dropped.
+  // isCurrentRequest is true only while a captured token is still the
+  // latest for its target and the session is authenticated. Sign out
+  // calls invalidateRequests() to drop every in-flight response at once.
+  const requestTokens = {};
+
+  function beginRequest(target) {
+    const seq = (requestTokens[target] || 0) + 1;
+    requestTokens[target] = seq;
+    return seq;
+  }
+
+  function isCurrentRequest(target, seq) {
+    return requestTokens[target] === seq && window.hlCore.isAuthenticated();
+  }
+
+  function invalidateRequests() {
+    const targets = Object.keys(requestTokens);
+    for (const target of targets) requestTokens[target] += 1;
+  }
+
   function show(view) {
     // Clear stale inline errors, the previous status banner, the toast, and
     // any error banners so switching tabs never carries an outdated message
@@ -240,11 +225,10 @@
 
   window.hlCore.notify = notify;
   window.hlCore.notifyError = notifyError;
-  window.hlCore.el = el;
-  window.hlCore.displayText = displayText;
-  window.hlCore.table = table;
-  window.hlCore.print = print;
   window.hlCore.confirmDialog = confirmDialog;
   window.hlCore.registerRefresher = registerRefresher;
   window.hlCore.show = show;
+  window.hlCore.beginRequest = beginRequest;
+  window.hlCore.isCurrentRequest = isCurrentRequest;
+  window.hlCore.invalidateRequests = invalidateRequests;
 })();

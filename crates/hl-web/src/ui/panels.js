@@ -21,64 +21,84 @@
     }
 
     async function loadDoctor() {
-      const value = await hl.api("/api/doctor");
-      const checks = (value.checks || []).map((check) => [
-        check.name,
-        check.status,
-        check.detail,
-      ]);
-      document
-        .getElementById("doctor-table")
-        .replaceChildren(hl.table(["check", "status", "detail"], checks));
-      const health = document.getElementById("doctor-health");
-      health.replaceChildren(
-        hl.statusDot(value.healthy ? "ok" : "error"),
-        document.createTextNode(value.healthy ? "healthy" : "not healthy"),
-      );
-      health.className = value.healthy ? "ok" : "error";
-      hl.notify(
-        value.healthy
-          ? "Doctor: healthy."
-          : "Doctor: not healthy. See the check table.",
-        Boolean(value.healthy),
-      );
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("doctor");
+      try {
+        const value = await hl.api("/api/doctor");
+        if (!hl.isCurrentRequest("doctor", seq)) return;
+        const checks = (value.checks || []).map((check) => [
+          check.name,
+          check.status,
+          check.detail,
+        ]);
+        document
+          .getElementById("doctor-table")
+          .replaceChildren(hl.table(["check", "status", "detail"], checks));
+        const health = document.getElementById("doctor-health");
+        health.replaceChildren(
+          hl.statusDot(value.healthy ? "ok" : "error"),
+          document.createTextNode(value.healthy ? "healthy" : "not healthy"),
+        );
+        health.className = value.healthy ? "ok" : "error";
+        hl.notify(
+          value.healthy
+            ? "Doctor: healthy."
+            : "Doctor: not healthy. See the check table.",
+          Boolean(value.healthy),
+        );
+      } catch (error) {
+        if (!hl.isCurrentRequest("doctor", seq)) return;
+        hl.notifyError(error);
+      }
     }
 
     async function loadPlan() {
-      await refreshStackDropdown();
-      const value = await hl.api("/api/plan");
-      const rows = (value.stacks || []).map((entry) => [
-        entry.stack,
-        entry.compose_changed,
-        entry.env_changed,
-        entry.recreate,
-        (entry.missing_bind_dirs || []).join(", "),
-      ]);
-      document
-        .getElementById("plan-table")
-        .replaceChildren(
-          hl.table(
-            ["stack", "compose", "env", "recreate", "missing dirs"],
-            rows,
-          ),
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("plan");
+      try {
+        await refreshStackDropdown();
+        if (!hl.isCurrentRequest("plan", seq)) return;
+        const value = await hl.api("/api/plan");
+        if (!hl.isCurrentRequest("plan", seq)) return;
+        const rows = (value.stacks || []).map((entry) => [
+          entry.stack,
+          entry.compose_changed,
+          entry.env_changed,
+          entry.recreate,
+          (entry.missing_bind_dirs || []).join(", "),
+        ]);
+        document
+          .getElementById("plan-table")
+          .replaceChildren(
+            hl.table(
+              ["stack", "compose", "env", "recreate", "missing dirs"],
+              rows,
+            ),
+          );
+        const summary = document.getElementById("plan-summary");
+        summary.textContent = formatPlanSummary(value);
+        summary.className = value.changed ? "warn" : "ok";
+        hl.notify(
+          value.changed
+            ? "Plan built: changes pending."
+            : "Plan built: everything is up to date.",
+          true,
         );
-      const summary = document.getElementById("plan-summary");
-      summary.textContent = formatPlanSummary(value);
-      summary.className = value.changed ? "warn" : "ok";
-      hl.notify(
-        value.changed
-          ? "Plan built: changes pending."
-          : "Plan built: everything is up to date.",
-        true,
-      );
+      } catch (error) {
+        if (!hl.isCurrentRequest("plan", seq)) return;
+        hl.notifyError(error);
+      }
     }
 
     // The apply form picks a stack from a dropdown, so the plan view
-    // repopulates it from /api/stacks each time the view refreshes.
+    // repopulates it from /api/stacks each time the view refreshes. The
+    // dropdown carries its own token so a superseded plan refresh drops
+    // both the select write and its error banner.
     function refreshStackDropdown() {
-      return hl.stackSelect("apply-stack", true).catch((error) =>
-        hl.notifyError(error),
-      );
+      const seq = hl.beginRequest("apply-stack");
+      return hl.stackSelect("apply-stack", true, seq).catch((error) => {
+        if (hl.isCurrentRequest("apply-stack", seq)) hl.notifyError(error);
+      });
     }
 
     async function applyPlan() {
@@ -90,8 +110,7 @@
         method: "POST",
         body: JSON.stringify(body),
       });
-      document.getElementById("apply-output").textContent =
-        formatApply(value);
+      document.getElementById("apply-output").textContent = formatApply(value);
       const failed = (value.failed || []).length;
       hl.notify(
         failed

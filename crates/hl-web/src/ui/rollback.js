@@ -11,11 +11,13 @@
     document
       .getElementById("do-rollback")
       .addEventListener("click", doRollback);
-    hl.registerRefresher("rollback", () =>
-      hl
-        .stackSelect("rollback-stack", false)
-        .catch((error) => hl.notifyError(error)),
-    );
+    hl.registerRefresher("rollback", () => {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("rollback-stack");
+      hl.stackSelect("rollback-stack", false, seq).catch((error) => {
+        if (hl.isCurrentRequest("rollback-stack", seq)) hl.notifyError(error);
+      });
+    });
 
     function doRollback() {
       hl.withBusy(button, async () => {

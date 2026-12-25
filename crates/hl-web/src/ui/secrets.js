@@ -5,7 +5,6 @@
 // sent, because the vault is write-only and old values cannot be recovered.
 
 (function () {
-  const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
   const SCOPES = ["admin", "stack"];
   const KEY_HELPER_PLACEHOLDER = "select a key to fill the Key field";
 
@@ -27,9 +26,8 @@
 
     hl.wire("load-secrets", loadSecrets);
     hl.wire("do-secret-set", () => submitSecret("/api/secrets/set", false));
-    hl.wire(
-      "do-secret-rotate",
-      () => submitSecret("/api/secrets/rotate", true),
+    hl.wire("do-secret-rotate", () =>
+      submitSecret("/api/secrets/rotate", true),
     );
     for (const prefix of ["secret-set", "secret-rotate"]) {
       document
@@ -54,8 +52,11 @@
     }
 
     async function loadSecrets() {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("secrets");
       try {
         const value = await hl.api("/api/secrets");
+        if (!hl.isCurrentRequest("secrets", seq)) return;
         inventory = { admin: value.admin || [], stacks: value.stacks || [] };
         listBox.replaceChildren();
         listBox.appendChild(keyGroup("admin", inventory.admin));
@@ -64,6 +65,7 @@
         refreshKeyHelper();
         hl.notify("Secret key names listed. Values are write-only.", true);
       } catch (error) {
+        if (!hl.isCurrentRequest("secrets", seq)) return;
         hl.notifyError(error);
       }
     }
@@ -80,8 +82,11 @@
     }
 
     async function loadStackNames() {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("secrets-stacks");
       try {
         const value = await hl.api("/api/stacks");
+        if (!hl.isCurrentRequest("secrets-stacks", seq)) return;
         for (const prefix of ["secret-set", "secret-rotate"]) {
           const select = document.getElementById(prefix + "-stack");
           select.replaceChildren();
@@ -92,6 +97,7 @@
           }
         }
       } catch (error) {
+        if (!hl.isCurrentRequest("secrets-stacks", seq)) return;
         hl.notifyError(error);
       }
     }

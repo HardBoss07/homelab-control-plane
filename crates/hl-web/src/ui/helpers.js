@@ -192,9 +192,12 @@
 
     // Populates a <select> with deployed stack names. Optional selects get an
     // empty "All stacks" entry so blank means "no filter"; required selects
-    // get a disabled placeholder so nothing is preselected.
-    hl.stackSelect = async function (selectId, optional) {
+    // get a disabled placeholder so nothing is preselected. The caller-owned
+    // seq token drops the write when a newer refresh or sign-out
+    // supersedes the in-flight request.
+    hl.stackSelect = async function (selectId, optional, seq) {
       const value = await hl.api(STACKS_PATH);
+      if (!hl.isCurrentRequest(selectId, seq)) return;
       const select = document.getElementById(selectId);
       if (!select) return;
       select.replaceChildren();

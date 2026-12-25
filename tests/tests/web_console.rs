@@ -52,6 +52,8 @@ mod parity_secrets;
 mod pending_discard;
 #[path = "web_console/plan.rs"]
 mod plan;
+#[path = "web_console/refresh_guards.rs"]
+mod refresh_guards;
 #[path = "web_console/restore.rs"]
 mod restore;
 #[path = "web_console/rollback.rs"]

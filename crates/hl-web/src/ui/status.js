@@ -31,14 +31,28 @@
     hl.registerRefresher("status", refreshStatus);
 
     async function refreshStatus() {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("status");
       try {
         const [maintenance, osUpdates] = await Promise.all([
           hl.api("/api/status"),
           hl.api("/api/os-updates"),
         ]);
+        if (!hl.isCurrentRequest("status", seq)) return;
         cards.render(cardsBox, maintenance, osUpdates, hl);
-        hl.notify("Status refreshed.", true);
+        // Warnings render as cards; repeat the count in the toast so the
+        // degraded state is noticed even before the cards are read.
+        const warnings = maintenance.warnings || [];
+        if (warnings.length) {
+          hl.notify(
+            "Status refreshed with " + warnings.length + " warning(s).",
+            true,
+          );
+        } else {
+          hl.notify("Status refreshed.", true);
+        }
       } catch (error) {
+        if (!hl.isCurrentRequest("status", seq)) return;
         hl.notifyError(error);
       }
     }
@@ -71,7 +85,11 @@
       } else if (pending.length) {
         const names = pending.map((entry) => entry.stack);
         parts.push(
-          "Plan: " + names.length + " change(s) queued: " + names.join(", ") + ".",
+          "Plan: " +
+            names.length +
+            " change(s) queued: " +
+            names.join(", ") +
+            ".",
         );
       } else {
         parts.push("Plan: ingress or DNS changes pending.");

@@ -7,8 +7,11 @@
     const pendingBox = document.getElementById("wizard-pending");
 
     async function refresh() {
+      if (!hl.isAuthenticated()) return;
+      const seq = hl.beginRequest("wizard-pending");
       try {
         const value = await hl.api("/api/wizard/pending");
+        if (!hl.isCurrentRequest("wizard-pending", seq)) return;
         pendingBox.replaceChildren();
         // The journal scan also lists the live session; showing it here
         // would invite resuming a session that is already running.
@@ -23,6 +26,7 @@
         }
         for (const entry of rows) pendingBox.appendChild(row(entry));
       } catch (error) {
+        if (!hl.isCurrentRequest("wizard-pending", seq)) return;
         hl.notifyError(error);
       }
     }
@@ -68,29 +72,27 @@
       // Discard deletes the saved journal, so confirm first; the shared
       // busy guard then covers the POST like every other wizard action.
       discardButton.addEventListener("click", () => {
-        hl
-          .confirmDialog({
-            title: "Discard interrupted session",
-            message:
-              "This permanently deletes the journal for session " +
-              entry.id +
-              ". The setup cannot be resumed afterwards.",
-            confirmLabel: "Discard",
-          })
-          .then((values) => {
-            if (!values) return;
-            guarded(discardButton, async () => {
-              const value = await hl.api("/api/wizard/pending/discard", {
-                method: "POST",
-                body: JSON.stringify({ id: entry.id }),
-              });
-              hl.notify(
-                "Interrupted session " + value.session_id + " discarded.",
-                true,
-              );
-              refresh();
+        hl.confirmDialog({
+          title: "Discard interrupted session",
+          message:
+            "This permanently deletes the journal for session " +
+            entry.id +
+            ". The setup cannot be resumed afterwards.",
+          confirmLabel: "Discard",
+        }).then((values) => {
+          if (!values) return;
+          guarded(discardButton, async () => {
+            const value = await hl.api("/api/wizard/pending/discard", {
+              method: "POST",
+              body: JSON.stringify({ id: entry.id }),
             });
+            hl.notify(
+              "Interrupted session " + value.session_id + " discarded.",
+              true,
+            );
+            refresh();
           });
+        });
       });
       rowNode.appendChild(discardButton);
       return rowNode;
