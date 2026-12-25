@@ -122,10 +122,11 @@ pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: b
     // and remote tunnel, DNS, and Access config never diverge.
     let summary =
         crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, true).await?;
-    if let Some(summary) = &summary {
-        if summary.cloudflared_config_changed && !no_start {
-            crate::commands::ingress_sync::reload_cloudflared(layout, &manifest, prompt).await?;
-        }
+    if let Some(summary) = &summary
+        && summary.cloudflared_config_changed
+        && !no_start
+    {
+        crate::commands::ingress_sync::reload_cloudflared(layout, &manifest, prompt).await?;
     }
     if no_start {
         return Ok(());
