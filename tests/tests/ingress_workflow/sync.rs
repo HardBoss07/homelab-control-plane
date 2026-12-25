@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use async_trait::async_trait;
 use hl_ingress::{
     AccessPolicy, DnsOutcome, DnsRecord, IngressError, IngressProvider, SyncStage,
@@ -130,7 +130,7 @@ async fn tunnel_push_failure_becomes_a_typed_stage_error() -> Result<()> {
             assert!(matches!(stage, SyncStage::TunnelIngress));
             assert_eq!(*guidance, SyncStage::TunnelIngress.retry_guidance());
         }
-        other => panic!("unexpected error variant: {other}"),
+        other => bail!("unexpected error variant: {other}"),
     }
     assert!(error.to_string().contains("tunnel ingress push"));
     // Local files are written before the remote push, so partial progress
