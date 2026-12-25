@@ -76,6 +76,8 @@ AI coding agents and human contributors must follow these engineering rules stri
 4. **Error Handling:**
 
 - Library crates (`hl-core`, `hl-inspect`, `hl-wizard`, `hl-secrets`, `hl-docker`, `hl-ingress`, `hl-backup`, `hl-ipc`, `hl-mcp`) must define typed error enums using `thiserror`.
+- Every crate error enum must include one IO variant with the canonical message `"failed to read or write {path}: {source}"` for filesystem operations that carry a path and a `std::io::Error` source.
+- Top-level user-facing enums (such as `DaemonError` in homelab-d or `CliError` in hl-cli) must surface domain-specific variants that wrap the library crate errors, while keeping internal-only helper errors private.
 - Binary crates (`homelab-d`, `hl-cli`, `hl-tui`, `hl-log`, `xtask`) may use `anyhow::Result` at the top-level entrypoint.
 - `.unwrap()`, `.expect()`, and `panic!()` are strictly forbidden in non-test code across all crates. Propagate errors explicitly using `?`.
 

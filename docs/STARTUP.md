@@ -387,10 +387,10 @@ The public console sits behind a Cloudflare Access self-hosted application. The 
 - With emails configured, Access prompts for a one-time code sent to those addresses.
 - With `access_emails` empty, the reconciler creates **no Access policy** for the console app. Cloudflare then denies every request to `https://control.<your-domain>/` (fail-closed). The daemon logs one warning per transition into this state. Configure emails with `hl-cli` or set `ingress.access_emails` in `homelab.toml` and re-run reconciliation.
 
-`WEB_API_TOKEN` remains required on every mutating and sensitive console endpoint, even behind Cloudflare Access. The daemon does not verify `Cf-Access-Jwt-Assertion` tokens (RS256/JWKS verification is not implemented), so it never trusts unverified `Cf-Access-*` headers. Access alone cannot unlock an endpoint; paste the token in the header of the console page.
+`WEB_API_TOKEN` remains required to sign in to the console, even behind Cloudflare Access. The daemon does not verify `Cf-Access-Jwt-Assertion` tokens (RS256/JWKS verification is not implemented), so it never trusts unverified `Cf-Access-*` headers. Access alone cannot unlock an endpoint. Sign in sends the token once to `POST /api/auth/login`, which trades it for an `HttpOnly`, `SameSite=Strict` session cookie; every later request, including log streams, rides that cookie, and **Sign Out** revokes it through `POST /api/auth/logout`. The cookie never carries the token.
 
 1. From a device on your Tailscale network, open `http://<tailscale-ip>:8443`, or from anywhere, open `https://control.<your-domain>/` and complete the Cloudflare Access one-time code prompt.
-2. Paste the `WEB_API_TOKEN` generated during `hl-cli init` into the **API token** input in the header.
+2. Paste the `WEB_API_TOKEN` generated during `hl-cli init` into the **API token** input in the header and press **Sign In**. The daemon trades the token for a session cookie; the header then shows the signed-in status and a **Sign Out** button.
 3. Use the web console to inspect active routes, stream filtered logs, query `/srv/homelab/logs/events.jsonl`, check host OS pending updates, or trigger TOTP-gated backups, rollbacks, Restic restores, and stack image updates.
 4. Run the `init` wizard from the host with `sudo hl-cli init` before you use the web console. The web console does not create the master age identity. A web `init` start or commit request returns `400 Bad Request` with this instruction when `identity.key` does not exist.
 

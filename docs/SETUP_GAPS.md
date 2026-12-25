@@ -33,9 +33,9 @@ All changes implementing these gaps must pass `cargo xtask ci` and follow `AGENT
 
 ---
 
-## 2. Target `InitNodeFlow` State Machine (`hl-wizard` + `hl-cli` + `hl-web`)
+## 2. `InitNodeFlow` State Machine (`hl-wizard` + `hl-cli` + `hl-web`)
 
-Replace the current 5-step `INIT_NODE_STEPS` array in `crates/hl-wizard/src/steps.rs` with a 9-step deterministic state machine shared across `hl-cli` and `hl-web`:
+The shipped `INIT_NODE_STEPS` array in `crates/hl-wizard/src/steps.rs` is a 10-step deterministic state machine shared across `hl-cli` and `hl-web`:
 
 ```text
 Step 1: HostPrerequisites    -> Detect sudo vs unprivileged; verify/install Docker, Compose v2,
@@ -55,6 +55,10 @@ Step 8: TotpEnrollment       -> Generate 20-byte RFC 6238 seed; display `otpauth
                                 require backup confirmation AND live 6-digit code verification
 Step 9: AdminCredentials     -> Auto-generate `WEB_API_TOKEN` (32-byte hex) + confirm saved;
                                 optional Restic repository + password; optional webhook secrets
+Step 10: AccessEmails        -> Enter the operator email addresses allowed to reach the admin
+                                console at `control.<domain>` (comma-separated); each address is
+                                validated and rejected with a reason when invalid; a blank list
+                                warns that it fails closed and asks for explicit confirmation
   |
   v
 Atomic Commit (`WizardEngine::commit`):
@@ -64,7 +68,7 @@ Atomic Commit (`WizardEngine::commit`):
   - Delete `init-*.wizard.tmp`
   |
   v
-Step 10 (Post-Commit CLI Gate): ServiceActivation
+Post-Commit CLI Gate (`hl-cli` only): ServiceActivation
   - Seal `identity.key` with `systemd-creds encrypt`
   - Install and start `homelab-d.service`
   - Pull and start `deploy/core-ingress/compose.yml` (`traefik` + `cloudflared`)
@@ -112,7 +116,7 @@ Step 10 (Post-Commit CLI Gate): ServiceActivation
   - Set `certificatesResolvers.cloudflare.acme.storage` to `/letsencrypt/acme.json`.
   - Bind the `tailscale` entrypoint inside Traefik to `:8443` (or keep `:443` if using host port mapping `<tailscale_ip>:443:8443` so it never collides with `websecure` `:443` inside the container).
 - [x] Update `deploy/core-ingress/compose.yml`:
-  - Add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `traefik` service.
+  - Add an `extra_hosts` entry mapping `host.docker.internal` to the Docker bridge gateway on the `traefik` service. This mapping is host-dependent: use the `host-gateway` special value, or pin the per-host Docker bridge IP when `docker0` differs, as the shipped `deploy/core-ingress/compose.yml` does with an override comment. Row C-01 above records the shipped pin as deliberate.
   - Publish `<tailscale_ip>:443:8443` (or bind `homelab-d` webhook listener to the `proxy-net` bridge gateway IP and set `ADMIN_WEBHOOK_BACKEND` to `http://host.docker.internal:8787`).
   - Mount `/srv/homelab/data/core-ingress/letsencrypt:/letsencrypt:rw` on the `traefik` service.
 - [x] Update `ADMIN_WEBHOOK_BACKEND` in `crates/hl-ingress/src/traefik.rs` to `"http://host.docker.internal:8787"` (or make it configurable via `IngressConfig` with `http://host.docker.internal:8787` as default).
