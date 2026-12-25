@@ -53,6 +53,16 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Returns the `.previous` sibling path for a Compose file target.
+#[must_use]
+pub fn previous_path(target: &Path) -> PathBuf {
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("compose.yml");
+    target.with_file_name(format!("{name}.previous"))
+}
+
 fn write_atomic_inner(
     target: &Path,
     contents: &[u8],

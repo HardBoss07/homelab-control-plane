@@ -4,7 +4,7 @@ use thiserror::Error;
 /// Typed errors produced by core domain and filesystem operations.
 #[derive(Debug, Error)]
 pub enum CoreError {
-    #[error("filesystem operation failed at {path}: {source}")]
+    #[error("failed to read or write {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]

@@ -10,6 +10,19 @@ pub enum Exposure {
     Internal,
 }
 
+impl Exposure {
+    /// Returns the canonical lowercase label for this exposure tier.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::ZeroTrust => "zero-trust",
+            Self::Tailscale => "tailscale",
+            Self::Internal => "internal",
+        }
+    }
+}
+
 /// Ingress route definition compiled into Traefik and Cloudflare rules.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouteConfig {

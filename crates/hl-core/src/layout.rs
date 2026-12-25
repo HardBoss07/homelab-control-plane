@@ -154,7 +154,8 @@ impl PathLayout {
 
     #[must_use]
     pub fn acme_dir(&self) -> PathBuf {
-        self.stack_data_dir("core-ingress").join("letsencrypt")
+        self.stack_data_dir(crate::CORE_INGRESS_PROJECT)
+            .join("letsencrypt")
     }
 
     #[must_use]

@@ -47,6 +47,9 @@ pub const HOMELAB_USER: &str = "homelab";
 /// Name of the shared external Docker network used by the reverse proxy.
 pub const PROXY_NETWORK: &str = "proxy-net";
 
+/// Systemd drop-in that grants `homelab-d` Restic write access outside the managed root.
+pub const RESTIC_DROPIN: &str = "/etc/systemd/system/homelab-d.service.d/restic-path.conf";
+
 /// File name of the generated Compose override layered onto the upstream file.
 pub const COMPOSE_OVERRIDE_FILE_NAME: &str = "compose.override.yml";
 /// File name of the generated standalone Compose file.

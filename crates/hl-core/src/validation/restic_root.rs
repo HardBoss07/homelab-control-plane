@@ -59,12 +59,6 @@ pub fn validate_restic_root_under(
     Some(ResticRootIssue::OutsideRoot)
 }
 
-/// Alias for [`validate_restic_root`] matching preflight call sites.
-#[must_use]
-pub fn check_restic_root(repository: &str) -> Option<ResticRootIssue> {
-    validate_restic_root(repository)
-}
-
 fn strip_local(value: &str) -> &str {
     let Some((scheme, rest)) = value.split_once(':') else {
         return value;
