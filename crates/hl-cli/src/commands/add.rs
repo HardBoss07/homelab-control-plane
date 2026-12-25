@@ -16,8 +16,13 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
 
     if let Some(session) = crate::commands::session::offer_resume(layout, prompt)? {
         let mut engine = WizardEngine::resume(layout.clone(), &session.path)?;
-        wizard::drive(&mut engine, layout, prompt, Some(&vault)).await?;
+        wizard::drive(&mut engine, layout, prompt, Some(&vault), false).await?;
         engine.commit(&identity)?;
+        // Re-read the committed manifest and vault so the ingress sync below
+        // reflects the stack that was just written to disk.
+        let manifest = read_manifest(layout)?;
+        let vault = load_vault_optional(layout)?;
+        crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, true).await?;
         prompt.message(&format!(
             "Resumed and committed the '{}' stack.",
             engine.session().flow_label()
@@ -27,8 +32,13 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
 
     let mut engine =
         WizardEngine::start_add_stack(layout.clone(), new_session_id("add"), now_unix())?;
-    wizard::drive(&mut engine, layout, prompt, Some(&vault)).await?;
+    wizard::drive(&mut engine, layout, prompt, Some(&vault), false).await?;
     engine.commit(&identity)?;
+    // Re-read the committed manifest and vault so the ingress sync below
+    // reflects the stack that was just written to disk.
+    let manifest = read_manifest(layout)?;
+    let vault = load_vault_optional(layout)?;
+    crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, true).await?;
     prompt.message("Stack committed to homelab.toml and the encrypted vault.")?;
     offer_apply(layout, prompt).await
 }

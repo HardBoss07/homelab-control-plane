@@ -17,7 +17,7 @@ use crate::util::read_manifest;
 mod health;
 mod rollback;
 
-pub use health::run_status;
+pub use health::{format_metric, run_status};
 pub use rollback::{checkout_commit, run_rollback};
 
 /// Summary of a local runtime reconciliation.
@@ -118,14 +118,30 @@ pub async fn run_apply(layout: &PathLayout, prompt: &mut dyn Prompt, no_start: b
         report.stacks.len(),
         report.env_files
     ))?;
+    // Sync the manifest-derived desired state to Cloudflare so local files
+    // and remote tunnel, DNS, and Access config never diverge.
+    let summary =
+        crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, true).await?;
+    if let Some(summary) = &summary
+        && summary.cloudflared_config_changed
+        && !no_start
+    {
+        crate::commands::ingress_sync::reload_cloudflared(layout, &manifest, prompt).await?;
+    }
     if no_start {
         return Ok(());
     }
 
     let engine = DockerEngine::connect_local()?;
-    engine
+    if let Some(id) = engine
         .ensure_proxy_network(&manifest.node.proxy_network)
-        .await?;
+        .await?
+    {
+        prompt.message(&format!(
+            "Created Docker network '{}' (id {}).",
+            manifest.node.proxy_network, id
+        ))?;
+    }
     for (name, stack) in &manifest.stacks {
         let standalone = matches!(
             choose_strategy(layout, name, stack),

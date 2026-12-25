@@ -1,6 +1,6 @@
 // Guided wizard session half: starts, aborts, commits, and steps the wizard
-// session, renders each step through the form module, and lists interrupted
-// sessions from /api/wizard/pending for recovery.
+// session, renders each step through the form module, and hands
+// interrupted-session recovery to the wizard-pending module.
 
 (function () {
   const FLOW_PATHS = { "init-node": "init", "add-stack": "add" };
@@ -11,7 +11,6 @@
     const render = window.hlWizardApi.render;
     const collect = window.hlWizardApi.collect;
     const form = document.getElementById("wizard-form");
-    const pendingBox = document.getElementById("wizard-pending");
     const abortButton = document.getElementById("abort-wizard");
     const commitButton = document.getElementById("commit-wizard");
     const startButton = document.getElementById("start-wizard");
@@ -115,7 +114,10 @@
       event.preventDefault();
       if (!state.sessionId) {
         hl.notifyError(
-          hl.validationError("session", "start or resume a wizard session first"),
+          hl.validationError(
+            "session",
+            "start or resume a wizard session first",
+          ),
         );
         return;
       }
@@ -165,6 +167,15 @@
       });
     });
 
+    // Interrupted-session recovery lives in its own module; the session
+    // module supplies the live-session hooks it needs. beginSession and
+    // guarded are function declarations, so hoisting covers the order.
+    const refreshPending = window.hlWizardPending.create(
+      hl,
+      state,
+      beginSession,
+      guarded,
+    );
     document
       .getElementById("load-pending")
       .addEventListener("click", refreshPending);
@@ -181,62 +192,12 @@
       return FLOW_PATHS[label] || label;
     }
 
-    async function refreshPending() {
-      try {
-        const value = await hl.api("/api/wizard/pending");
-        pendingBox.replaceChildren();
-        const rows = value.pending || [];
-        if (!rows.length) {
-          pendingBox.appendChild(
-            hl.el("p", "muted", "No interrupted wizard sessions."),
-          );
-          return;
-        }
-        for (const entry of rows) pendingBox.appendChild(pendingRow(entry));
-      } catch (error) {
-        hl.notifyError(error);
-      }
-    }
-
-    function pendingRow(entry) {
-      const row = hl.el("div", "row");
-      row.appendChild(
-        hl.el(
-          "span",
-          "muted",
-          entry.id +
-            " (" +
-            entry.flow +
-            ", next step: " +
-            entry.next_step +
-            ")",
-        ),
-      );
-      const button = hl.el("button", "", "Resume");
-      button.type = "button";
-      // Resume starts a live session, so it carries the same busy guard as
-      // the other wizard buttons: a double click must not fire two
-      // concurrent resume requests.
-      button.addEventListener("click", () => {
-        guarded(button, async () => {
-          const value = await hl.api("/api/wizard/resume", {
-            method: "POST",
-            body: JSON.stringify({ id: entry.id }),
-          });
-          beginSession(value);
-          hl.notify("Session resumed.", true);
-          refreshPending();
-        });
-      });
-      row.appendChild(button);
-      return row;
-    }
-
     function reset() {
       state.sessionId = null;
       state.flow = null;
       state.currentStep = null;
       state.details = {};
+      state.presetName = null;
       document.getElementById("wizard-fields").replaceChildren();
       form.classList.add("hidden");
       document.getElementById("wizard-id").textContent = "none";

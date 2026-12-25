@@ -32,7 +32,7 @@ pub(super) fn scoped_secrets(
         }
     } else {
         for key in &inspected.env_keys {
-            let value = prompt.password(&format!("Value for {key}"))?;
+            let value = prompt.password(&format!("Value for {key} (input hidden)"))?;
             secrets.insert(key.clone(), value.to_string());
         }
     }
@@ -108,7 +108,7 @@ fn prompt_generated_secret(
             password.as_str()
         ))?;
         if prompt.confirm_default(
-            "Press Enter or type y to confirm you saved it, n to regenerate or enter manually",
+            "Confirm you saved this password (Yes = saved, No = regenerate or enter manually)",
             true,
         )? {
             return Ok(Some(password));
@@ -158,7 +158,10 @@ fn prompt_custom_secret(
     secrets: &mut BTreeMap<String, String>,
 ) -> Result<()> {
     loop {
-        let raw = prompt.text("Custom secret key name (blank to cancel)", None)?;
+        let raw = prompt.text(
+            "Custom secret key (blank cancels, for example API_KEY)",
+            None,
+        )?;
         if raw.trim().is_empty() {
             return Ok(());
         }

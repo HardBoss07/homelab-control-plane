@@ -2,6 +2,7 @@ use std::net::Ipv4Addr;
 use std::process::Command;
 
 use crate::firewall::MANAGED_ROOT;
+use crate::prompts::Prompt;
 use anyhow::{Context, Result, bail};
 use hl_core::{
     PROXY_NETWORK, TAILSCALE_FIRST_OCTET, TAILSCALE_SECOND_OCTET_MAX, TAILSCALE_SECOND_OCTET_MIN,
@@ -131,7 +132,7 @@ pub fn is_root() -> bool {
 }
 
 /// Installs or repairs the missing prerequisites automatically.
-pub fn auto_install(status: &HostStatus) -> Result<()> {
+pub fn auto_install(status: &HostStatus, prompt: &mut dyn Prompt) -> Result<()> {
     if !status.docker_ready() {
         run("sh", &["-c", "curl -fsSL https://get.docker.com | sh"])?;
     }
@@ -159,7 +160,30 @@ pub fn auto_install(status: &HostStatus) -> Result<()> {
         run("sh", &["-c", &command])?;
     }
     if !status.proxy_net_exists {
-        run("docker", &["network", "create", PROXY_NETWORK])?;
+        create_proxy_network(prompt)?;
+    }
+    Ok(())
+}
+
+fn create_proxy_network(prompt: &mut dyn Prompt) -> Result<()> {
+    let output = Command::new("docker")
+        .args(["network", "create", PROXY_NETWORK])
+        .output()
+        .context("failed to run docker network create")?;
+    if !output.status.success() {
+        bail!(
+            "command 'docker network create {PROXY_NETWORK}' failed with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if id.is_empty() {
+        prompt.message(&format!("Created Docker network '{PROXY_NETWORK}'."))?;
+    } else {
+        prompt.message(&format!(
+            "Created Docker network '{PROXY_NETWORK}' (id {id})."
+        ))?;
     }
     Ok(())
 }

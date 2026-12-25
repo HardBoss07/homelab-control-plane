@@ -2,6 +2,7 @@
 
 pub mod cli;
 pub mod commands;
+pub mod diagnostics;
 pub mod error;
 pub mod firewall;
 pub mod host_checks;
@@ -23,7 +24,9 @@ pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> 
     match cli.command {
         CliCommand::Init => commands::init::run(&layout, prompt).await,
         CliCommand::Add => commands::add::run(&layout, prompt).await,
-        CliCommand::Resume => commands::session::resume(&layout, prompt).await,
+        CliCommand::Resume {
+            allow_external_restic,
+        } => commands::session::resume(&layout, prompt, allow_external_restic).await,
         CliCommand::Discard => commands::session::discard(&layout, prompt),
         CliCommand::Apply { no_start } => {
             commands::apply::run_apply(&layout, prompt, no_start).await

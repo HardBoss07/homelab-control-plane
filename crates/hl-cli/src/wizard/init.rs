@@ -15,6 +15,7 @@ pub async fn next_event(
     prompt: &mut dyn Prompt,
     layout: &PathLayout,
     data: &NodeInitData,
+    allow_external_restic: bool,
 ) -> Result<WizardEvent> {
     let event = match step {
         WizardStep::HostPrerequisites => {
@@ -51,13 +52,16 @@ pub async fn next_event(
             WizardEvent::MasterKeyConfirmed { confirmed: true }
         }
         WizardStep::NodeIdentity => WizardEvent::NodeIdentity {
-            name: prompt.text("Node name", None)?,
+            name: prompt.text("Node name (for example node-01)", None)?,
         },
         WizardStep::RootDomain => WizardEvent::RootDomain {
             domain: prompt.text("Root domain (for example example.com)", None)?,
         },
         WizardStep::TailscaleIp => WizardEvent::TailscaleIp {
-            ip: prompt.text(&format!("Tailscale IPv4 address ({TAILSCALE_CIDR})"), None)?,
+            ip: prompt.text(
+                &format!("Tailscale IPv4 ({TAILSCALE_CIDR}, for example 100.64.0.10)"),
+                None,
+            )?,
         },
         WizardStep::CloudflareSetup => {
             let secrets = super::tunnel::collect_cloudflare(prompt).await?;
@@ -78,10 +82,7 @@ pub async fn next_event(
                 anyhow::bail!("TOTP enrollment must be completed before continuing");
             }
             loop {
-                let code = prompt.text(
-                    "Enter the current 6-digit code from your authenticator app",
-                    None,
-                )?;
+                let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
                 let unix_time = crate::util::now_unix();
                 match seed.verify_code(issuer, TOTP_ACCOUNT, &code, unix_time) {
                     Ok(()) => {
@@ -98,10 +99,10 @@ pub async fn next_event(
         WizardStep::AdminCredentials => {
             let token = hl_wizard::generate_secret(32);
             prompt.message(&format!(
-                "{WEB_API_TOKEN_KEY} (shown once, store it now): {token}"
+                "Web API token ({WEB_API_TOKEN_KEY}) (shown once, store it now): {token}"
             ))?;
             if !prompt.confirm(&format!(
-                "Have you saved {WEB_API_TOKEN_KEY} to your password manager?"
+                "Have you saved the web API token ({WEB_API_TOKEN_KEY}) to your password manager?"
             ))? {
                 anyhow::bail!("save {WEB_API_TOKEN_KEY} before continuing");
             }
@@ -109,33 +110,20 @@ pub async fn next_event(
             secrets.insert(WEB_API_TOKEN_KEY.to_owned(), token);
             let webhook_secret = hl_wizard::generate_secret(32);
             prompt.message(&format!(
-                "{GITHUB_WEBHOOK_SECRET_KEY} (shown once, store it now): {webhook_secret}"
+                "GitHub webhook secret ({GITHUB_WEBHOOK_SECRET_KEY}) (shown once, store it now): {webhook_secret}"
             ))?;
             if !prompt.confirm(&format!(
-                "Have you saved {GITHUB_WEBHOOK_SECRET_KEY} to your password manager?"
+                "Have you saved the webhook secret ({GITHUB_WEBHOOK_SECRET_KEY}) to your password manager?"
             ))? {
                 anyhow::bail!("save {GITHUB_WEBHOOK_SECRET_KEY} before continuing");
             }
             secrets.insert(GITHUB_WEBHOOK_SECRET_KEY.to_owned(), webhook_secret);
 
-            let repository = loop {
-                let candidate = prompt.text(
-                    "Restic repository (for example a path under the configured homelab root; \
-                     blank to disable backups)",
-                    None,
-                )?;
-                let candidate = candidate.trim();
-                if candidate.is_empty() {
-                    break String::new();
-                }
-                match hl_core::validation::validate_restic_repository(candidate) {
-                    Ok(()) => break candidate.to_owned(),
-                    Err(error) => prompt.message(&format!(
-                        "Invalid Restic repository: {error}. Use an absolute local path \
-                         or a local:, s3:, b2:, rest:, sftp:, rclone:, gs:, or azure: URI."
-                    ))?,
-                }
-            };
+            let repository = crate::commands::init::prompt_restic_repository(
+                layout,
+                prompt,
+                allow_external_restic,
+            )?;
             if repository.is_empty() {
                 return Ok(WizardEvent::AdminCredentials {
                     secrets,
@@ -143,7 +131,7 @@ pub async fn next_event(
                 });
             }
             crate::firewall::prepare_restic(prompt, &repository)?;
-            let password = prompt.password("Restic repository password")?;
+            let password = prompt.password("Restic repository password (input hidden)")?;
             secrets.insert("RESTIC_PASSWORD".to_owned(), password.to_string());
             return Ok(WizardEvent::AdminCredentials {
                 secrets,
@@ -151,10 +139,13 @@ pub async fn next_event(
             });
         }
         WizardStep::AccessEmails => {
+            prompt.message(
+                "Cloudflare Access allows these emails to reach control.<domain>. \
+                 Example: admin@example.com, ops@example.com.",
+            )?;
             let emails = loop {
                 let input = prompt.text(
-                    "Operator email addresses allowed to reach the admin console \
-                     (comma-separated; blank denies all console access until configured)",
+                    "Operator emails (comma-separated; blank denies access)",
                     None,
                 )?;
                 let mut parsed = Vec::new();
@@ -183,7 +174,7 @@ pub async fn next_event(
                          control.<domain> until emails are configured.",
                     )?;
                     if prompt.confirm(
-                        "Continue with an empty list? control.<domain> will deny all requests.",
+                        "Continue with no emails? control.<domain> will deny all requests.",
                     )? {
                         break Vec::new();
                     }
@@ -212,7 +203,7 @@ fn verify_prerequisites(prompt: &mut dyn Prompt) -> Result<bool> {
         if prompt.confirm(
             "Automatically install/update missing prerequisites and configure the homelab user?",
         )? {
-            auto_install(&status)?;
+            auto_install(&status, prompt)?;
             status = HostStatus::probe();
         }
     }

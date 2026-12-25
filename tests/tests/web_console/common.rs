@@ -6,12 +6,12 @@ use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::connect_info::ConnectInfo;
-use axum::http::{Request, StatusCode};
+use axum::http::{HeaderMap, Request, StatusCode};
 use hl_core::{
     BuildMode, Exposure, IngressConfig, Manifest, NodeConfig, PathLayout, RouteConfig, SourceType,
     StackConfig,
 };
-use homelab_d::{DaemonContext, DaemonResult, DeployOutcome, StackDeployer};
+use homelab_d::{DaemonContext, DaemonResult, DeployOutcome, StackDeployer, WebState};
 use homelab_tests::TestEnv;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -102,11 +102,14 @@ pub fn manifest() -> Manifest {
     }
 }
 
+/// Builds the console state every test app shares, with the fixed test
+/// bearer token.
+pub fn web_state(context: DaemonContext) -> Arc<WebState> {
+    Arc::new(WebState::with_token(Arc::new(context), "test-token"))
+}
+
 pub fn app(context: DaemonContext) -> Router {
-    homelab_d::web_router(Arc::new(homelab_d::WebState::with_token(
-        Arc::new(context),
-        "test-token",
-    )))
+    homelab_d::web_router(web_state(context))
 }
 
 pub fn request(
@@ -147,12 +150,70 @@ pub fn request_from(
     }
 }
 
+/// Builds a request carrying arbitrary extra headers, such as a session
+/// cookie or `X-Forwarded-Proto`, with no bearer token and no body.
+pub fn request_with_headers(
+    method: &str,
+    uri: &str,
+    headers: &[(&str, String)],
+) -> Result<Request<Body>> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .extension(ConnectInfo(std::net::SocketAddr::from((
+            [127, 0, 0, 1],
+            40000,
+        ))));
+    for (name, value) in headers {
+        builder = builder.header(*name, value.clone());
+    }
+    Ok(builder.body(Body::empty())?)
+}
+
 pub async fn call(app: &Router, request: Request<Body>) -> Result<(StatusCode, Value)> {
     let response = app.clone().oneshot(request).await?;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
     let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     Ok((status, value))
+}
+
+/// Calls the app and returns the status, JSON body, and response headers.
+pub async fn call_headers(
+    app: &Router,
+    request: Request<Body>,
+) -> Result<(StatusCode, Value, HeaderMap)> {
+    let response = app.clone().oneshot(request).await?;
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
+    let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    Ok((status, value, headers))
+}
+
+/// Extracts the `Set-Cookie` value from a response, or an empty string.
+pub fn set_cookie(headers: &HeaderMap) -> String {
+    headers
+        .get("set-cookie")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .unwrap_or_default()
+}
+
+/// Extracts the opaque token from a `hl-session` `Set-Cookie` value.
+pub fn session_token(cookie: &str) -> String {
+    cookie
+        .split('=')
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .unwrap_or("")
+        .trim()
+        .to_owned()
+}
+
+/// Builds a `Cookie` request header for the given session token.
+pub fn cookie_header(token: &str) -> String {
+    format!("hl-session={token}")
 }
 
 pub fn context(env: &TestEnv, deployer: Arc<ImageDeployer>) -> Result<DaemonContext> {

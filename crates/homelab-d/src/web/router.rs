@@ -7,19 +7,23 @@ use axum::middleware;
 use axum::routing::{get, post};
 
 use super::{
-    WebState, apply, authorize, backup, doctor, health, journal, lifecycle, logs, os_updates, plan,
-    presets, restore, rollback, routes, secrets, stacks, status, structured, update, wizard,
+    WebState, apply, auth, authorize, backup, doctor, health, journal, lifecycle, logs, os_updates,
+    plan, presets, restore, rollback, routes, secrets, stacks, status, structured, update, wizard,
 };
 
 pub fn build(state: Arc<WebState>) -> Router {
     let api = Router::new()
+        .route("/api/auth/session", get(auth::session))
         .route("/api/wizard", post(wizard::start))
         .route("/api/wizard/pending", get(wizard::pending))
+        .route("/api/wizard/pending/discard", post(wizard::discard_pending))
         .route("/api/wizard/resume", post(wizard::resume))
         .route("/api/wizard/{id}", get(wizard::inspect_session))
         .route("/api/wizard/{flow}/step", post(wizard::submit))
         .route("/api/wizard/{id}/commit", post(wizard::commit))
         .route("/api/wizard/{id}/abort", post(wizard::abort))
+        // Contract alias: discarding an active session is the abort flow.
+        .route("/api/wizard/{id}/discard", post(wizard::abort))
         .route("/api/wizard/{id}/tunnels", get(wizard::tunnel_list))
         .route("/api/stacks", get(stacks::list))
         .route("/api/stacks/{stack}/remove", post(stacks::remove))
@@ -48,8 +52,18 @@ pub fn build(state: Arc<WebState>) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), authorize))
         .layer(middleware::from_fn(structured::structured_errors));
 
+    // Login and logout manage the session cookie itself, so both must run
+    // outside the `authorize` guard they are meant to satisfy. The CSRF
+    // origin verdict inside both handlers keeps a cross site request from
+    // planting or clearing a cookie in the victim's browser.
+    let login = Router::new()
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/logout", post(auth::logout))
+        .layer(middleware::from_fn(structured::structured_errors));
+
     Router::new()
         .route("/healthz", get(health::handle))
+        .merge(login)
         .merge(api)
         .with_state(state)
         .merge(hl_web::router())

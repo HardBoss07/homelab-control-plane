@@ -4,9 +4,6 @@ use hl_core::Manifest;
 
 use crate::context::DaemonContext;
 
-/// Container name created by the `core-ingress` Compose project.
-pub const CLOUDFLARED_CONTAINER: &str = "core-ingress-cloudflared-1";
-
 /// Recreates cloudflared after its local configuration changed.
 ///
 /// Prefers the installed Compose file so the homelab uid/gid mapping is
@@ -14,6 +11,7 @@ pub const CLOUDFLARED_CONTAINER: &str = "core-ingress-cloudflared-1";
 /// A missing or stopped container is not a reconciliation failure: the daemon
 /// may start before core ingress, and the next pass retries the restart.
 pub async fn reload(context: &DaemonContext, manifest: &Manifest) {
+    let container = hl_core::core_ingress_container_name(hl_core::CORE_INGRESS_CLOUDFLARED_SERVICE);
     let compose = context
         .layout()
         .root()
@@ -31,17 +29,14 @@ pub async fn reload(context: &DaemonContext, manifest: &Manifest) {
             .env("HOMELAB_UID", uid.to_string())
             .env("HOMELAB_GID", gid.to_string());
     } else {
-        command.args(["restart", CLOUDFLARED_CONTAINER]);
+        command.args(["restart", container.as_str()]);
     }
     match command.output().await {
         Ok(output) if output.status.success() => {
-            tracing::info!(
-                container = CLOUDFLARED_CONTAINER,
-                "reloaded cloudflared configuration"
-            );
+            tracing::info!(container = %container, "reloaded cloudflared configuration");
         }
         Ok(output) => tracing::warn!(
-            container = CLOUDFLARED_CONTAINER,
+            container = %container,
             stderr = %String::from_utf8_lossy(&output.stderr).trim(),
             "cloudflared reload failed"
         ),

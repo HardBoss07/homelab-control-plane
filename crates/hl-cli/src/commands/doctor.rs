@@ -1,6 +1,7 @@
 //! `hl-cli doctor`: read-only host, secret, and endpoint readiness checks.
 
 pub mod checks;
+pub mod host;
 mod probe;
 pub mod webhook_test;
 
@@ -46,7 +47,15 @@ pub fn run(layout: &PathLayout, options: &DoctorOptions) -> Result<()> {
     {
         bail!("doctor found one or more failing checks");
     }
-    println!("doctor: all checks passed");
+    let warnings = report
+        .iter()
+        .filter(|check| check.status == checks::CheckStatus::Warn)
+        .count();
+    if warnings > 0 {
+        println!("doctor: completed with {warnings} warning(s)");
+    } else {
+        println!("doctor: all checks passed");
+    }
     Ok(())
 }
 
@@ -58,6 +67,8 @@ pub fn collect_checks(layout: &PathLayout, options: &DoctorOptions) -> Vec<Check
         checks::check_daemon_binary(std::path::Path::new(checks::DAEMON_BINARY)),
         checks::check_identity(layout),
         checks::check_vault(layout),
+        host::check_quic_rmem(),
+        host::check_dns_resolution(layout),
         checks::check_health(&options.health_addr),
         checks::check_internal_health(&options.internal_addr),
         checks::check_webhook_reachable(&options.webhook_addr),

@@ -13,15 +13,12 @@
     "secrets",
     "routes",
     "volumes",
+    "backup hook",
     "update",
     "actions",
   ];
   const PRESET_COLUMNS = [
-    "name",
-    "image",
-    "services",
-    "secrets",
-    "backup hook",
+    "name", "image", "services", "secrets", "backup hook",
   ];
 
   window.hlStacks = function (hl) {
@@ -30,15 +27,9 @@
     const presetBox = document.getElementById("presets-table");
     const passwordOutput = document.getElementById("password-output");
 
-    document
-      .getElementById("load-stacks")
-      .addEventListener("click", loadStacks);
-    document
-      .getElementById("load-presets")
-      .addEventListener("click", loadPresets);
-    document
-      .getElementById("generate-password")
-      .addEventListener("click", generatePassword);
+    hl.wire("load-stacks", loadStacks);
+    hl.wire("load-presets", loadPresets);
+    hl.wire("generate-password", generatePassword);
     hl.registerRefresher("stacks", refreshAll);
 
     async function refreshAll() {
@@ -46,9 +37,11 @@
     }
 
     async function loadStacks() {
+      note(tableBox, "Loading stacks...");
       try {
         const value = await hl.api("/api/stacks");
         const stacks = value.stacks || [];
+        if (!stacks.length) return note(tableBox, "No stacks configured.");
         const node = hl.el("table", "data-table");
         node.appendChild(headRow(STACK_COLUMNS));
         const body = hl.el("tbody");
@@ -57,6 +50,7 @@
         tableBox.replaceChildren(node);
         hl.notify(stacks.length + " stack(s) listed.", true);
       } catch (error) {
+        note(tableBox, "Stacks failed to load.");
         hl.notifyError(error);
       }
     }
@@ -67,6 +61,11 @@
       for (const column of columns) cells.appendChild(hl.el("th", "", column));
       row.appendChild(cells);
       return row;
+    }
+
+    // Muted placeholder for a table box: loading, empty, or failed states.
+    function note(box, text) {
+      box.replaceChildren(hl.el("p", "muted", text));
     }
 
     function stackRow(stack) {
@@ -80,6 +79,7 @@
         (stack.secret_keys || []).join(", "),
         stack.route_count,
         stack.volume_count,
+        backupHookText(stack),
         stack.update_mode,
       ];
       for (const text of values)
@@ -93,72 +93,73 @@
       return row;
     }
 
+    // Only the manifest hook runs; a preset-only hook is shown as reference.
+    function backupHookText(stack) {
+      if (stack.backup_hook) return stack.backup_hook;
+      if (stack.preset_backup_hook)
+        return stack.preset_backup_hook + " (preset, not run)";
+      return null;
+    }
+
     function actionButton(stack, action) {
       const button = hl.el("button", action === "stop" ? "danger" : "", action);
       button.type = "button";
-      button.addEventListener("click", async () => {
-        try {
+      button.addEventListener("click", () =>
+        hl.withBusy(button, async () => {
           const value = await hl.api(
             "/api/stacks/" + encodeURIComponent(stack) + "/" + action,
             { method: "POST" },
           );
           hl.notify("Stack " + value.stack + " " + value.action + ".", true);
-        } catch (error) {
-          hl.notifyError(error);
-        }
-      });
+        }),
+      );
       return button;
     }
 
     function updateButton(stack) {
       const button = hl.el("button", "", "update image");
       button.type = "button";
-      button.addEventListener("click", async () => {
-        const values = await hl.confirmDialog({
-          title: "Update image for " + stack,
-          message:
-            "This redeploys the stack at its pinned digest and runs the pre-update backup when configured. A current 6-digit TOTP code is required.",
-          fields: [{ name: "code", label: "TOTP code", totp: true }],
-        });
-        if (!values) return;
-        try {
+      button.addEventListener("click", () =>
+        hl.withBusy(button, async () => {
+          const values = await hl.confirmDialog({
+            title: "Update image for " + stack,
+            message:
+              "This redeploys the stack at its pinned digest and runs the pre-update backup when configured. A current 6-digit TOTP code is required.",
+            fields: [{ name: "code", label: "TOTP code", totp: true }],
+          });
+          if (!values) return;
           const value = await hl.api(
             "/api/update/" + encodeURIComponent(stack),
-            {
-              method: "POST",
-              body: JSON.stringify({ code: values.code }),
-            },
+            { method: "POST", body: JSON.stringify({ code: values.code }) },
           );
           const label = value.changed
             ? "updated to " + value.digest
             : "already current";
           hl.notify("Stack " + value.stack + " " + label + ".", true);
-        } catch (error) {
-          hl.notifyError(error);
-        }
-      });
+        }),
+      );
       return button;
     }
 
     function removeButton(stack) {
       const button = hl.el("button", "danger", "remove");
       button.type = "button";
-      button.addEventListener("click", async () => {
-        const values = await hl.confirmDialog({
-          title: "Remove stack " + stack,
-          message:
-            "This stops every container of the stack, deletes it from the manifest, and removes its scoped .env file.",
-          fields: [
-            {
-              name: "confirm",
-              label: "Type the stack name exactly",
-              require: stack,
-            },
-            { name: "code", label: "TOTP code", totp: true },
-          ],
-        });
-        if (!values) return;
-        try {
+      button.addEventListener("click", () =>
+        hl.withBusy(button, async () => {
+          const values = await hl.confirmDialog({
+            title: "Remove stack " + stack,
+            message:
+              "This stops every container of the stack, deletes it from the manifest, and removes its scoped .env file.",
+            fields: [
+              {
+                name: "confirm",
+                label: "Type the stack name exactly",
+                require: stack,
+              },
+              { name: "code", label: "TOTP code", totp: true },
+            ],
+          });
+          if (!values) return;
           const value = await hl.api(
             "/api/stacks/" + encodeURIComponent(stack) + "/remove",
             {
@@ -171,10 +172,8 @@
           );
           hl.notify("Stack " + value.stack + " removed.", true);
           refreshAll();
-        } catch (error) {
-          hl.notifyError(error);
-        }
-      });
+        }),
+      );
       return button;
     }
 

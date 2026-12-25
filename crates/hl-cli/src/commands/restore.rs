@@ -31,16 +31,16 @@ pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt, inputs: &RestoreInputs)
     }
     let passphrase = read_secret(
         inputs.passphrase_file.as_deref(),
-        "Recovery bundle passphrase",
+        "Recovery bundle passphrase (input hidden)",
         prompt,
     )?;
     let code = match inputs.totp_file.as_deref() {
         Some(path) => read_trimmed(path)?,
-        None => prompt.text("Current TOTP code", None)?,
+        None => prompt.text("Current 6-digit TOTP code (for example 123456)", None)?,
     };
     let secret_key = read_secret(
         inputs.identity_file.as_deref(),
-        "age identity secret key from your offline backup",
+        "Age identity secret key (AGE-SECRET-KEY-1...)",
         prompt,
     )?;
     let identity = VaultIdentity::from_secret_key(secret_key.trim())

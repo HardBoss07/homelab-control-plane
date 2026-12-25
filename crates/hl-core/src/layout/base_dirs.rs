@@ -1,12 +1,18 @@
 use std::fs;
+use std::path::Path;
 
 use crate::error::{CoreError, CoreResult};
+use crate::ownership::handoff_owner;
 
 use super::PathLayout;
 use super::SECRETS_DIR_MODE;
 
 impl PathLayout {
     /// Creates all top-level control plane directories and enforces `0700` on `secrets/`.
+    ///
+    /// Root-invoked runs hand every directory, including the root itself and
+    /// any intermediate directories inside the root, to the `homelab` service
+    /// account so the daemon keeps write access to its own tree.
     pub fn ensure_base_dirs(&self) -> CoreResult<()> {
         let dirs = [
             self.config_dir(),
@@ -25,8 +31,11 @@ impl PathLayout {
             self.staging_dir(),
         ];
 
-        for dir in dirs {
-            fs::create_dir_all(&dir).map_err(|source| CoreError::Io { path: dir, source })?;
+        for dir in &dirs {
+            fs::create_dir_all(dir).map_err(|source| CoreError::Io {
+                path: dir.clone(),
+                source,
+            })?;
         }
 
         use std::os::unix::fs::PermissionsExt;
@@ -57,6 +66,39 @@ impl PathLayout {
             source,
         })?;
 
+        if let Some((uid, gid)) = handoff_owner()? {
+            for dir in dirs {
+                chown_inside(&dir, self.root(), uid, gid)?;
+            }
+            std::os::unix::fs::chown(self.root(), Some(uid), Some(gid)).map_err(|source| {
+                CoreError::Io {
+                    path: self.root().to_path_buf(),
+                    source,
+                }
+            })?;
+        }
+
         Ok(())
     }
+}
+
+/// Re-owns `path` and every ancestor up to and including `stop`.
+fn chown_inside(path: &Path, stop: &Path, uid: u32, gid: u32) -> CoreResult<()> {
+    let mut current = path.to_path_buf();
+    loop {
+        std::os::unix::fs::chown(&current, Some(uid), Some(gid)).map_err(|source| {
+            CoreError::Io {
+                path: current.clone(),
+                source,
+            }
+        })?;
+        if current == stop {
+            break;
+        }
+        match current.parent() {
+            Some(parent) => current = parent.to_path_buf(),
+            None => break,
+        }
+    }
+    Ok(())
 }

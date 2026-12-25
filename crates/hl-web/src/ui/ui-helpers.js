@@ -1,7 +1,8 @@
 // Shared action helpers attached to hlCore after helpers.js and before the
-// panel modules run: busy-guarded action execution, required stack selection,
-// and the backup summary formatter shared by the panels and status quick
-// actions. Panels build the DOM with textContent only.
+// panel modules run: busy-guarded action execution, busy-guarded button
+// wiring, required stack selection, and the backup summary formatter shared
+// by the panels and status quick actions. Panels build the DOM with
+// textContent only.
 
 (function () {
   const BACKUP_DEFAULT_ACTOR = "web";
@@ -21,6 +22,13 @@
     } finally {
       hl.setBusy(button, false);
     }
+  }
+
+  // Wires a button id to its handler through the busy guard, so the button
+  // stays disabled and aria-busy while its request is in flight.
+  function wireButton(hl, id, fn) {
+    const button = document.getElementById(id);
+    button.addEventListener("click", () => withBusy(hl, button, fn));
   }
 
   // Reads a required stack select, throwing the same validation error shape
@@ -49,6 +57,9 @@
   window.hlUiHelpers = function (hl) {
     hl.withBusy = function (button, action) {
       return withBusy(hl, button, action);
+    };
+    hl.wire = function (id, fn) {
+      wireButton(hl, id, fn);
     };
     hl.requireSelectedStack = function (selectId, field, message) {
       return requireSelectedStack(hl, selectId, field, message);

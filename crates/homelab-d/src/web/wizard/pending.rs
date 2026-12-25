@@ -1,4 +1,5 @@
-//! Listing and resuming wizard transactions interrupted by a daemon restart.
+//! Listing, resuming, and discarding wizard transactions interrupted by a
+//! daemon restart.
 
 use std::sync::Arc;
 
@@ -7,6 +8,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hl_core::PathLayout;
 use hl_wizard::WizardEngine;
+use hl_wizard::WizardStep;
 use hl_wizard::journal::PendingTransaction;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,9 +24,13 @@ pub struct ResumeRequest {
 }
 
 /// Lists wizard transactions interrupted by a daemon restart so the console
-/// can offer Resume or Discard, mirroring the `hl-cli` startup scan.
+/// can offer Resume or Discard, mirroring the `hl-cli` startup scan. The
+/// journal scan also returns the session the operator is running right now,
+/// so the in-memory map supplies the `active` marker.
 pub(crate) async fn pending(State(state): State<Arc<WebState>>) -> Result<Json<Value>, ApiError> {
     let pending = list_pending(state.layout()).await?;
+    let mut guard = state.wizards.lock().await;
+    let now = now_unix();
     let entries: Vec<Value> = pending
         .iter()
         .map(|entry| {
@@ -33,6 +39,8 @@ pub(crate) async fn pending(State(state): State<Arc<WebState>>) -> Result<Json<V
                 "created_at": entry.session.created_at,
                 "next_step": entry.session.next_step,
                 "flow": entry.session.flow_label(),
+                "active": guard.contains(&entry.session.id, now),
+                "label": entry.session.current_step().map(WizardStep::label),
             })
         })
         .collect();
@@ -90,6 +98,62 @@ pub(crate) async fn resume(
     };
     outcome?;
     Ok(Json(value))
+}
+
+/// Request body for discarding an interrupted wizard transaction.
+#[derive(Debug, Deserialize)]
+pub struct DiscardRequest {
+    id: String,
+}
+
+/// Discards the journal of an interrupted transaction so the console can
+/// clear a stale session, mirroring the `hl-cli` Discard option. Active
+/// sessions keep their journal until abort or commit and must go through
+/// `POST /api/wizard/{id}/discard` instead.
+pub(crate) async fn discard_pending(
+    State(state): State<Arc<WebState>>,
+    Json(body): Json<DiscardRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let id = body.id.trim().to_owned();
+    if !is_safe_session_id(&id) {
+        return Err(ApiError::validation(
+            "id",
+            "session ids contain only letters, digits, dashes, and underscores",
+        ));
+    }
+    // Fail fast on a live session: discarding its journal out from under
+    // the running engine would strand the operator mid-flow.
+    if state.wizards.lock().await.contains(&id, now_unix()) {
+        return Err(ApiError::conflict(
+            "wizard_session_active",
+            format!("wizard session '{id}' is active; abort it instead of discarding"),
+        ));
+    }
+    let pending = list_pending(state.layout()).await?;
+    let entry = pending
+        .iter()
+        .find(|entry| entry.session.id == id)
+        .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not pending")))?;
+    // Only the journal path discovered by the scan is ever deleted, and the
+    // id must equal the session parsed from that file, so a crafted id
+    // cannot reach outside the transactions directory.
+    let path = entry.path.clone();
+    tokio::task::spawn_blocking(move || hl_wizard::journal::discard_transaction(&path))
+        .await
+        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+        .map_err(ApiError::from)?;
+    Ok(Json(json!({ "session_id": id, "discarded": true })))
+}
+
+/// Rejects ids that could escape the transactions directory. Real ids are
+/// `web-<32 lowercase hex>`; the whitelist is defense in depth because
+/// deletion always uses a journal-discovered path.
+fn is_safe_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        })
 }
 
 /// Reads the pending-transaction journal without blocking the runtime.

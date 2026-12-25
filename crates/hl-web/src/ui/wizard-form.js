@@ -1,4 +1,5 @@
-// Guided wizard form half: builds fields, wires tunnel mode selection, and renders special steps.
+// Guided wizard form half: builds fields, wires tunnel mode selection, and
+// delegates special-case step rendering to the wizard-special module.
 
 (function () {
   const data = window.hlWizardData;
@@ -10,6 +11,7 @@
     flow: null,
     currentStep: null,
     details: {},
+    presetName: null,
   };
 
   window.hlWizardForm = function (hl) {
@@ -28,18 +30,37 @@
       // Clear the fields before any special-case renderer runs, otherwise
       // replaceChildren() would wipe the output the renderer just appended.
       fields.replaceChildren();
-      // Never dump raw secret-bearing step JSON; sanitized renderers use textContent.
-      if (state.currentStep === "totp-enrollment") {
+      const renderer = window.hlWizardSpecial.renderers[state.currentStep];
+      const debug = document.getElementById("wizard-debug");
+      const debugJson = document.getElementById("wizard-debug-json");
+      const secretStep =
+        state.currentStep === "totp-enrollment" ||
+        state.currentStep === "master-key-backup" ||
+        state.currentStep === "admin-credentials";
+      if (secretStep) {
+        // Secret-bearing steps never leave the sanitized output, raw JSON,
+        // or debug panel populated; the renderers build output with
+        // textContent only.
         hl.print("wizard-output", "");
-        renderTotpEnrollment();
-      } else if (state.currentStep === "master-key-backup") {
-        hl.print("wizard-output", "");
-        renderMasterKeyBackup();
-      } else if (state.currentStep === "admin-credentials") {
-        hl.print("wizard-output", "");
-        renderAdminCredentials();
+        debugJson.textContent = "";
+        debug.classList.add("hidden");
+        if (renderer) renderer(fields, state.details);
       } else {
-        hl.print("wizard-output", value);
+        hl.print(
+          "wizard-output",
+          value.complete
+            ? "Every step is complete. Commit the session to apply it."
+            : "Current step: " +
+                (state.currentStep || "ready") +
+                ". Fill the fields below, then submit the step.",
+        );
+        // The raw step payload stays available for debugging, but only
+        // inside the collapsed panel instead of the primary output.
+        debugJson.textContent = JSON.stringify(value, null, 2);
+        debug.classList.remove("hidden");
+        // Additive special renderers, such as the backup-hook preset fill
+        // button, run alongside the normal output and debug payload.
+        if (renderer) renderer(fields, state.details);
       }
       const specs = data.FIELDS[state.currentStep] || [];
       if (!specs.length && !state.currentStep) {
@@ -53,6 +74,8 @@
       }
       for (const spec of specs) fields.appendChild(field(spec));
       if (state.currentStep === "tunnel-setup") attachTunnelModeSelect();
+      if (state.currentStep === "source-selection")
+        window.hlWizardSource.attach(hl, fields);
       document
         .getElementById("submit-step")
         .classList.toggle("hidden", !state.currentStep);
@@ -84,14 +107,22 @@
             select.dataset.name = "tunnel_id";
             const tunnels = value.tunnels || [];
             if (!tunnels.length) {
-              const empty = hl.el("option", "", "No active tunnels are available");
+              const empty = hl.el(
+                "option",
+                "",
+                "No active tunnels are available",
+              );
               empty.value = "";
               empty.disabled = true;
               empty.selected = true;
               select.appendChild(empty);
             }
             for (const tunnel of tunnels) {
-              const option = hl.el("option", "", tunnel.name + " (" + tunnel.id + ")");
+              const option = hl.el(
+                "option",
+                "",
+                tunnel.name + " (" + tunnel.id + ")",
+              );
               option.value = tunnel.id;
               select.appendChild(option);
             }
@@ -109,99 +140,27 @@
       });
     }
 
-    function renderTotpEnrollment() {
-      fields.appendChild(
-        hl.el(
-          "p",
-          "muted",
-          "Scan this QR code or enter the otpauth URI in your authenticator app, save the seed, then confirm.",
-        ),
-      );
-      if (state.details.qr_ascii)
-        fields.appendChild(hl.el("pre", "", state.details.qr_ascii));
-      if (state.details.otpauth_uri)
-        fields.appendChild(hl.el("pre", "", state.details.otpauth_uri));
-    }
-
-    function renderMasterKeyBackup() {
-      fields.appendChild(
-        hl.el(
-          "p",
-          "muted",
-          "Back up both values below before confirming. Scan the QR codes or copy the text into a password manager or an offline safe.",
-        ),
-      );
-      if (state.details.secret_key) {
-        fields.appendChild(
-          hl.el("p", "", "Master age secret key (shown once, store it now):"),
-        );
-        fields.appendChild(hl.el("pre", "", state.details.secret_key));
-      }
-      if (state.details.qr_ascii)
-        fields.appendChild(hl.el("pre", "", state.details.qr_ascii));
-      if (state.details.recipient_string) {
-        fields.appendChild(
-          hl.el("p", "", "Master age public recipient:"),
-        );
-        fields.appendChild(hl.el("pre", "", state.details.recipient_string));
-      }
-      if (state.details.recipient_qr_ascii)
-        fields.appendChild(hl.el("pre", "", state.details.recipient_qr_ascii));
-    }
-
-    function renderAdminCredentials() {
-      fields.appendChild(
-        hl.el(
-          "p",
-          "muted",
-          "The daemon generated both admin secrets for this session. Copy each one into your password manager; the same values stay available until you commit or abort and are never written to the journal or logs.",
-        ),
-      );
-      if (state.details.web_api_token) {
-        fields.appendChild(
-          hl.el("p", "", "WEB_API_TOKEN (generated for this session):"),
-        );
-        fields.appendChild(hl.el("pre", "", state.details.web_api_token));
-      }
-      if (state.details.github_webhook_secret) {
-        fields.appendChild(
-          hl.el("p", "", "GITHUB_WEBHOOK_SECRET (generated for this session):"),
-        );
-        fields.appendChild(
-          hl.el("pre", "", state.details.github_webhook_secret),
-        );
-      }
-      const prep = state.details.restic_host_prep || {};
-      if (prep.note) fields.appendChild(hl.el("p", "muted", prep.note));
-      if (prep.managed_root && prep.dropin_path)
-        fields.appendChild(
-          hl.el(
-            "p",
-            "muted",
-            "A repository outside " +
-              prep.managed_root +
-              " needs a systemd write-access drop-in (" +
-              prep.dropin_path +
-              ") and a systemd reload.",
-          ),
-        );
-    }
-
     function field(spec) {
       const wrapper = hl.el("div", "field");
-      wrapper.appendChild(hl.el("label", "", spec.label));
+      const label = hl.el("label", "", spec.label);
+      wrapper.appendChild(label);
+      if (spec.required) label.appendChild(hl.el("span", "req", "*"));
       if (spec.type === "lines") {
         const area = hl.el("textarea");
         area.dataset.name = spec.name;
         area.rows = data.TEXTAREA_ROWS;
         area.maxLength = data.MAX_LINES * data.MAX_LINE_LENGTH;
+        if (spec.placeholder) area.placeholder = spec.placeholder;
         wrapper.appendChild(area);
       } else if (spec.type === "select") {
         const select = hl.el("select");
         select.dataset.name = spec.name;
         for (const option of spec.options) {
-          const node = hl.el("option", "", option);
-          node.value = option;
+          const [value, text] = Array.isArray(option)
+            ? option
+            : [option, option];
+          const node = hl.el("option", "", text);
+          node.value = value;
           select.appendChild(node);
         }
         wrapper.appendChild(select);
@@ -210,14 +169,14 @@
         const services =
           (state.details.discovered && state.details.discovered.services) || [];
         for (const service of services) {
-          const label = hl.el("label");
+          const row = hl.el("label");
           const box = hl.el("input");
           box.type = "checkbox";
           box.dataset.name = spec.name;
           box.value = service.name;
-          label.appendChild(box);
-          label.appendChild(document.createTextNode(service.name));
-          group.appendChild(label);
+          row.appendChild(box);
+          row.appendChild(document.createTextNode(service.name));
+          group.appendChild(row);
         }
         wrapper.appendChild(group);
       } else if (spec.type === "checkbox") {
@@ -236,11 +195,30 @@
         input.dataset.name = spec.name;
         if (spec.class) input.classList.add(spec.class);
         if (spec.inputMode) input.inputMode = spec.inputMode;
+        if (spec.placeholder) input.placeholder = spec.placeholder;
         if (spec.class === "totp") input.maxLength = TOTP_CODE_LENGTH;
-        if (spec.value) input.value = spec.value;
+        if (spec.type === "number" && spec.prefill === "first-port") {
+          const discovered = firstDiscoveredPort();
+          if (discovered) input.value = discovered;
+        } else if (spec.value) {
+          input.value = String(spec.value);
+        }
         wrapper.appendChild(input);
       }
+      if (spec.hint) wrapper.appendChild(hl.el("div", "hint", spec.hint));
       return wrapper;
+    }
+
+    // Mirrors hl_wizard's all_ports(): the smallest discovered container
+    // port, deduplicated across services, used to prefill the port field.
+    function firstDiscoveredPort() {
+      const services =
+        (state.details.discovered && state.details.discovered.services) || [];
+      const ports = [];
+      for (const service of services) {
+        for (const port of service.ports || []) ports.push(port);
+      }
+      return ports.length ? String(Math.min(...new Set(ports))) : "";
     }
 
     // Expose the render entry point to the session module.

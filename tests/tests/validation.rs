@@ -2,9 +2,9 @@
 
 use anyhow::Result;
 use hl_core::validation::{
-    MAX_LABEL_LEN, validate_cgnat_ip, validate_cron, validate_email, validate_git_https_url,
-    validate_hostname, validate_port, validate_socket_addr, validate_stack_name,
-    validate_volume_path,
+    MAX_LABEL_LEN, ResticRootIssue, validate_cgnat_ip, validate_cron, validate_email,
+    validate_git_https_url, validate_hostname, validate_port, validate_restic_root,
+    validate_socket_addr, validate_stack_name, validate_volume_path,
 };
 
 #[test]
@@ -65,6 +65,75 @@ fn cgnat_ports_and_emails_are_bounded() -> Result<()> {
         assert!(validate_email(bad).is_err(), "{bad} must be rejected");
     }
     Ok(())
+}
+
+#[test]
+fn restic_root_classification_accepts_managed_and_remote_targets() {
+    for valid in [
+        "/srv/homelab/backups",
+        "/srv/homelab/backups/",
+        "/srv/homelab/backups/restic",
+        "local:/srv/homelab/backups/restic",
+        "s3:bucket/path",
+        "b2:bucket",
+        "sftp:user@host/path",
+        "rest:https://backup.example.com/repo",
+        "LOCAL:/srv/homelab/backups/restic",
+    ] {
+        assert_eq!(
+            validate_restic_root(valid),
+            None,
+            "{valid} must be accepted"
+        );
+    }
+
+    for relative in [
+        "",
+        "   ",
+        "yes",
+        "./backups",
+        "../backups",
+        "backups/restic",
+        "~/backups",
+        "local:relative",
+        "LOCAL:relative",
+    ] {
+        assert_eq!(
+            validate_restic_root(relative),
+            Some(ResticRootIssue::Relative),
+            "{relative} must be reported as relative"
+        );
+    }
+
+    for typo in [
+        "/svr/homelab/backups/",
+        "/svr/homelab/backups/restic",
+        "local:/svr/homelab/backups/",
+        "/srv/homelab/backup/restic",
+    ] {
+        assert_eq!(
+            validate_restic_root(typo),
+            Some(ResticRootIssue::RootTypo),
+            "{typo} must be reported as a root typo"
+        );
+    }
+
+    for outside in [
+        "/srv/homelab/data",
+        "/srv/homelab/data/restic",
+        "/srv/homelab/staging",
+        "/srv/homelab/backups-other",
+        "/srv/homelab/backups-other/restic",
+        "/srv/homelab/backups/../data",
+        "/mnt/usb/backups",
+        "local:/mnt/usb/backups",
+    ] {
+        assert_eq!(
+            validate_restic_root(outside),
+            Some(ResticRootIssue::OutsideRoot),
+            "{outside} must be reported as outside the managed root"
+        );
+    }
 }
 
 #[test]

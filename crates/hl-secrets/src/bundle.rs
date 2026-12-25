@@ -5,7 +5,7 @@ mod staging;
 use std::fs;
 use std::path::Path;
 
-use hl_core::{PathLayout, atomic_write_secret};
+use hl_core::{PathLayout, atomic_write_secret_unmanaged};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -37,7 +37,9 @@ pub fn export_recovery_bundle(
     let entries = collect_entries(layout)?;
     let archive = Archive::new(entries).to_bytes(&bundle_key(passphrase))?;
     let ciphertext = encrypt_with_passphrase(passphrase, &archive)?;
-    atomic_write_secret(output, &ciphertext).map_err(secrets_io)
+    // The operator chooses the destination, so the bundle keeps the creating
+    // user's ownership instead of the in-root service handoff.
+    atomic_write_secret_unmanaged(output, &ciphertext).map_err(secrets_io)
 }
 
 /// Imports a passphrase-encrypted recovery bundle after verifying a TOTP code.

@@ -20,9 +20,10 @@ pub async fn drive(
     layout: &PathLayout,
     prompt: &mut dyn PromptLike,
     vault: Option<&VaultData>,
+    allow_external_restic: bool,
 ) -> Result<()> {
     while let Some(step) = engine.session().current_step() {
-        let event = next_event(engine, step, layout, prompt).await?;
+        let event = next_event(engine, step, layout, prompt, allow_external_restic).await?;
         let outcome = engine.apply(event, vault)?;
         if outcome == StepOutcome::NeedsCloudflareCredentials {
             let secrets = collect_cloudflare(prompt)?;
@@ -46,6 +47,7 @@ async fn next_event(
     step: WizardStep,
     layout: &PathLayout,
     prompt: &mut dyn PromptLike,
+    allow_external_restic: bool,
 ) -> Result<WizardEvent> {
     if let Some(data) = engine.session().add_stack_data() {
         return add::next_event(step, data, layout, prompt);
@@ -54,7 +56,7 @@ async fn next_event(
         .session()
         .node_data()
         .ok_or_else(|| anyhow::anyhow!("node initialization data is missing"))?;
-    init::next_event(step, prompt, layout, data).await
+    init::next_event(step, prompt, layout, data, allow_external_restic).await
 }
 
 fn collect_cloudflare(prompt: &mut dyn PromptLike) -> Result<BTreeMap<String, String>> {
@@ -64,7 +66,8 @@ fn collect_cloudflare(prompt: &mut dyn PromptLike) -> Result<BTreeMap<String, St
     )?;
     let mut secrets = BTreeMap::new();
     for key in REQUIRED_CLOUDFLARE_KEYS {
-        let value = prompt.password(key)?;
+        let label = tunnel::cloudflare_prompt_label(key);
+        let value = prompt.password(&label)?;
         secrets.insert(key.to_owned(), value.to_string());
     }
     Ok(secrets)

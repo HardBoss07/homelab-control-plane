@@ -2,6 +2,7 @@ pub mod add;
 pub mod apply;
 pub mod backup;
 pub mod doctor;
+pub mod ingress_sync;
 pub mod init;
 pub mod plan;
 pub mod restore;

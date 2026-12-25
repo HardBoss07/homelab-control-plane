@@ -1,20 +1,28 @@
 /* Console base layer: page skeleton, headings, labels, and the shared form
-controls. Panel component rules live in styles-components.css, which loads
-after this file so component overrides win. */
+controls. Design tokens live in styles-tokens.css, which loads before this
+file, and panel component rules live in styles-components.css, which loads
+after it so component overrides win. */
 
-:root {
-  color-scheme: dark;
-}
 body {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  background: #101418;
-  color: #d5dde5;
+  font-family: var(--ds-font-body);
+  background: var(--ds-bg-page);
+  color: var(--ds-text-primary);
+}
+/* Headline contract: display face, no uppercase, tight tracking, 600. */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--ds-font-display);
+  text-transform: none;
+  letter-spacing: -0.01em;
+  font-weight: 600;
 }
 header {
   padding: 16px 20px;
-  background: #161d24;
-  border-bottom: 1px solid #26313c;
+  background: var(--ds-bg-surface);
+  border-bottom: 1px solid var(--ds-border);
   display: flex;
   gap: 12px;
   align-items: center;
@@ -27,27 +35,29 @@ header h1 {
 main {
   padding: 20px;
   display: grid;
-  gap: 20px;
+  gap: 24px;
   max-width: 1100px;
 }
+/* Bento cell contract: every view section is one graphite cell with a
+1px edge, the 18px card radius, and generous gaps between cells. */
 section {
-  background: #161d24;
-  border: 1px solid #26313c;
-  border-radius: 8px;
-  padding: 16px;
+  background: var(--ds-bg-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-card-radius);
+  padding: 20px;
+  box-shadow: var(--ds-comp-shadow);
+  transition: var(--ds-transition);
 }
 h2 {
   font-size: 14px;
   margin: 0 0 12px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: #8fb4d8;
+  color: var(--ds-text-secondary);
 }
 label {
   display: block;
   font-size: 12px;
   margin: 8px 0 4px;
-  color: #9fb0c0;
+  color: var(--ds-text-secondary);
 }
 label.inline {
   margin: 0;
@@ -57,11 +67,19 @@ select,
 textarea,
 button {
   font: inherit;
-  background: #0d1116;
-  color: #d5dde5;
-  border: 1px solid #33414f;
-  border-radius: 4px;
+  background: var(--ds-bg-surface-alt);
+  color: var(--ds-text-primary);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-input-radius);
   padding: 6px 8px;
+  transition: var(--ds-transition);
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--ds-accent-secondary);
+  outline-offset: var(--ds-focus-offset);
 }
 input {
   min-width: 260px;
@@ -76,21 +94,34 @@ textarea {
 }
 button {
   cursor: pointer;
-  background: #1d4f7a;
-  border-color: #2d6b9c;
+  background: var(--ds-accent-secondary);
+  border-color: var(--ds-accent-secondary);
+  color: var(--ds-on-secondary);
+  border-radius: var(--ds-comp-radius);
   margin-right: 6px;
 }
 button.secondary {
-  background: #222c36;
-  border-color: #33414f;
+  background: var(--ds-bg-surface-alt);
+  border-color: var(--ds-border);
+  color: var(--ds-text-primary);
+}
+button.danger {
+  background: var(--ds-danger);
+  border-color: var(--ds-danger);
+  color: var(--ds-text-inverse);
+}
+pre,
+code {
+  font-family: var(--ds-font-mono);
 }
 pre {
   white-space: pre-wrap;
   word-break: break-word;
-  background: #0d1116;
-  border: 1px solid #26313c;
+  background: var(--ds-bg-inset);
+  color: var(--ds-text-inset);
+  border: 1px solid var(--ds-border);
   padding: 10px;
-  border-radius: 4px;
+  border-radius: var(--ds-comp-radius);
   max-height: 360px;
   overflow: auto;
 }
@@ -104,27 +135,48 @@ pre {
   margin-top: 8px;
 }
 .muted {
-  color: #7f8c98;
+  color: var(--ds-text-secondary);
   font-size: 12px;
 }
 .error {
-  color: #ff8f8f;
+  color: var(--ds-danger);
 }
 .ok {
-  color: #86d99b;
+  color: var(--ds-success);
+}
+/* Navigation tabs collapse cleanly: the strip wraps instead of
+overflowing, and the flex gap replaces the button margin. Off-state tabs
+pin the primary text color because the shared button rule paints
+--ds-on-secondary for accent backgrounds, which fails AA on the light
+surface-alt fill. */
+nav.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 nav button {
-  background: #161d24;
-  border-color: #26313c;
+  background: var(--ds-bg-surface-alt);
+  color: var(--ds-text-primary);
+  border-color: var(--ds-border);
+  border-radius: var(--ds-tab-radius);
+  margin-right: 0;
 }
 nav button.active {
-  background: #1d4f7a;
+  background: var(--ds-accent-secondary);
+  border-color: var(--ds-accent-secondary);
+  color: var(--ds-on-secondary);
 }
 .hidden {
   display: none;
 }
 .field {
   margin-bottom: 6px;
+}
+/* Per-field guidance text under the control. */
+.field .hint {
+  color: var(--ds-text-secondary);
+  font-size: 12px;
+  margin-top: 4px;
 }
 .checks label {
   display: inline-flex;
@@ -135,11 +187,50 @@ nav button.active {
 h3 {
   font-size: 13px;
   margin: 18px 0 8px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: #8fb4d8;
+  color: var(--ds-text-secondary);
 }
-button.danger {
-  background: #5a2330;
-  border-color: #8c3b4a;
+/* Compact System / Light / Dark header toggle. The pressed button carries
+the accent fill; theme.js owns aria-pressed and the data-theme attribute.
+The header-tools cluster owns the right alignment now. */
+.theme-toggle {
+  display: flex;
+  gap: 4px;
+}
+.theme-toggle button {
+  font-size: 11px;
+  padding: 4px 8px;
+  margin-right: 0;
+  border-radius: var(--ds-comp-radius);
+  background: var(--ds-bg-surface-alt);
+  border-color: var(--ds-border);
+  color: var(--ds-text-primary);
+}
+.theme-toggle button[aria-pressed="true"] {
+  background: var(--ds-accent-secondary);
+  border-color: var(--ds-accent-secondary);
+  color: var(--ds-on-secondary);
+}
+/* Compact header navbar regions: the brand h1, the wrapping tab strip,
+and the right-hand cluster that carries the theme toggle beside the
+session controls (status line, Sign Out, and the sign-in form). */
+.header-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* Bento cell grid: the status cards form the multi-column mosaic. The
+tablet and phone breakpoints in styles-responsive.css collapse it to 2
+and 1 columns; every cell keeps the 1px edge and 18px radius tokens. */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
 }

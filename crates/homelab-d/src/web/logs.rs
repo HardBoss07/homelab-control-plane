@@ -1,9 +1,11 @@
 //! Redacted log snapshots and Server-Sent Events streaming.
 
+mod inventory;
 mod snapshot;
 mod stream;
 
-use hl_log::{LogFilter, Severity};
+use axum::http::StatusCode;
+use hl_log::{LogError, LogFilter, Severity};
 use serde::Deserialize;
 
 use super::ApiError;
@@ -43,10 +45,26 @@ fn filter(query: &LogQuery) -> Result<LogFilter, ApiError> {
         let mode = parse_search_mode(query.mode.as_deref())?;
         filter = filter
             .with_search(pattern, mode)
-            .map_err(|error| ApiError::bad_request(error.to_string()))?;
+            .map_err(|error| search_error(&error))?;
     }
     filter = filter
         .with_window(query.since.as_deref(), query.until.as_deref())
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     Ok(filter)
+}
+
+/// Maps a search build failure into the structured console error schema.
+/// An invalid regex names the `pattern` field and its own stable code so
+/// the console can point at substring mode as the safe fix; every other
+/// log error keeps the plain bad-request mapping.
+fn search_error(error: &LogError) -> ApiError {
+    match error {
+        LogError::InvalidPattern(_) => ApiError::structured(
+            StatusCode::BAD_REQUEST,
+            "invalid_regex",
+            Some("pattern"),
+            error.to_string(),
+        ),
+        other => ApiError::bad_request(other.to_string()),
+    }
 }

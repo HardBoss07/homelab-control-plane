@@ -1,94 +1,72 @@
-// Logs panel: redacted log snapshots and SSE streaming with datetime-local
-// time windows, quick-range buttons, a stack dropdown, and a Stop button that
-// stays disabled until a stream is actually running. Connection state is
-// announced through toasts and the Stop button lifecycle.
+// Logs panel entry: wires the stream and stop buttons around the SSE reader
+// and hands snapshot rendering, the service dropdown, preset chips, auto
+// refresh, and clipboard copy to logs-panel.js. The stream cleanup guard
+// keeps an earlier stream from clobbering a newer one's state.
 
 (function () {
   const LOGS_INITIAL_TEXT = "No log lines loaded.";
   const LOGS_EMPTY_TEXT = "No matching log lines.";
   const SSE_DATA_PREFIX = "data:";
   const SSE_EVENT_SEPARATOR = "\n\n";
-  const EMPTY_CELL = "-";
 
   window.hlLogs = function (hl) {
     hl = hl || window.hlCore;
     let streamController = null;
-    const output = document.getElementById("logs-output");
-    const snapshotButton = document.getElementById("load-logs");
+
+    const panel = window.hlLogsPanel.init(hl, () => streamController !== null);
+    const output = panel.output;
+    const serviceSelect = panel.serviceSelect;
+    serviceSelect.addEventListener("change", () => {
+      if (serviceSelect.value.trim())
+        serviceSelect.classList.remove("field-error");
+    });
     const streamButton = document.getElementById("stream-logs");
     const stopButton = document.getElementById("stop-logs");
     const stateLine = document.getElementById("stream-state");
 
     stopButton.disabled = true;
-    document.getElementById("load-logs").addEventListener("click", loadLogs);
-    document
-      .getElementById("stream-logs")
-      .addEventListener("click", streamLogs);
-    document.getElementById("stop-logs").addEventListener("click", stopStream);
-    hl.wireQuickRanges("log-quick", "log-since", "log-until");
-    hl.registerRefresher("logs", refreshStackDropdown);
+    streamButton.addEventListener("click", streamLogs);
+    stopButton.addEventListener("click", stopStream);
+    // Sign-out aborts the live stream and detaches it first so the unwind
+    // cannot write stale lines into the cleared console.
+    window.hlLogsPanel.stopStream = function () {
+      const active = streamController;
+      streamController = null;
+      if (!active) return;
+      active.abort();
+      hl.setBusy(streamButton, false);
+      stopButton.disabled = true;
+    };
 
-    function refreshStackDropdown() {
-      hl.stackSelect("log-stack", true).catch((error) => hl.notifyError(error));
-    }
-
-    function logQuery() {
-      const params = new URLSearchParams();
-      const stack = document.getElementById("log-stack").value.trim();
-      if (stack) params.set("stack", stack);
-      const container = document.getElementById("log-container").value.trim();
-      if (container) params.set("container", container);
-      params.set("level", document.getElementById("log-level").value);
-      const pattern = document.getElementById("log-pattern").value.trim();
-      if (pattern) {
-        params.set("pattern", pattern);
-        params.set("mode", document.getElementById("log-mode").value);
-      }
-      const since = hl.datetimeLocalToIso(
-        document.getElementById("log-since").value,
-      );
-      if (since) params.set("since", since);
-      const until = hl.datetimeLocalToIso(
-        document.getElementById("log-until").value,
-      );
-      if (until) params.set("until", until);
-      return params;
-    }
-
-    function formatLine(line) {
-      return [
-        line.timestamp || EMPTY_CELL,
-        line.stack,
-        line.severity,
-        line.message,
-      ].join(" ");
-    }
-
-    function loadLogs() {
-      hl.withBusy(snapshotButton, async () => {
-        const value = await hl.api("/api/logs?" + logQuery().toString());
-        const lines = (value.lines || []).map(formatLine);
-        output.textContent = lines.join("\n") || LOGS_EMPTY_TEXT;
-        hl.notify("Log snapshot loaded.", true);
-      });
-    }
-
+    // Streams appended lines over SSE. Streaming requires one service, so
+    // the guard mirrors the daemon stack requirement before the request.
     async function streamLogs() {
+      if (!serviceSelect.value.trim()) {
+        hl.notify(
+          "Streaming requires a service. Pick one in the dropdown.",
+          false,
+        );
+        serviceSelect.classList.add("field-error");
+        return;
+      }
       if (streamController) streamController.abort();
       const controller = new AbortController();
       streamController = controller;
+      panel.pauseAuto();
       hl.setBusy(streamButton, true);
       stopButton.disabled = false;
-      stateLine.textContent = "Streaming from the daemon...";
+      stateLine.replaceChildren(
+        hl.statusDot("warn"),
+        document.createTextNode("Streaming from the daemon..."),
+      );
       stateLine.className = "warn";
       try {
-        const response = await fetch(
-          "/api/logs/stream?" + logQuery().toString(),
-          {
-            headers: { Authorization: "Bearer " + hl.token() },
-            signal: controller.signal,
-          },
-        );
+        const response = await fetch("/api/logs/stream?" + panel.query(), {
+          // The hardened session cookie authenticates the stream, so the
+          // raw API token never appears in a request header here.
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
         if (!response.ok)
           throw new Error(response.status + " " + response.statusText);
         const reader = response.body.getReader();
@@ -127,10 +105,15 @@
         if (streamController === controller) {
           hl.setBusy(streamButton, false);
           stopButton.disabled = true;
-          stateLine.textContent = "Stream idle.";
+          stateLine.replaceChildren(
+            hl.statusDot("idle"),
+            document.createTextNode("Stream idle."),
+          );
           stateLine.className = "muted";
         }
         if (streamController === controller) streamController = null;
+        // Auto refresh resumes only when no newer stream holds the slot.
+        panel.resumeAuto();
       }
     }
 

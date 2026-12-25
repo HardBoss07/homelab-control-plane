@@ -143,6 +143,10 @@ pub fn add_script() -> ScriptedPrompt {
 }
 
 pub fn initialized() -> Result<(TestEnv, VaultIdentity)> {
+    // The fixture seeds fake Cloudflare credentials so command flows reach
+    // the sync path. Disable remote sync first so no test ever issues a
+    // live Cloudflare API request.
+    hl_cli::commands::ingress_sync::disable_remote_sync();
     let env = TestEnv::new()?;
     let layout = env.layout();
     let identity = VaultIdentity::generate();

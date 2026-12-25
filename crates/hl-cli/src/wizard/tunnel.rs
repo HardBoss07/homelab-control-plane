@@ -11,6 +11,19 @@ use zeroize::Zeroizing;
 
 use crate::prompts::Prompt;
 
+/// Descriptive prompt label that keeps the backing vault key visible.
+#[must_use]
+pub fn cloudflare_prompt_label(key: &str) -> String {
+    let description = match key {
+        DEFAULT_CF_API_TOKEN_KEY => "Cloudflare API token",
+        DEFAULT_CF_ACCOUNT_ID_KEY => "Cloudflare account ID",
+        DEFAULT_CF_ZONE_ID_KEY => "Cloudflare zone ID",
+        DEFAULT_CF_TUNNEL_ID_KEY => "Cloudflare Tunnel ID",
+        _ => return key.to_owned(),
+    };
+    format!("{description} ({key})")
+}
+
 pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<String, String>> {
     prompt.message(
         "Create an API token at https://dash.cloudflare.com/profile/api-tokens with Zone:DNS:Edit, Account:Cloudflare Tunnel:Edit, and Account:Access:Apps and Policies:Edit.",
@@ -19,9 +32,9 @@ pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<Stri
         "Find the Account ID and Zone ID at https://dash.cloudflare.com/ by selecting your domain, then Overview, then the API sidebar.",
     )?;
     loop {
-        let token = prompt.password(DEFAULT_CF_API_TOKEN_KEY)?;
-        let account = prompt.text(DEFAULT_CF_ACCOUNT_ID_KEY, None)?;
-        let zone = prompt.text(DEFAULT_CF_ZONE_ID_KEY, None)?;
+        let token = prompt.password(&cloudflare_prompt_label(DEFAULT_CF_API_TOKEN_KEY))?;
+        let account = prompt.text(&cloudflare_prompt_label(DEFAULT_CF_ACCOUNT_ID_KEY), None)?;
+        let zone = prompt.text(&cloudflare_prompt_label(DEFAULT_CF_ZONE_ID_KEY), None)?;
         let client = CloudflareClient::new(token.as_str(), &account, &zone)?;
         match client.verify_zone().await {
             Ok(()) => {
@@ -75,7 +88,10 @@ pub async fn configure_tunnel(prompt: &mut dyn Prompt, data: &NodeInitData) -> R
                 .context("selected tunnel disappeared")?
                 .id
                 .clone();
-            let path = prompt.text("Path to the tunnel credentials JSON file", None)?;
+            let path = prompt.text(
+                "Tunnel credentials JSON (for example ./credentials.json)",
+                None,
+            )?;
             Ok(WizardEvent::TunnelConfigured {
                 tunnel_id,
                 credentials_json: read_credentials(&path)?,
@@ -85,8 +101,17 @@ pub async fn configure_tunnel(prompt: &mut dyn Prompt, data: &NodeInitData) -> R
             prompt.message(
                 "Create a tunnel at https://one.dash.cloudflare.com/ under Networks, Tunnels, Create a tunnel, Cloudflared.",
             )?;
-            let tunnel_id = prompt.text(&format!("{DEFAULT_CF_TUNNEL_ID_KEY} (UUID)"), None)?;
-            let path = prompt.text("Path to credentials.json", None)?;
+            let tunnel_id = prompt.text(
+                &format!(
+                    "{} (UUID)",
+                    cloudflare_prompt_label(DEFAULT_CF_TUNNEL_ID_KEY)
+                ),
+                None,
+            )?;
+            let path = prompt.text(
+                "Credentials JSON path (for example ./credentials.json)",
+                None,
+            )?;
             Ok(WizardEvent::TunnelConfigured {
                 tunnel_id,
                 credentials_json: read_credentials(&path)?,

@@ -11,11 +11,15 @@ mod cidr;
 mod cron;
 mod env_key;
 mod restic;
+mod restic_root;
 
 pub use cidr::validate_cidr;
 pub use cron::validate_cron;
 pub use env_key::is_valid_env_key;
 pub use restic::validate_restic_repository;
+pub use restic_root::{
+    ResticRootIssue, check_restic_root, validate_restic_root, validate_restic_root_under,
+};
 
 /// Longest DNS name permitted by the RFC.
 pub const MAX_HOSTNAME_LEN: usize = 253;

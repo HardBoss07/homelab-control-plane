@@ -28,7 +28,7 @@ fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let mut vault = load_vault_with_identity(layout, &identity)?;
     let scope = choose_scope(layout, prompt)?;
     require_admin_totp(layout, &identity, &scope, prompt)?;
-    let key = prompt.text("Secret key", None)?;
+    let key = prompt.text("Secret key (for example API_KEY)", None)?;
     let key = key.trim();
     if !crate::util::valid_secret_key(key) {
         bail!("secret key '{key}' must match [A-Za-z_][A-Za-z0-9_]*");
@@ -36,7 +36,7 @@ fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     if key_exists(&vault, &scope, key) {
         bail!("secret key '{key}' already exists; use `hl-cli secret rotate` to change it");
     }
-    let value = prompt.password(&format!("Value for {key}"))?;
+    let value = prompt.password(&format!("Value for {key} (input hidden)"))?;
     apply(&mut vault, &scope, key, value.as_str());
     save_vault(layout, &identity, &vault)?;
     prompt.message(&format!(
@@ -95,7 +95,7 @@ fn require_admin_totp(
     }
     let seed = hl_secrets::load_totp(layout, identity)
         .context("admin secret changes require the TOTP seed from `hl-cli init`")?;
-    let code = prompt.text("Current 6-digit TOTP code", None)?;
+    let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
     hl_secrets::TotpGuard::load(layout)
         .verify(
             &seed,

@@ -45,22 +45,43 @@ pub fn render_cloudflared_yaml(manifest: &Manifest, tunnel_id: &str) -> String {
     text
 }
 
+/// Writes the static Traefik configuration when it drifted.
+pub fn write_static_config(layout: &PathLayout, manifest: &Manifest) -> IngressResult<()> {
+    let traefik = layout.traefik_dir();
+    ensure_dir(&traefik)?;
+    write_if_changed(&layout.traefik_static_path(), &render_static_yaml(manifest))
+}
+
+/// Writes the cloudflared config for `tunnel_id` when it drifted.
+///
+/// Returns true when the file content changed, so callers can decide whether
+/// the cloudflared container needs a restart.
+pub fn write_cloudflared_config(
+    layout: &PathLayout,
+    manifest: &Manifest,
+    tunnel_id: &str,
+) -> IngressResult<bool> {
+    let target = layout.cloudflared_config_path();
+    let contents = render_cloudflared_yaml(manifest, tunnel_id);
+    let unchanged = std::fs::read_to_string(&target).is_ok_and(|existing| existing == contents);
+    if unchanged {
+        return Ok(false);
+    }
+    let cloudflared = layout.cloudflared_dir();
+    ensure_dir(&cloudflared)?;
+    write_if_changed(&target, &contents)?;
+    Ok(true)
+}
+
 /// Writes the static Traefik file and, when a tunnel is known, the cloudflared file.
 pub fn write_core_ingress(
     layout: &PathLayout,
     manifest: &Manifest,
     tunnel_id: Option<&str>,
 ) -> IngressResult<()> {
-    let traefik = layout.traefik_dir();
-    ensure_dir(&traefik)?;
-    write_if_changed(&layout.traefik_static_path(), &render_static_yaml(manifest))?;
+    write_static_config(layout, manifest)?;
     if let Some(tunnel_id) = tunnel_id {
-        let cloudflared = layout.cloudflared_dir();
-        ensure_dir(&cloudflared)?;
-        write_if_changed(
-            &layout.cloudflared_config_path(),
-            &render_cloudflared_yaml(manifest, tunnel_id),
-        )?;
+        let _ = write_cloudflared_config(layout, manifest, tunnel_id)?;
     }
     Ok(())
 }

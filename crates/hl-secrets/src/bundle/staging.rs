@@ -4,10 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hl_core::{PathLayout, atomic_write, atomic_write_secret};
+use hl_core::{PathLayout, atomic_write, atomic_write_secret, chown_handoff};
 
 use super::archive::ArchiveEntry;
 use crate::error::{SecretsError, SecretsResult};
+use crate::vault::secrets_io;
 
 pub(crate) fn stage_and_promote(
     layout: &PathLayout,
@@ -35,6 +36,9 @@ fn extract(staged: &Path, entries: &[ArchiveEntry]) -> SecretsResult<()> {
             path: dir.clone(),
             source,
         })?;
+        // Root-invoked imports hand the staged directories to the service
+        // account before the promote rename publishes them.
+        chown_handoff(&dir).map_err(secrets_io)?;
         restrict_dir(&dir);
     }
     restrict_dir(staged);

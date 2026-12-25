@@ -1,5 +1,6 @@
 //! Doctor endpoint checks for symlinked identity and secrets paths.
 
+use std::process::Command;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -98,4 +99,102 @@ async fn doctor_rejects_symlinked_secrets_dir() -> Result<()> {
     .await?;
     assert_eq!(status, StatusCode::OK);
     assert_symlink_failure(named_check(&body, "root layout")?, "root layout")
+}
+
+#[tokio::test]
+async fn doctor_accepts_a_strict_mode_identity_on_disk() -> Result<()> {
+    let env = TestEnv::new()?;
+    let identity = VaultIdentity::generate();
+    hl_cli::identity::save_identity(env.layout(), &identity)?;
+
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/doctor", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let check = named_check(&body, "identity key")?;
+    assert_eq!(
+        check["status"], "pass",
+        "a 0600 on-disk key must pass: {check}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn doctor_rejects_a_world_readable_identity() -> Result<()> {
+    let env = TestEnv::new()?;
+    let identity = VaultIdentity::generate();
+    hl_cli::identity::save_identity(env.layout(), &identity)?;
+    use std::os::unix::fs::PermissionsExt;
+    let path = env.layout().secrets_dir().join("identity.key");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
+
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/doctor", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let check = named_check(&body, "identity key")?;
+    assert_eq!(check["status"], "fail");
+    assert!(
+        check["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("0644")),
+        "the world-readable mode must be named: {check}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn doctor_accepts_systemd_credential_modes() -> Result<()> {
+    match std::env::var("HL_TEST_CREDENTIAL_MODE").as_deref() {
+        Ok(mode) => {
+            // Child branch: the parent prepared the credential directory
+            // and pointed CREDENTIALS_DIRECTORY at it.
+            let env = TestEnv::new()?;
+            let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+            let (_status, body) = call(
+                &app,
+                request("GET", "/api/doctor", Some("test-token"), None)?,
+            )
+            .await?;
+            let check = named_check(&body, "identity key")?;
+            assert_eq!(
+                check["status"], "pass",
+                "credential mode {mode} must not trip the doctor check: {check}"
+            );
+            Ok(())
+        }
+        Err(_) => {
+            // Parent branch: std::env::set_var is unsafe in edition 2024,
+            // so the credential environment is delivered by re-exec.
+            let executable = std::env::current_exe()?;
+            use std::os::unix::fs::PermissionsExt;
+            for mode in ["0400", "0440"] {
+                let dir = tempfile::TempDir::new()?;
+                let credential = dir.path().join("age-identity");
+                std::fs::write(&credential, b"AGE-SECRET-KEY-1placeholder")?;
+                std::fs::set_permissions(
+                    &credential,
+                    std::fs::Permissions::from_mode(u32::from_str_radix(mode, 8)?),
+                )?;
+                let output = Command::new(&executable)
+                    .args(["--exact", "doctor::doctor_accepts_systemd_credential_modes"])
+                    .env("HL_TEST_CREDENTIAL_MODE", mode)
+                    .env("CREDENTIALS_DIRECTORY", dir.path())
+                    .output()?;
+                assert!(
+                    output.status.success(),
+                    "child mode {mode} failed: stdout={} stderr={}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            Ok(())
+        }
+    }
 }

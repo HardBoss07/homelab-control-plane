@@ -1,7 +1,7 @@
 use std::io::IsTerminal;
 
 use anyhow::{Context, Result};
-use inquire::{Confirm, MultiSelect, Password, Select, Text};
+use inquire::{Confirm, InquireError, MultiSelect, Password, Select, Text};
 use zeroize::Zeroizing;
 
 /// Terminal-independent prompt surface so commands can be tested with scripted answers.
@@ -52,28 +52,28 @@ impl Prompt for TerminalPrompt {
         }
         prompt
             .prompt()
-            .with_context(|| format!("failed to read {label}"))
+            .map_err(|error| prompt_error("read", label, error))
     }
 
     fn password(&mut self, label: &str) -> Result<Zeroizing<String>> {
         let value = Password::new(label)
             .without_confirmation()
             .prompt()
-            .with_context(|| format!("failed to read {label}"))?;
+            .map_err(|error| prompt_error("read", label, error))?;
         Ok(Zeroizing::new(value))
     }
 
     fn select(&mut self, label: &str, options: &[String]) -> Result<usize> {
         let choice = Select::new(label, options.to_vec())
             .prompt()
-            .with_context(|| format!("failed to select {label}"))?;
+            .map_err(|error| prompt_error("select", label, error))?;
         index_of(options, &choice)
     }
 
     fn multi_select(&mut self, label: &str, options: &[String]) -> Result<Vec<usize>> {
         let choices = MultiSelect::new(label, options.to_vec())
             .prompt()
-            .with_context(|| format!("failed to select {label}"))?;
+            .map_err(|error| prompt_error("select", label, error))?;
         choices
             .iter()
             .map(|choice| index_of(options, choice))
@@ -83,14 +83,14 @@ impl Prompt for TerminalPrompt {
     fn confirm(&mut self, label: &str) -> Result<bool> {
         Confirm::new(label)
             .prompt()
-            .with_context(|| format!("failed to confirm {label}"))
+            .map_err(|error| prompt_error("confirm", label, error))
     }
 
     fn confirm_default(&mut self, label: &str, default: bool) -> Result<bool> {
         Confirm::new(label)
             .with_default(default)
             .prompt()
-            .with_context(|| format!("failed to confirm {label}"))
+            .map_err(|error| prompt_error("confirm", label, error))
     }
 
     fn message(&mut self, text: &str) -> Result<()> {
@@ -104,4 +104,18 @@ fn index_of(options: &[String], choice: &str) -> Result<usize> {
         .iter()
         .position(|option| option == choice)
         .with_context(|| format!("selection '{choice}' was not offered"))
+}
+
+fn prompt_error(verb: &str, label: &str, error: InquireError) -> anyhow::Error {
+    match error {
+        InquireError::OperationCanceled => anyhow::anyhow!(
+            "prompt '{label}' was cancelled; no further changes were made; \
+             re-run the command to continue"
+        ),
+        InquireError::OperationInterrupted => anyhow::anyhow!(
+            "prompt '{label}' was interrupted (Ctrl+C); no further changes were made; \
+             re-run the command to continue"
+        ),
+        other => anyhow::anyhow!("failed to {verb} {label}: {other}"),
+    }
 }

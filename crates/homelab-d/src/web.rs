@@ -2,8 +2,10 @@
 
 mod api_error;
 mod apply;
+mod auth;
 mod auth_state;
 mod backup;
+mod csrf;
 mod doctor;
 mod health;
 mod journal;
@@ -18,6 +20,8 @@ mod rollback;
 mod router;
 mod routes;
 mod secrets;
+mod session_cookie;
+pub mod session_store;
 pub mod sessions;
 mod stacks;
 mod status;
@@ -64,6 +68,8 @@ pub struct WebState {
     pub(crate) totp_guard: TotpGuard,
     pub(crate) vault_lock: Mutex<()>,
     auth_failures: AuthFailureStore,
+    /// Bounded in-memory store of opaque cookie session tokens.
+    pub(crate) auth_sessions: Mutex<session_store::SessionStore>,
 }
 
 impl std::fmt::Debug for WebState {
@@ -108,6 +114,7 @@ impl WebState {
             totp_guard,
             vault_lock: Mutex::new(()),
             auth_failures,
+            auth_sessions: Mutex::new(session_store::SessionStore::default()),
         }
     }
 
@@ -127,6 +134,15 @@ impl WebState {
     pub(crate) fn layout(&self) -> &PathLayout {
         self.context.layout()
     }
+
+    /// Returns the in-memory session store.
+    ///
+    /// Exposed so integration tests can seed sessions with controlled
+    /// timestamps; runtime code only reaches the store through the router.
+    #[must_use]
+    pub fn auth_sessions(&self) -> &Mutex<session_store::SessionStore> {
+        &self.auth_sessions
+    }
 }
 
 async fn os_updates() -> Json<crate::health::OsUpdateStatus> {
@@ -137,10 +153,25 @@ async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: N
     let now = crate::clock::now_unix();
     let expected = state.token.as_bytes();
     let provided = bearer(&request);
-    let allowed = match provided {
+    let bearer_ok = match provided {
         Some(value) if !expected.is_empty() => value.as_bytes().ct_eq(expected).into(),
         _ => false,
     };
+    let cookie_ok = match session_cookie::session_cookie_token(request.headers()) {
+        Some(token) => {
+            let mut sessions = state.auth_sessions.lock().await;
+            sessions.lookup(&token, now).is_some()
+        }
+        None => false,
+    };
+    let allowed = bearer_ok || cookie_ok;
+    // Cookie-only mutations get the CSRF origin verdict; a valid bearer
+    // header cannot ride along on a cross-site request, so it needs no check.
+    if !bearer_ok && cookie_ok && csrf::rejects_cookie_mutation(request.method(), request.headers())
+    {
+        return ApiError::forbidden("cross-origin session request rejected").into_response();
+    }
+    // Neither credential logs its value: only the boolean verdict is kept.
     match state
         .auth_failures
         .record_attempt(allowed, now, state.layout())

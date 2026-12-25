@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH, SourceType};
+use hl_core::{PathLayout, SHALLOW_CLONE_DEPTH, SourceType, create_dir_handoff, handoff_tree};
 use hl_inspect::{InspectedSource, ServiceInfo, SourceStrategy, find_preset, inspect_directory};
 
 use crate::data::AddStackData;
@@ -67,7 +67,7 @@ pub fn ensure_git_checkout(layout: &PathLayout, stack: &str, repo: &str) -> Wiza
     }
 
     if let Some(parent) = dir.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
+        create_dir_handoff(parent).map_err(|error| {
             WizardError::Validation(format!("failed to create {}: {error}", parent.display()))
         })?;
     }
@@ -87,6 +87,9 @@ pub fn ensure_git_checkout(layout: &PathLayout, stack: &str, repo: &str) -> Wiza
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
+    // A root-invoked clone must hand the whole checkout to the service
+    // account so the daemon can fast-forward it later in place.
+    handoff_tree(&dir)?;
     Ok(dir)
 }
 

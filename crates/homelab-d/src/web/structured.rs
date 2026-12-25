@@ -2,15 +2,17 @@
 //!
 //! Axum `Query` and `Json` rejections answer with plain text, which the
 //! console cannot map to a field. This middleware re-wraps every non-JSON
-//! error response into the `{ "error", "code", "field" }` shape.
+//! error response through `ApiError`, so rejections carry the same
+//! `{ "error", "code", "field", "title", "detail", "remediation" }`
+//! schema as handler errors, including the per-code title and remediation
+//! defaults and the secret redaction applied to `detail`.
 
 use axum::extract::Request;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
 
-use super::api_error::status_code;
+use super::api_error::{ApiError, status_code};
 
 /// Upper bound for buffering one rejection body before re-wrapping it.
 const MAX_REJECTION_BYTES: usize = 64 * 1024;
@@ -28,11 +30,12 @@ pub async fn structured_errors(request: Request, next: Next) -> Response {
     let bytes = match axum::body::to_bytes(body, MAX_REJECTION_BYTES).await {
         Ok(bytes) => bytes,
         Err(_) => {
-            return ApiRejection {
-                status: parts.status,
-                code: "error",
-                message: "the server returned an unreadable error body".to_owned(),
-            }
+            return ApiError::structured(
+                parts.status,
+                "error",
+                None,
+                "the server returned an unreadable error body",
+            )
             .into_response();
         }
     };
@@ -43,33 +46,7 @@ pub async fn structured_errors(request: Request, next: Next) -> Response {
     } else {
         trimmed.to_owned()
     };
-    ApiRejection {
-        status: parts.status,
-        code: status_code(parts.status),
-        message,
-    }
-    .into_response()
-}
-
-/// Minimal structured body for one rejected request.
-struct ApiRejection {
-    status: StatusCode,
-    code: &'static str,
-    message: String,
-}
-
-impl IntoResponse for ApiRejection {
-    fn into_response(self) -> Response {
-        (
-            self.status,
-            axum::Json(json!({
-                "error": self.message,
-                "code": self.code,
-                "field": null,
-            })),
-        )
-            .into_response()
-    }
+    ApiError::structured(parts.status, status_code(parts.status), None, message).into_response()
 }
 
 fn is_json(headers: &HeaderMap) -> bool {

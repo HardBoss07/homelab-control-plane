@@ -19,7 +19,7 @@ Thumbs.db
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
-diff.txt
+diff*.txt
 setup-test/
 
 /.opencode

@@ -6,13 +6,14 @@ pub mod finalize;
 pub mod plan;
 pub mod reconciler;
 pub mod static_config;
+pub mod sync;
 pub mod traefik;
 
 pub use cloudflare::{
     AccessApplication, AccessPolicy, CloudflareClient, CloudflareHttpClient, DnsChange, DnsRecord,
     IngressProvider, TunnelConfiguration, TunnelRule, plan_dns_changes, plan_ingress, reconcile,
 };
-pub use error::{IngressError, IngressResult};
+pub use error::{IngressError, IngressResult, SyncStage};
 pub use finalize::{finalize_core_ingress, tunnel_id};
 pub use plan::{
     DnsChangePlan, DnsPlan, DnsPlanSource, IngressPlan, plan_dns, plan_dns_with_source,
@@ -21,7 +22,11 @@ pub use plan::{
 pub use reconciler::{
     DriftStatus, check_local_drift, check_tunnel_drift, desired_digest, reconcile_local,
 };
-pub use static_config::{render_cloudflared_yaml, render_static_yaml, write_core_ingress};
+pub use static_config::{
+    render_cloudflared_yaml, render_static_yaml, write_cloudflared_config, write_core_ingress,
+    write_static_config,
+};
+pub use sync::{DnsOutcome, HostnameSyncStatus, IngressSyncSummary, sync_ingress};
 pub use traefik::{
     ADMIN_CONSOLE_BACKEND, ADMIN_CONSOLE_ROUTER, ADMIN_CONSOLE_ROUTER_PRIORITY,
     ADMIN_CONSOLE_SERVICE, ADMIN_WEBHOOK_BACKEND, ADMIN_WEBHOOK_PATH, ADMIN_WEBHOOK_ROUTER,

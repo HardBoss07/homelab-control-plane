@@ -1,0 +1,117 @@
+/* Console design tokens: the bento-apple polarity contract. Light values
+live in the base :root block. Dark values repeat inside both the system
+media query and the explicit data-theme selectors, so System, Light, and
+Dark all resolve through one token set. Typography, motion, and geometry
+tokens are polarity independent and declared once. */
+
+:root {
+  color-scheme: light;
+  --ds-bg-page: #dedee0;
+  --ds-bg-surface: #cacacd;
+  --ds-bg-surface-alt: #bababd;
+  --ds-bg-inset: #09090a;
+  --ds-text-primary: #070708;
+  --ds-text-secondary: #47474b;
+  --ds-text-inverse: #f1f1f4;
+  /* Supplementary pair: inset-well text stays light in both polarities,
+  because --ds-bg-inset is dark regardless of theme. Severity and muted
+  inset tokens keep every pair on --ds-bg-inset at WCAG AA or better. */
+  --ds-text-inset: #f1f1f4;
+  --ds-success-inset: #34c759;
+  --ds-warning-inset: #ff9f0a;
+  --ds-danger-inset: #ff6b6b;
+  --ds-text-secondary-inset: #a1a1a6;
+  --ds-accent-primary: #007e00;
+  --ds-accent-secondary: #0057c7;
+  --ds-accent-highlight: #a64d00;
+  --ds-border: #1f1f21;
+  --ds-success: #006122;
+  /* Warning and danger darken from the initial palette so every badge,
+  banner, and button text pair clears WCAG AA 4.5:1, including on the
+  darker surface-alt status cards. */
+  --ds-warning: #6b3f00;
+  --ds-danger: #8a0012;
+  --ds-on-accent: #f1f1f4;
+  --ds-on-secondary: #f1f1f4;
+  /* Lighter neutral shadow keeps components legible on light surfaces. */
+  --ds-comp-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(.light) {
+    color-scheme: dark;
+    --ds-bg-page: #060607;
+    --ds-bg-surface: #1C1C1E;
+    --ds-bg-surface-alt: #2C2C2E;
+    --ds-bg-inset: #080809;
+    --ds-text-primary: #F5F5F7;
+    --ds-text-secondary: #A1A1A6;
+    --ds-text-inverse: #0E0E10;
+    --ds-text-inset: #F5F5F7;
+    --ds-success-inset: #2E9E5B;
+    --ds-warning-inset: #D99A1B;
+    --ds-danger-inset: #FF6B6B;
+    --ds-text-secondary-inset: #A1A1A6;
+    --ds-accent-primary: #34C759;
+    --ds-accent-secondary: #0071E3;
+    --ds-accent-highlight: #FF9F0A;
+    --ds-border: #3A3A3C;
+    --ds-success: #2E9E5B;
+    --ds-warning: #D99A1B;
+    /* Danger brightens from the initial palette so dark badge, banner,
+    and button text clears WCAG AA 4.5:1. */
+    --ds-danger: #FF6B6B;
+    --ds-on-accent: #0E0E10;
+    --ds-on-secondary: #FFFFFF;
+    --ds-comp-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  }
+}
+
+:root[data-theme="dark"],
+:root.dark {
+  color-scheme: dark;
+  --ds-bg-page: #060607;
+  --ds-bg-surface: #1C1C1E;
+  --ds-bg-surface-alt: #2C2C2E;
+  --ds-bg-inset: #080809;
+  --ds-text-primary: #F5F5F7;
+  --ds-text-secondary: #A1A1A6;
+  --ds-text-inverse: #0E0E10;
+  --ds-text-inset: #F5F5F7;
+  --ds-success-inset: #2E9E5B;
+  --ds-warning-inset: #D99A1B;
+  --ds-danger-inset: #FF6B6B;
+  --ds-text-secondary-inset: #A1A1A6;
+  --ds-accent-primary: #34C759;
+  --ds-accent-secondary: #0071E3;
+  --ds-accent-highlight: #FF9F0A;
+  --ds-border: #3A3A3C;
+  --ds-success: #2E9E5B;
+  --ds-warning: #D99A1B;
+  /* Danger brightens from the initial palette so dark badge, banner,
+  and button text clears WCAG AA 4.5:1. */
+  --ds-danger: #FF6B6B;
+  --ds-on-accent: #0E0E10;
+  --ds-on-secondary: #FFFFFF;
+  --ds-comp-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+/* Typography, motion, and geometry: polarity independent. */
+:root {
+  --ds-font-display: -apple-system, 'Inter', 'Plus Jakarta Sans',
+    'SF Pro Display', sans-serif;
+  --ds-font-body: -apple-system, 'Inter', 'Plus Jakarta Sans',
+    'SF Pro Text', sans-serif;
+  --ds-font-mono: 'SF Mono', 'IBM Plex Mono', monospace;
+  --ds-transition-fast: 160ms;
+  --ds-transition: background-color var(--ds-transition-fast) ease,
+    border-color var(--ds-transition-fast) ease,
+    box-shadow var(--ds-transition-fast) ease,
+    border-radius var(--ds-transition-fast) ease;
+  --ds-card-radius: 18px;
+  --ds-comp-radius: 12px;
+  --ds-badge-radius: 8px;
+  --ds-input-radius: 10px;
+  --ds-tab-radius: 10px;
+  --ds-focus-offset: 1px;
+}

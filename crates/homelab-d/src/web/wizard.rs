@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use super::{ApiError, WebState};
 use crate::clock::now_unix;
 
-pub(super) use pending::{pending, resume};
+pub(super) use pending::{discard_pending, pending, resume};
 pub(crate) use step::submit;
 pub(super) use tunnel::tunnel_list;
 

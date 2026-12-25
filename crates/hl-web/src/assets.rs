@@ -9,6 +9,7 @@ pub const INDEX_HTML: &str = concat!(
     include_str!("ui/index-body-top.html"),
     include_str!("ui/index-panels-a.html"),
     include_str!("ui/index-panels-b.html"),
+    include_str!("ui/index-panels-c.html"),
     include_str!("ui/index-scripts.html"),
     include_str!("ui/index-tail.html"),
 );
@@ -16,12 +17,28 @@ pub const INDEX_HTML: &str = concat!(
 pub const STYLES_CSS: &str = include_str!("ui/styles.css");
 /// Console component stylesheet: tables, toasts, modal, cards, and badges.
 pub const STYLES_COMPONENTS_CSS: &str = include_str!("ui/styles-components.css");
-/// Core transport half: API token storage, the fetch wrapper, and TOTP checks.
+/// Console design token stylesheet: bento-apple polarity tokens plus the
+/// typography, motion, and geometry tokens. Loads before the base layer.
+pub const STYLES_TOKENS_CSS: &str = include_str!("ui/styles-tokens.css");
+/// Console state stylesheet: hover, pressed, and data-state hooks mapped
+/// to the tokens, plus the functional status dot component. Loads after
+/// the component layer so state rules win.
+pub const STYLES_STATES_CSS: &str = include_str!("ui/styles-states.css");
+/// Console responsive layer: the tablet and phone breakpoints for the
+/// bento layout, the 44px touch-target floor, and the breakpoint type
+/// scale. Loads after the state layer so breakpoints win.
+pub const STYLES_RESPONSIVE_CSS: &str = include_str!("ui/styles-responsive.css");
+/// Core transport half: the session-cookie fetch wrapper and TOTP checks.
 pub const CORE_API_JS: &str = include_str!("ui/core-api.js");
 /// Core DOM half: toasts, DOM builders, confirmation dialog, and navigation.
 pub const CORE_DOM_JS: &str = include_str!("ui/core-dom.js");
+/// Functional status dot builder: one dot per health indicator, colored
+/// through the data-state hook in the state layer stylesheet.
+pub const STATUS_DOT_JS: &str = include_str!("ui/status-dot.js");
 /// Static wizard step data shared by the wizard panel.
 pub const WIZARD_DATA_JS: &str = include_str!("ui/wizard-data.js");
+/// Per-step field specifications: labels, required markers, and hints.
+pub const WIZARD_DATA_FIELDS_JS: &str = include_str!("ui/wizard-data-fields.js");
 /// Stack inventory, lifecycle actions, presets, and password generator.
 pub const STACKS_JS: &str = include_str!("ui/stacks.js");
 /// Secret key listing, write-only entry, and TOTP-gated rotation.
@@ -40,16 +57,33 @@ pub const STATUS_CARDS_JS: &str = include_str!("ui/status-cards.js");
 pub const ROUTES_JS: &str = include_str!("ui/routes.js");
 /// Log snapshots and SSE streaming with time-window pickers.
 pub const LOGS_JS: &str = include_str!("ui/logs.js");
+/// Log explorer controls: snapshot render, service dropdown, search
+/// presets, auto refresh, and clipboard copy.
+pub const LOGS_PANEL_JS: &str = include_str!("ui/logs-panel.js");
 /// Audit journal query with time-window pickers and stack dropdown.
 pub const JOURNAL_JS: &str = include_str!("ui/journal.js");
 /// Snapshot listing and TOTP-gated restore with confirmation.
 pub const RESTORE_JS: &str = include_str!("ui/restore.js");
 /// TOTP-gated rollback with confirmation dialog.
 pub const ROLLBACK_JS: &str = include_str!("ui/rollback.js");
+/// Theme polarity controller: the System, Light, and Dark header toggle
+/// backed by localStorage. Loaded before the console entry point.
+pub const THEME_JS: &str = include_str!("ui/theme.js");
+/// Session cookie auth flow: sign in, session restore, sign out, and the
+/// plain-HTTP notice. Loaded after the core modules and before app.js.
+pub const AUTH_JS: &str = include_str!("ui/auth.js");
 /// Console entry point that wires the panel modules together.
 pub const APP_JS: &str = include_str!("ui/app.js");
 /// Guided wizard step fields, special-case blocks, and the tunnel selector.
 pub const WIZARD_FORM_JS: &str = include_str!("ui/wizard-form.js");
+/// Special-case step renderers for TOTP, master key, and admin credentials.
+pub const WIZARD_SPECIAL_JS: &str = include_str!("ui/wizard-special.js");
+/// Source-selection preset dropdown, label swap, and build-mode sync.
+pub const WIZARD_SOURCE_JS: &str = include_str!("ui/wizard-source.js");
+/// Interrupted-session list with Resume and confirmed Discard actions.
+pub const WIZARD_PENDING_JS: &str = include_str!("ui/wizard-pending.js");
+/// Client-side mirror of the server-side wizard validation rules.
+pub const WIZARD_VALIDATE_JS: &str = include_str!("ui/wizard-validate.js");
 /// Guided wizard payload collection with per-step confirmation gates.
 pub const WIZARD_COLLECT_JS: &str = include_str!("ui/wizard-collect.js");
 /// Guided wizard session control and interrupted-session recovery.
@@ -78,11 +112,16 @@ const fn entry(path: &'static str, content_type: &'static str, body: &'static st
 }
 
 pub(crate) const ASSETS: &[StaticAsset] = &[
+    entry("/styles-tokens.css", CSS, STYLES_TOKENS_CSS),
     entry("/styles.css", CSS, STYLES_CSS),
     entry("/styles-components.css", CSS, STYLES_COMPONENTS_CSS),
+    entry("/styles-states.css", CSS, STYLES_STATES_CSS),
+    entry("/styles-responsive.css", CSS, STYLES_RESPONSIVE_CSS),
     entry("/core-api.js", JS, CORE_API_JS),
     entry("/core-dom.js", JS, CORE_DOM_JS),
+    entry("/status-dot.js", JS, STATUS_DOT_JS),
     entry("/wizard-data.js", JS, WIZARD_DATA_JS),
+    entry("/wizard-data-fields.js", JS, WIZARD_DATA_FIELDS_JS),
     entry("/stacks.js", JS, STACKS_JS),
     entry("/secrets.js", JS, SECRETS_JS),
     entry("/panels.js", JS, PANELS_JS),
@@ -92,13 +131,20 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/status-cards.js", JS, STATUS_CARDS_JS),
     entry("/routes.js", JS, ROUTES_JS),
     entry("/logs.js", JS, LOGS_JS),
+    entry("/logs-panel.js", JS, LOGS_PANEL_JS),
     entry("/journal.js", JS, JOURNAL_JS),
     entry("/restore.js", JS, RESTORE_JS),
     entry("/rollback.js", JS, ROLLBACK_JS),
+    entry("/theme.js", JS, THEME_JS),
+    entry("/auth.js", JS, AUTH_JS),
     entry("/app.js", JS, APP_JS),
     entry("/wizard-form.js", JS, WIZARD_FORM_JS),
+    entry("/wizard-special.js", JS, WIZARD_SPECIAL_JS),
+    entry("/wizard-source.js", JS, WIZARD_SOURCE_JS),
+    entry("/wizard-validate.js", JS, WIZARD_VALIDATE_JS),
     entry("/wizard-collect.js", JS, WIZARD_COLLECT_JS),
     entry("/wizard-session.js", JS, WIZARD_SESSION_JS),
+    entry("/wizard-pending.js", JS, WIZARD_PENDING_JS),
 ];
 
 const _: () = assert!(
