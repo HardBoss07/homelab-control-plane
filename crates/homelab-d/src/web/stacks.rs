@@ -14,10 +14,33 @@ use crate::error::DaemonError;
 
 pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Value>, ApiError> {
     let manifest = state.context.manifest_snapshot().await;
+    // Preset hooks come from the merged catalog so the console can explain
+    // a null backup_hook and offer the preset hook instead of inventing
+    // one. The manifest hook is the only value the backup runner executes.
+    let catalog = hl_inspect::preset_catalog(&state.layout().presets_dir())
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
     let stacks: Vec<Value> = manifest
         .stacks
         .iter()
         .map(|(name, config)| {
+            let hook = clean_hook(
+                config
+                    .backup
+                    .as_ref()
+                    .and_then(|backup| backup.pre_hook.as_deref()),
+            );
+            let preset_hook = clean_hook(
+                config
+                    .preset
+                    .as_deref()
+                    .and_then(|preset| catalog.iter().find(|entry| entry.name == preset))
+                    .and_then(|entry| entry.backup_hook.as_deref()),
+            );
+            let hook_state = match (hook, preset_hook) {
+                (Some(_), _) => "manifest",
+                (None, Some(_)) => "preset",
+                (None, None) => "none",
+            };
             json!({
                 "name": name,
                 "source_type": config.source_type,
@@ -30,12 +53,19 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
                 "secret_keys": config.secrets,
                 "route_count": config.routes.len(),
                 "volume_count": config.volumes.len(),
-                "backup_hook": config.backup.as_ref().and_then(|b| b.pre_hook.as_ref()),
+                "backup_hook": hook,
+                "preset_backup_hook": preset_hook,
+                "backup_hook_state": hook_state,
                 "update_mode": config.update.mode,
             })
         })
         .collect();
     Ok(Json(json!({ "stacks": stacks })))
+}
+
+/// Trims one hook string and maps blank or whitespace-only values to None.
+fn clean_hook(hook: Option<&str>) -> Option<&str> {
+    hook.map(str::trim).filter(|hook| !hook.is_empty())
 }
 
 /// Body of `POST /api/stacks/{stack}/remove`.
@@ -114,7 +144,7 @@ pub(super) async fn remove(
     let _ingress_guard = state.context.ingress_lock().lock().await;
     let vault_guard = state.vault_lock.lock().await;
     let finalize_layout = layout.clone();
-    let finalize_manifest = updated;
+    let finalize_manifest = updated.clone();
     tokio::task::spawn_blocking(move || {
         context.with_vault_value(|vault| -> crate::error::DaemonResult<()> {
             hl_ingress::finalize_core_ingress(&finalize_layout, &finalize_manifest, vault)?;
@@ -126,27 +156,22 @@ pub(super) async fn remove(
     .map_err(ApiError::from)?;
     drop(vault_guard);
     drop(_ingress_guard);
+    // Publish the persisted removal before the remote sync reads the manifest
+    // snapshot, otherwise it would re-apply the deleted stack's routes.
+    state.context.refresh_manifest().await;
 
     // Remote sync is best-effort here: the removal already succeeded and is
     // audited below, and the scheduler reconcile loop repairs any drift on
     // its next pass.
-    let manifest = state.context.manifest_snapshot().await;
-    if let Ok(Some(runtime)) = state.context.cloudflare_snapshot(&manifest) {
-        if let Err(error) = hl_ingress::sync_ingress(
-            &layout,
-            &manifest,
-            &runtime.tunnel_id,
-            &runtime.client,
-            true,
-        )
-        .await
-        {
-            tracing::warn!(%error, "remote ingress sync failed after stack removal");
-        }
+    if let Ok(Some(runtime)) = state.context.cloudflare_snapshot(&updated)
+        && let Err(error) =
+            hl_ingress::sync_ingress(&layout, &updated, &runtime.tunnel_id, &runtime.client, true)
+                .await
+    {
+        tracing::warn!(%error, "remote ingress sync failed after stack removal");
     }
 
     let actor = actor_header(&headers);
-    state.context.refresh_manifest().await;
     state.context.audit().append(
         &AuditEvent::new(
             AuditKind::StackRemoved,
