@@ -11,7 +11,6 @@
     "CF_ZONE_ID",
     "CF_TUNNEL_ID",
   ];
-  const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
   const STACK_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
   const BOOLEAN_HOOKS = ["yes", "no", "y", "n", "true", "false"];
 

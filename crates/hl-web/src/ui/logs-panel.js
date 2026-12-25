@@ -1,4 +1,4 @@
-// Log explorer controls: snapshot fetch, presets, auto refresh, and copy.
+// Log explorer controls: snapshot fetch, presets, copy, and auto refresh.
 
 (function () {
   const LOGS_INITIAL_TEXT = "No log lines loaded.";
@@ -28,30 +28,45 @@
       const presetBox = document.getElementById("log-presets");
       const autoCheckbox = document.getElementById("log-auto");
       const intervalSelect = document.getElementById("log-interval");
-      let autoTimer = null;
       let snapshotSeq = 0;
+
+      // The controller owns the poll timer and invalidates stale snapshots.
+      const auto = window.hlLogsPanelAuto(
+        isStreaming,
+        autoCheckbox,
+        intervalSelect,
+        () => loadSnapshot(true),
+        () => snapshotSeq++,
+      );
+      window.hlLogsPanel.stopAuto = auto.stop;
 
       snapshotButton.addEventListener("click", () => loadSnapshot(false));
       copyButton.addEventListener("click", () => copyOutput(output));
       hl.wireQuickRanges("log-quick", "log-since", "log-until");
       patternInput.addEventListener("input", clearPatternError);
       hl.registerRefresher("logs", () => {
-        if (autoCheckbox.checked && window.hlCore.isAuthenticated() && !isStreaming())
-          startAutoRefresh();
+        if (
+          autoCheckbox.checked &&
+          window.hlCore.isAuthenticated() &&
+          !isStreaming()
+        )
+          auto.start();
         return refreshServices();
       });
       wirePresetChips();
-      wireAutoRefresh();
 
       // Repopulates the service dropdown from snapshot runtime names.
       async function refreshServices() {
         if (!window.hlCore.isAuthenticated()) return;
-        const seq = snapshotSeq, keep = serviceSelect.value;
+        const seq = snapshotSeq,
+          keep = serviceSelect.value;
         try {
           const value = await hl.api(SERVICE_REFRESH_QUERY);
-          if (seq === snapshotSeq && window.hlCore.isAuthenticated()) fillServices(value.stacks || [], keep);
+          if (seq === snapshotSeq && window.hlCore.isAuthenticated())
+            fillServices(value.stacks || [], keep);
         } catch (error) {
-          if (seq === snapshotSeq && window.hlCore.isAuthenticated()) hl.notifyError(error);
+          if (seq === snapshotSeq && window.hlCore.isAuthenticated())
+            hl.notifyError(error);
         }
       }
 
@@ -166,47 +181,6 @@
         }
       }
 
-      // Auto refresh re-runs the quiet snapshot poll while idle.
-      function wireAutoRefresh() {
-        autoCheckbox.addEventListener("change", () => {
-          if (autoCheckbox.checked) startAutoRefresh();
-          else stopAutoRefresh();
-        });
-        intervalSelect.addEventListener("change", () => {
-          if (autoCheckbox.checked) startAutoRefresh();
-        });
-      }
-
-      function startAutoRefresh() {
-        stopAutoRefresh();
-        const seconds = Number(intervalSelect.value) || 15;
-        autoTimer = window.setInterval(() => {
-          if (isStreaming()) return;
-          if (!window.hlCore.isAuthenticated()) {
-            stopAuto();
-            return;
-          }
-          const view = document.getElementById("view-logs");
-          if (!view || view.classList.contains("hidden"))
-            return stopAutoRefresh();
-          loadSnapshot(true);
-        }, seconds * 1000);
-      }
-
-      function stopAutoRefresh() {
-        snapshotSeq++;
-        if (autoTimer === null) return;
-        window.clearInterval(autoTimer);
-        autoTimer = null;
-      }
-
-      function stopAuto() {
-        stopAutoRefresh();
-        autoCheckbox.checked = false;
-      }
-
-      window.hlLogsPanel.stopAuto = stopAuto;
-
       // Copies rendered output, with a legacy textarea fallback for HTTP.
       function copyOutput(target) {
         const text = target.textContent;
@@ -238,12 +212,8 @@
         output: output,
         serviceSelect: serviceSelect,
         query: logQuery,
-        pauseAuto: stopAutoRefresh,
-        resumeAuto: () => {
-          const view = document.getElementById("view-logs");
-          if (autoCheckbox.checked && !isStreaming() && window.hlCore.isAuthenticated() && view && !view.classList.contains("hidden"))
-            startAutoRefresh();
-        },
+        pauseAuto: auto.pause,
+        resumeAuto: auto.resume,
       };
     },
   };

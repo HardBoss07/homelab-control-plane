@@ -8,6 +8,7 @@ pub const INDEX_HTML: &str = concat!(
     include_str!("ui/index-head.html"),
     include_str!("ui/index-body-top.html"),
     include_str!("ui/index-panels-a.html"),
+    include_str!("ui/index-panels-a2.html"),
     include_str!("ui/index-panels-b.html"),
     include_str!("ui/index-panels-c.html"),
     include_str!("ui/index-scripts.html"),
@@ -30,7 +31,10 @@ pub const STYLES_STATES_CSS: &str = include_str!("ui/styles-states.css");
 pub const STYLES_RESPONSIVE_CSS: &str = include_str!("ui/styles-responsive.css");
 /// Core transport half: the session-cookie fetch wrapper and TOTP checks.
 pub const CORE_API_JS: &str = include_str!("ui/core-api.js");
-/// Core DOM half: toasts, DOM builders, confirmation dialog, and navigation.
+/// Core DOM builders: the element factory, display text formatter, data
+/// table builder, and pretty JSON printer. Loads before CORE_DOM_JS.
+pub const CORE_DOM_BUILDERS_JS: &str = include_str!("ui/core-dom-builders.js");
+/// Core DOM half: toasts, error banners, confirmation dialog, and navigation.
 pub const CORE_DOM_JS: &str = include_str!("ui/core-dom.js");
 /// Functional status dot builder: one dot per health indicator, colored
 /// through the data-state hook in the state layer stylesheet.
@@ -39,7 +43,10 @@ pub const STATUS_DOT_JS: &str = include_str!("ui/status-dot.js");
 pub const WIZARD_DATA_JS: &str = include_str!("ui/wizard-data.js");
 /// Per-step field specifications: labels, required markers, and hints.
 pub const WIZARD_DATA_FIELDS_JS: &str = include_str!("ui/wizard-data-fields.js");
-/// Stack inventory, lifecycle actions, presets, and password generator.
+/// Stack lifecycle action buttons: start, stop, restart, update, and remove.
+/// Built by the stacks panel factory. Loads before STACKS_JS.
+pub const STACKS_ACTIONS_JS: &str = include_str!("ui/stacks-actions.js");
+/// Stack inventory, presets, and the strong password generator.
 pub const STACKS_JS: &str = include_str!("ui/stacks.js");
 /// Secret key listing, write-only entry, and TOTP-gated rotation.
 pub const SECRETS_JS: &str = include_str!("ui/secrets.js");
@@ -49,6 +56,10 @@ pub const PANELS_JS: &str = include_str!("ui/panels.js");
 pub const HELPERS_JS: &str = include_str!("ui/helpers.js");
 /// Shared action helpers: busy-guarded actions, stack selection, backup summary.
 pub const UI_HELPERS_JS: &str = include_str!("ui/ui-helpers.js");
+/// Shared console constants: the environment key pattern mirrored from the
+/// server-side validation rules. Loads before the secrets panel and the
+/// wizard validator so both reference one pattern.
+pub const CONSTANTS_JS: &str = include_str!("ui/constants.js");
 /// Maintenance and OS status summary cards with quick actions.
 pub const STATUS_JS: &str = include_str!("ui/status.js");
 /// Maintenance, runtime, and OS update card rendering for the status view.
@@ -57,8 +68,11 @@ pub const STATUS_CARDS_JS: &str = include_str!("ui/status-cards.js");
 pub const ROUTES_JS: &str = include_str!("ui/routes.js");
 /// Log snapshots and SSE streaming with time-window pickers.
 pub const LOGS_JS: &str = include_str!("ui/logs.js");
+/// Log explorer auto refresh: the poll timer, quiet snapshot wiring, and
+/// the sign-out stop hook. Loads before LOGS_PANEL_JS.
+pub const LOGS_PANEL_AUTO_JS: &str = include_str!("ui/logs-panel-auto.js");
 /// Log explorer controls: snapshot render, service dropdown, search
-/// presets, auto refresh, and clipboard copy.
+/// presets, and clipboard copy.
 pub const LOGS_PANEL_JS: &str = include_str!("ui/logs-panel.js");
 /// Audit journal query with time-window pickers and stack dropdown.
 pub const JOURNAL_JS: &str = include_str!("ui/journal.js");
@@ -118,18 +132,22 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/styles-states.css", CSS, STYLES_STATES_CSS),
     entry("/styles-responsive.css", CSS, STYLES_RESPONSIVE_CSS),
     entry("/core-api.js", JS, CORE_API_JS),
+    entry("/core-dom-builders.js", JS, CORE_DOM_BUILDERS_JS),
     entry("/core-dom.js", JS, CORE_DOM_JS),
     entry("/status-dot.js", JS, STATUS_DOT_JS),
     entry("/wizard-data.js", JS, WIZARD_DATA_JS),
     entry("/wizard-data-fields.js", JS, WIZARD_DATA_FIELDS_JS),
+    entry("/stacks-actions.js", JS, STACKS_ACTIONS_JS),
     entry("/stacks.js", JS, STACKS_JS),
     entry("/secrets.js", JS, SECRETS_JS),
     entry("/panels.js", JS, PANELS_JS),
     entry("/helpers.js", JS, HELPERS_JS),
     entry("/ui-helpers.js", JS, UI_HELPERS_JS),
+    entry("/constants.js", JS, CONSTANTS_JS),
     entry("/status.js", JS, STATUS_JS),
     entry("/status-cards.js", JS, STATUS_CARDS_JS),
     entry("/routes.js", JS, ROUTES_JS),
+    entry("/logs-panel-auto.js", JS, LOGS_PANEL_AUTO_JS),
     entry("/logs.js", JS, LOGS_JS),
     entry("/logs-panel.js", JS, LOGS_PANEL_JS),
     entry("/journal.js", JS, JOURNAL_JS),
