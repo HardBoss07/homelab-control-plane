@@ -8,11 +8,12 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Query, State};
 use hl_core::{DEFAULT_LOG_LINES, MAX_LOG_LINES, open_no_follow};
-use hl_log::{LogEntry, LogFilter, parse_log_line};
+use hl_log::{LogFilter, parse_log_line};
 use serde_json::{Value, json};
 
 use super::super::redact::Redactor;
 use super::super::{ApiError, WebState};
+use super::inventory::{list_logs, value};
 use super::{LogQuery, filter};
 use crate::error::DaemonError;
 
@@ -31,13 +32,19 @@ pub(crate) async fn snapshot(
     let stack = query.stack;
     // Vault reads and decryption stay off the async executor.
     let context = state.context.clone();
-    let entries = tokio::task::spawn_blocking(move || {
+    let (entries, stacks, truncated) = tokio::task::spawn_blocking(move || {
         let redactor = Redactor::from_context(&context);
-        collect(&directory, stack.as_deref(), &log_filter, &redactor, keep)
+        let (entries, truncated) =
+            collect(&directory, stack.as_deref(), &log_filter, &redactor, keep);
+        (entries, list_logs(&directory), truncated)
     })
     .await
     .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?;
-    Ok(Json(json!({ "lines": entries })))
+    Ok(Json(json!({
+        "lines": entries,
+        "stacks": stacks,
+        "truncated": truncated,
+    })))
 }
 
 fn collect(
@@ -46,48 +53,36 @@ fn collect(
     filter: &LogFilter,
     redactor: &Redactor,
     keep: usize,
-) -> Vec<Value> {
+) -> (Vec<Value>, bool) {
     if keep == 0 {
-        return Vec::new();
+        return (Vec::new(), false);
     }
-    let stacks = match stack {
+    let sources = match stack {
         Some(stack) => vec![stack.to_owned()],
         None => {
-            let mut stacks = list_logs(directory);
-            stacks.reverse();
-            stacks
+            let mut sources = list_logs(directory);
+            sources.reverse();
+            sources
         }
     };
     let mut entries = VecDeque::with_capacity(keep);
-    for name in stacks {
-        if entries.len() >= keep {
+    let mut truncated = false;
+    for name in sources {
+        if truncated {
             break;
         }
         let path = directory.join(format!("{name}.log"));
-        tail_lines(&path, &name, filter, redactor, keep, &mut entries);
+        tail_lines(
+            &path,
+            &name,
+            filter,
+            redactor,
+            keep,
+            &mut entries,
+            &mut truncated,
+        );
     }
-    entries.into_iter().collect()
-}
-
-fn list_logs(directory: &Path) -> Vec<String> {
-    let Ok(read) = std::fs::read_dir(directory) else {
-        return Vec::new();
-    };
-    let mut stacks: Vec<String> = read
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            (path.extension().and_then(|ext| ext.to_str()) == Some("log"))
-                .then(|| {
-                    path.file_stem()
-                        .and_then(|stem| stem.to_str())
-                        .map(str::to_owned)
-                })
-                .flatten()
-        })
-        .collect();
-    stacks.sort();
-    stacks
+    (entries.into_iter().collect(), truncated)
 }
 
 struct Scanner<'a> {
@@ -107,6 +102,7 @@ fn tail_lines(
     redactor: &Redactor,
     keep: usize,
     entries: &mut VecDeque<Value>,
+    truncated: &mut bool,
 ) {
     let Ok(mut file) = open_no_follow(path) else {
         return;
@@ -125,7 +121,7 @@ fn tail_lines(
         keep,
     };
     let mut chunk = vec![0_u8; SNAPSHOT_CHUNK_BYTES as usize];
-    while position > 0 && entries.len() < keep {
+    while position > 0 && !*truncated {
         let start = position.saturating_sub(SNAPSHOT_CHUNK_BYTES);
         let Ok(chunk_len) = usize::try_from(position - start) else {
             break;
@@ -134,7 +130,10 @@ fn tail_lines(
         if file.seek(SeekFrom::Start(start)).is_err() || file.read_exact(buffer).is_err() {
             break;
         }
-        scanner.process(buffer, start == 0, position == len, entries);
+        scanner.process(buffer, start == 0, position == len, entries, truncated);
+        if *truncated {
+            break;
+        }
         position = start;
     }
 }
@@ -146,21 +145,22 @@ impl Scanner<'_> {
         at_bof: bool,
         at_eof: bool,
         entries: &mut VecDeque<Value>,
+        truncated: &mut bool,
     ) {
         if self.discarding_oversized {
             match buffer.iter().rposition(|byte| *byte == b'\n') {
                 Some(index) => {
-                    self.process_line(&self.carry, entries);
+                    self.process_line(&self.carry, entries, truncated);
                     self.carry.clear();
                     self.discarding_oversized = false;
-                    if entries.len() >= self.keep {
+                    if *truncated {
                         return;
                     }
                     self.combined.clear();
                     self.combined.extend_from_slice(&buffer[..index]);
                 }
                 None if at_bof => {
-                    self.process_line(&self.carry, entries);
+                    self.process_line(&self.carry, entries, truncated);
                     self.carry.clear();
                     self.discarding_oversized = false;
                     return;
@@ -179,9 +179,9 @@ impl Scanner<'_> {
                 Some(index) => {
                     let segment = &self.combined[index + 1..end];
                     if !(first && at_eof && segment.is_empty()) {
-                        self.process_line(segment, entries);
+                        self.process_line(segment, entries, truncated);
                     }
-                    if entries.len() >= self.keep {
+                    if *truncated {
                         self.carry.clear();
                         return;
                     }
@@ -192,7 +192,7 @@ impl Scanner<'_> {
                     let segment = &self.combined[..end];
                     if at_bof {
                         if !(first && at_eof && segment.is_empty()) {
-                            self.process_line(segment, entries);
+                            self.process_line(segment, entries, truncated);
                         }
                         self.carry.clear();
                         self.discarding_oversized = false;
@@ -216,7 +216,7 @@ impl Scanner<'_> {
         }
     }
 
-    fn process_line(&self, raw: &[u8], entries: &mut VecDeque<Value>) {
+    fn process_line(&self, raw: &[u8], entries: &mut VecDeque<Value>, truncated: &mut bool) {
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
         // Redact the full line before any truncation so a secret straddling
         // the retention boundary cannot leak a partial fragment. Parsing the
@@ -233,18 +233,12 @@ impl Scanner<'_> {
             &redacted
         };
         let entry = parse_log_line(self.stack, bounded);
-        if self.filter.matches(&entry) && entries.len() < self.keep {
-            entries.push_front(value(&entry));
+        if self.filter.matches(&entry) {
+            if entries.len() < self.keep {
+                entries.push_front(value(&entry));
+            } else {
+                *truncated = true;
+            }
         }
     }
-}
-
-fn value(entry: &LogEntry) -> Value {
-    json!({
-        "timestamp": entry.timestamp,
-        "stack": entry.stack,
-        "container": entry.container,
-        "severity": entry.severity.label(),
-        "message": entry.message,
-    })
 }
