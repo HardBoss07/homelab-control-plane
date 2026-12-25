@@ -1,4 +1,3 @@
-
       <section id="view-routes" class="hidden">
         <h2>Route inspection</h2>
         <button id="load-routes" type="button">Refresh routes</button>
@@ -39,11 +38,7 @@
         <div class="row">
           <div class="field">
             <label for="log-pattern">Search (optional)</label
-            ><input
-              id="log-pattern"
-              data-name="pattern"
-              placeholder="timeout"
-            />
+            ><input id="log-pattern" data-name="pattern" placeholder="timeout" />
             <p class="hint hidden" id="log-pattern-hint"></p>
           </div>
           <div>
@@ -54,33 +49,17 @@
             </select>
           </div>
           <div id="log-presets" class="chips" aria-label="Search presets">
-            <button type="button" class="chip" data-pattern="error">
-              error
-            </button>
-            <button type="button" class="chip" data-pattern="warn">
-              warn
-            </button>
-            <button type="button" class="chip" data-pattern="timeout">
-              timeout
-            </button>
-            <button type="button" class="chip" data-pattern="failed">
-              failed
-            </button>
+            <button type="button" class="chip" data-pattern="error">error</button>
+            <button type="button" class="chip" data-pattern="warn">warn</button>
+            <button type="button" class="chip" data-pattern="timeout">timeout</button>
+            <button type="button" class="chip" data-pattern="failed">failed</button>
           </div>
         </div>
         <div class="row">
-          <div
-            id="log-quick"
-            class="quick-range"
-            aria-label="Quick time ranges"
-          >
-            <button type="button" class="secondary" data-range="15m">
-              15m
-            </button>
+          <div id="log-quick" class="quick-range" aria-label="Quick time ranges">
+            <button type="button" class="secondary" data-range="15m">15m</button>
             <button type="button" class="secondary" data-range="1h">1h</button>
-            <button type="button" class="secondary" data-range="24h">
-              24h
-            </button>
+            <button type="button" class="secondary" data-range="24h">24h</button>
             <button type="button" class="secondary" data-range="7d">7d</button>
           </div>
           <div>
@@ -100,9 +79,7 @@
           <button id="stop-logs" class="secondary" type="button" disabled>
             Stop
           </button>
-          <button id="log-copy" class="secondary" type="button">
-            Copy output
-          </button>
+          <button id="log-copy" class="secondary" type="button">Copy output</button>
           <div>
             <label for="log-auto"
               ><input id="log-auto" type="checkbox" /> Auto refresh</label
@@ -118,6 +95,8 @@
           </div>
         </div>
         <p class="muted" id="log-result">No log lines loaded.</p>
-        <p class="muted" id="stream-state"><span class="status-dot" data-state="idle"></span>Stream idle.</p>
+        <p class="muted" id="stream-state">
+          <span class="status-dot" data-state="idle"></span>Stream idle.
+        </p>
         <pre id="logs-output">No log lines loaded.</pre>
       </section>

@@ -41,6 +41,8 @@
   applyTheme(initial, false);
 
   for (const button of buttons) {
-    button.addEventListener("click", () => applyTheme(button.dataset.themeChoice, true));
+    button.addEventListener("click", () =>
+      applyTheme(button.dataset.themeChoice, true),
+    );
   }
 })();
