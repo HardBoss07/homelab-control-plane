@@ -11,6 +11,7 @@ pub mod journal;
 pub mod session;
 pub mod source;
 pub mod steps;
+mod temp_secrets;
 
 pub use commit::commit_session;
 pub use data::{AddStackData, FlowData, NodeInitData, SecretValues, wrap_secrets};

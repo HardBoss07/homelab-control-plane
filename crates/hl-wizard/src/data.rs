@@ -33,6 +33,10 @@ pub struct NodeInitData {
     pub tunnel_credentials: Option<Zeroizing<String>>,
     #[serde(skip)]
     pub cloudflare_credentials: SecretValues,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloudflare_credentials_ciphertext: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel_credentials_ciphertext: Option<String>,
     #[serde(default)]
     pub prerequisites_verified: bool,
     #[serde(default)]
@@ -59,6 +63,14 @@ impl fmt::Debug for NodeInitData {
             .field(
                 "cloudflare_secret_keys",
                 &self.cloudflare_credentials.keys(),
+            )
+            .field(
+                "cloudflare_credentials_encrypted",
+                &self.cloudflare_credentials_ciphertext.is_some(),
+            )
+            .field(
+                "tunnel_credentials_encrypted",
+                &self.tunnel_credentials_ciphertext.is_some(),
             )
             .field("prerequisites_verified", &self.prerequisites_verified)
             .field("master_key_confirmed", &self.master_key_confirmed)

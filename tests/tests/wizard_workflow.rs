@@ -12,6 +12,8 @@ mod init;
 mod journal;
 #[path = "wizard_workflow/prerequisites.rs"]
 mod prerequisites;
+#[path = "wizard_workflow/temp_credentials.rs"]
+mod temp_credentials;
 #[path = "wizard_workflow/totp.rs"]
 mod totp;
 #[path = "wizard_workflow/tunnel.rs"]
