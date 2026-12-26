@@ -7,8 +7,9 @@ use axum::middleware;
 use axum::routing::{get, post};
 
 use super::{
-    WebState, apply, auth, authorize, backup, doctor, health, journal, lifecycle, logs, os_updates,
-    plan, presets, restore, rollback, routes, secrets, stacks, status, structured, update, wizard,
+    WebState, apply, auth, backup, doctor, guard::authorize, health, journal, lifecycle, logs,
+    os_updates, plan, presets, restore, rollback, routes, secrets, stacks, status, structured,
+    update, wizard,
 };
 
 pub fn build(state: Arc<WebState>) -> Router {

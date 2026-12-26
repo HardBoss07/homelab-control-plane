@@ -7,6 +7,7 @@ mod auth_state;
 mod backup;
 mod csrf;
 mod doctor;
+mod guard;
 mod health;
 mod journal;
 mod lifecycle;
@@ -37,19 +38,15 @@ pub use structured::structured_errors;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::http::HeaderMap;
 use hl_core::{PathLayout, WEB_API_TOKEN_KEY};
 use hl_secrets::TotpGuard;
-use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
 use zeroize::Zeroizing;
 
 use crate::context::DaemonContext;
 use crate::error::DaemonError;
-use auth_state::{AuthDecision, AuthFailureStore};
+use auth_state::AuthFailureStore;
 
 /// Failed bearer attempts allowed before a temporary cooldown.
 pub const AUTH_MAX_FAILURES: u32 = 5;
@@ -147,57 +144,6 @@ impl WebState {
 
 async fn os_updates() -> Json<crate::health::OsUpdateStatus> {
     Json(crate::health::os_update_status())
-}
-
-async fn authorize(State(state): State<Arc<WebState>>, request: Request, next: Next) -> Response {
-    let now = crate::clock::now_unix();
-    let expected = state.token.as_bytes();
-    let provided = bearer(&request);
-    let bearer_ok = match provided {
-        Some(value) if !expected.is_empty() => value.as_bytes().ct_eq(expected).into(),
-        _ => false,
-    };
-    let cookie_ok = match session_cookie::session_cookie_token(request.headers()) {
-        Some(token) => {
-            let mut sessions = state.auth_sessions.lock().await;
-            sessions.lookup(&token, now).is_some()
-        }
-        None => false,
-    };
-    let allowed = bearer_ok || cookie_ok;
-    // Cookie-only mutations get the CSRF origin verdict; a valid bearer
-    // header cannot ride along on a cross-site request, so it needs no check.
-    if !bearer_ok && cookie_ok && csrf::rejects_cookie_mutation(request.method(), request.headers())
-    {
-        return ApiError::forbidden("cross-origin session request rejected").into_response();
-    }
-    // Neither credential logs its value: only the boolean verdict is kept.
-    match state
-        .auth_failures
-        .record_attempt(allowed, now, state.layout())
-        .await
-    {
-        AuthDecision::Allowed => next.run(request).await,
-        AuthDecision::TooManyRequests => ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many failed authentication attempts; retry later",
-        )
-        .into_response(),
-        AuthDecision::Unauthorized => {
-            // Pace every failure so a missing state file still slows a brute-force attempt.
-            tokio::time::sleep(std::time::Duration::from_millis(AUTH_FAILURE_DELAY_MS)).await;
-            ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
-        }
-    }
-}
-
-fn bearer(request: &Request) -> Option<String> {
-    request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .map(|value| value.trim().to_owned())
 }
 
 /// Reads the `X-Homelab-Actor` header, stripping control characters and

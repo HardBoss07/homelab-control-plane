@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 
 use super::{
-    AUTH_FAILURE_DELAY_MS, ApiError, WebState, auth_state::AuthDecision, bearer, csrf,
+    AUTH_FAILURE_DELAY_MS, ApiError, WebState, auth_state::AuthDecision, csrf, guard::bearer,
     session_cookie,
 };
 use crate::clock::now_unix;
@@ -92,8 +92,8 @@ pub(super) async fn login(State(state): State<Arc<WebState>>, request: Request) 
 /// The route sits behind the shared `authorize` guard, so a response here
 /// implies a valid credential. Bearer clients report `expires_at: null`
 /// because a bearer token has no server side expiry; cookie clients learn
-/// when their cookie dies. The lookup refreshes the idle timer, matching
-/// the guard's behaviour on every guarded request.
+/// when their rolling idle window dies. The active lookup refreshes the idle
+/// timer, matching the guard's behaviour on user-initiated requests.
 pub(super) async fn session(State(state): State<Arc<WebState>>, request: Request) -> Json<Value> {
     let now = now_unix();
     let expires_at = match session_cookie::session_cookie_token(request.headers()) {
@@ -148,7 +148,7 @@ pub(super) async fn logout(State(state): State<Arc<WebState>>, request: Request)
 /// Traefik terminates TLS and proxies plain HTTP to the daemon, so
 /// `X-Forwarded-Proto` is the only signal a handler can use to decide
 /// whether the `Secure` cookie flag applies.
-fn is_https(request: &Request) -> bool {
+pub(super) fn is_https(request: &Request) -> bool {
     request
         .headers()
         .get("x-forwarded-proto")

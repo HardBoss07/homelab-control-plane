@@ -127,6 +127,7 @@ pub struct ContainerHealth {
     pub name: String,
     pub status: String,
     pub health: Option<String>,
+    pub exit_code: Option<i64>,
     pub cpu_percent: f64,
     pub memory_mib: u64,
 }
@@ -206,6 +207,7 @@ fn container_health(metric: &ContainerMetrics) -> ContainerHealth {
         name: metric.name.clone(),
         status: metric.status.clone(),
         health: metric.health.clone(),
+        exit_code: metric.exit_code,
         cpu_percent: metric.cpu_percent,
         memory_mib: metric.memory_bytes / BYTES_PER_MIB,
     }

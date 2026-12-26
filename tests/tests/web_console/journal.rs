@@ -139,3 +139,73 @@ fn journal_rotates_at_the_size_cap_and_keeps_one_archive() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn journal_endpoint_filters_by_derived_severity_level() -> Result<()> {
+    let env = TestEnv::new()?;
+    let context = context(&env, Arc::new(ImageDeployer::default()))?;
+    for (timestamp, kind, detail) in [
+        (
+            10,
+            AuditKind::AutoRollback,
+            "deployment failed, rolled back",
+        ),
+        (20, AuditKind::Reconcile, "cloudflare sync failed"),
+        (
+            30,
+            AuditKind::DriftRepair,
+            "repaired local dynamic.yml drift",
+        ),
+        (40, AuditKind::Backup, "nightly snapshot"),
+        (50, AuditKind::ImageUpdate, "debug trace pulled digest"),
+    ] {
+        context.audit().append(&AuditEvent {
+            timestamp,
+            kind,
+            stack: Some("web_app".to_owned()),
+            actor: None,
+            detail: detail.to_owned(),
+        })?;
+    }
+    let app = app(context);
+    for (level, expected) in [
+        ("error", vec![10, 20]),
+        ("warn", vec![10, 20, 30]),
+        ("info/log", vec![10, 20, 30, 40]),
+        ("debug", vec![10, 20, 30, 40, 50]),
+        ("all", vec![10, 20, 30, 40, 50]),
+    ] {
+        let (status, body) = call(
+            &app,
+            request(
+                "GET",
+                &format!("/api/journal?level={level}"),
+                Some("test-token"),
+                None,
+            )?,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "level={level}: {body}");
+        let timestamps: Vec<u64> = body["events"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("events missing"))?
+            .iter()
+            .filter_map(|event| event["timestamp"].as_u64())
+            .collect();
+        assert_eq!(timestamps, expected, "level={level}");
+    }
+
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/journal?level=bogus", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "invalid_request");
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("unknown journal level 'bogus'"))
+    );
+    Ok(())
+}

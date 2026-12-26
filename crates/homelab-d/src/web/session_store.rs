@@ -17,8 +17,8 @@ pub const SESSION_TOKEN_BYTES: usize = 32;
 pub const SESSION_TOKEN_LEN: usize = SESSION_TOKEN_BYTES * 2;
 /// Maximum number of sessions held at once.
 pub const MAX_SESSIONS: usize = 64;
-/// Idle time after which a session is discarded, in seconds.
-pub const SESSION_IDLE_TTL_SECS: u64 = 3_600;
+/// Idle time after which a session is discarded, in seconds (30 minutes).
+pub const SESSION_IDLE_TTL_SECS: u64 = 1_800;
 /// Absolute session lifetime regardless of activity, in seconds (12 hours).
 pub const SESSION_ABSOLUTE_TTL_SECS: u64 = 43_200;
 
@@ -27,7 +27,7 @@ pub const SESSION_ABSOLUTE_TTL_SECS: u64 = 43_200;
 pub struct SessionInfo {
     /// Session creation time.
     pub created_at: u64,
-    /// Time of the most recent successful lookup.
+    /// Time of the most recent active lookup.
     pub last_seen: u64,
     /// The earlier of the idle and absolute deadlines.
     pub expires_at: u64,
@@ -105,8 +105,9 @@ impl SessionStore {
         CreatedSession { token, info }
     }
 
-    /// Looks up a live session, refreshing its idle timer and sweeping
-    /// expired entries. Returns `None` for unknown or expired tokens.
+    /// Looks up a live session for an active, user-initiated request,
+    /// refreshing its idle timer and sweeping expired entries. Returns `None`
+    /// for unknown or expired tokens.
     pub fn lookup(&mut self, token: &str, now: u64) -> Option<SessionInfo> {
         if token.len() != SESSION_TOKEN_LEN {
             return None;
@@ -114,6 +115,21 @@ impl SessionStore {
         self.sweep(now);
         let stored = self.entries.get_mut(&token_key(token))?;
         stored.last_seen = now;
+        Some(SessionInfo {
+            created_at: stored.created_at,
+            last_seen: stored.last_seen,
+            expires_at: deadline(stored.last_seen, stored.created_at),
+        })
+    }
+
+    /// Looks up a live session for a passive background poll without moving
+    /// the idle deadline. Expired entries are still swept.
+    pub fn lookup_passive(&mut self, token: &str, now: u64) -> Option<SessionInfo> {
+        if token.len() != SESSION_TOKEN_LEN {
+            return None;
+        }
+        self.sweep(now);
+        let stored = self.entries.get(&token_key(token))?;
         Some(SessionInfo {
             created_at: stored.created_at,
             last_seen: stored.last_seen,
