@@ -43,6 +43,9 @@ pub struct WipeOptions {
     pub dry_run: bool,
     /// Pass `-v` to `docker compose down` for tracked projects.
     pub include_volumes: bool,
+    /// Delete the Cloudflare Tunnel, managed DNS CNAMEs, and `homelab-`
+    /// Access applications using the vault credentials before deleting them.
+    pub delete_cloudflare: bool,
     /// Exact confirmation phrase for non-interactive runs.
     pub confirm: Option<String>,
     /// Final acknowledgment that there is no undo.

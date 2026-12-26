@@ -58,11 +58,47 @@ pub fn describe_secret_read_failure(path: &Path, source: &Error) -> String {
                     path.display()
                 ));
             }
+            let subcommand = invoked_subcommand().unwrap_or_else(|| "doctor".to_owned());
             detail.push_str(&format!(
-                "; re-check from the service account with `sudo -u {HOMELAB_USER} hl-cli doctor`"
+                "; re-run this command from the service account with `sudo -u {HOMELAB_USER} hl-cli {subcommand}`"
             ));
             detail
         }
         _ => format!("failed to read {}: {source}", path.display()),
     }
+}
+
+fn invoked_subcommand() -> Option<String> {
+    const SUBCOMMANDS: &[&str] = &[
+        "init",
+        "add",
+        "resume",
+        "discard",
+        "apply",
+        "status",
+        "plan",
+        "rollback",
+        "doctor",
+        "restore-bundle",
+        "secret",
+        "backup",
+        "export-bundle",
+        "bootstrap",
+        "wipe",
+    ];
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--root" {
+            let _ = args.next();
+            continue;
+        }
+        if arg.starts_with("--root=") || arg.starts_with('-') {
+            continue;
+        }
+        if SUBCOMMANDS.contains(&arg.as_str()) {
+            return Some(arg);
+        }
+        return None;
+    }
+    None
 }

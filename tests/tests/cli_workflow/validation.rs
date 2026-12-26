@@ -50,8 +50,8 @@ async fn add_accepts_masked_custom_secret() -> Result<()> {
     let layout = env.layout();
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("media".into()),
         Reply::Select(1),
+        Reply::Text("media".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),

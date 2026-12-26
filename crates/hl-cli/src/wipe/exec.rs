@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::cloudflare::CloudflareCleanupReport;
 use super::error::WipeError;
 use super::model::{DockerStack, ManagedProject, SystemdAction, UNIT_NAME, WipeOptions, WipePlan};
 use super::paths::{validate_plan_paths, validate_root};
@@ -70,6 +71,8 @@ pub struct WipeReport {
     pub failures: Vec<String>,
     /// Items the wipe deliberately preserved.
     pub preserved: Vec<String>,
+    /// Optional Cloudflare cleanup outcome when the operator opted in.
+    pub cloudflare: Option<CloudflareCleanupReport>,
 }
 
 impl WipeReport {

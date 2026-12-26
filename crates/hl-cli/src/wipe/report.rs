@@ -103,6 +103,26 @@ pub fn print_report(prompt: &mut dyn Prompt, report: &WipeReport) -> Result<(), 
     for failure in &report.failures {
         prompt.message(&format!("  FAILED: {failure}"))?;
     }
+    if let Some(cloudflare) = &report.cloudflare {
+        prompt.message("\nCloudflare cleanup:")?;
+        for line in &cloudflare.removed {
+            prompt.message(&format!("  removed {line}"))?;
+        }
+        for line in &cloudflare.skipped {
+            prompt.message(&format!("  skipped {line}"))?;
+        }
+        for line in &cloudflare.notes {
+            prompt.message(&format!("  {line}"))?;
+        }
+        for failure in &cloudflare.failures {
+            prompt.message(&format!("  FAILED: {failure}"))?;
+        }
+        if !cloudflare.failures.is_empty() {
+            prompt.message(
+                "Cloudflare cleanup was incomplete; remove the remaining resources in the Cloudflare dashboard or API.",
+            )?;
+        }
+    }
     if report.failures.is_empty() {
         prompt.message(
             "Wipe complete. Run `sudo hl-cli init` to initialize a fresh node; \

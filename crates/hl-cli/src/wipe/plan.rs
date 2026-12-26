@@ -60,8 +60,13 @@ pub fn build_plan(
 
     let network = network_plan(host, &docker_stacks);
     let volume_warning = volume_warning(host, &docker_stacks, options.include_volumes);
-    let external_warnings =
-        external_warnings(manifest.as_ref(), &root, manifest_warning, volume_warning);
+    let external_warnings = external_warnings(
+        manifest.as_ref(),
+        &root,
+        manifest_warning,
+        volume_warning,
+        options.delete_cloudflare,
+    );
 
     Ok(WipePlan {
         root,
@@ -174,16 +179,26 @@ fn external_warnings(
     root: &Path,
     manifest_warning: Option<String>,
     volume_warning: Option<String>,
+    delete_cloudflare: bool,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     if let Some(warning) = manifest_warning {
         warnings.push(warning);
     }
-    warnings.push(
-        "Cloudflare Tunnel, DNS CNAME records, and 'homelab-' Access applications are NOT \
-         deleted; remove them in the Cloudflare dashboard or API."
-            .to_owned(),
-    );
+    if delete_cloudflare {
+        warnings.push(
+            "Cloudflare Tunnel, DNS CNAME records pointing to the tunnel, and 'homelab-' Access \
+             applications will be deleted using the vault credentials before local secrets."
+                .to_owned(),
+        );
+    } else {
+        warnings.push(
+            "Cloudflare Tunnel, DNS CNAME records, and 'homelab-' Access applications are NOT \
+             deleted; choose the Cloudflare cleanup option or remove them in the Cloudflare \
+             dashboard or API."
+                .to_owned(),
+        );
+    }
     match manifest.and_then(|manifest| manifest.backup.as_ref()) {
         Some(backup) => warnings.push(format!(
             "The Restic repository referenced by vault key '{}' is NOT deleted. If it lives \

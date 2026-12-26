@@ -10,8 +10,8 @@ async fn preset_volume_prefills_uid_and_gid_defaults() -> Result<()> {
     let layout = env.layout();
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("cloud".into()),
         Reply::Select(0),
+        Reply::Text("cloud".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),
@@ -22,6 +22,7 @@ async fn preset_volume_prefills_uid_and_gid_defaults() -> Result<()> {
         Reply::Confirm(true),
         Reply::Select(0),
         Reply::Confirm(true),
+        Reply::Text(String::new()),
         Reply::Confirm(false),
         Reply::Multi(vec![0]),
         Reply::Text("33".into()),
@@ -55,8 +56,8 @@ async fn multi_service_preset_prefills_uid_and_gid_per_service() -> Result<()> {
     let layout = env.layout();
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("cloud".into()),
         Reply::Select(0),
+        Reply::Text("cloud".into()),
         Reply::Multi(vec![0, 1]),
         Reply::Select(0),
         Reply::Select(2),
@@ -67,6 +68,7 @@ async fn multi_service_preset_prefills_uid_and_gid_per_service() -> Result<()> {
         Reply::Confirm(true),
         Reply::Select(0),
         Reply::Confirm(true),
+        Reply::Text(String::new()),
         Reply::Confirm(false),
         Reply::Multi(vec![0, 1]),
         Reply::Text("33".into()),

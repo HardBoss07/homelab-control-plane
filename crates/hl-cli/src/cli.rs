@@ -121,6 +121,11 @@ pub enum CliCommand {
         /// Pass `-v` to `docker compose down` for tracked projects.
         #[arg(long)]
         include_volumes: bool,
+        /// Delete the Cloudflare Tunnel, DNS CNAMEs pointing to the tunnel, and
+        /// `homelab-` Access applications using the vault credentials before
+        /// removing local secrets.
+        #[arg(long)]
+        delete_cloudflare: bool,
         /// Exact confirmation phrase, for scripted runs.
         #[arg(long, value_name = "PHRASE")]
         confirm: Option<String>,

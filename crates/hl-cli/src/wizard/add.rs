@@ -49,8 +49,7 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
         1 => SourceType::Preset,
         _ => SourceType::Image,
     };
-    let stack_name = prompt.text("Stack name (for example nextcloud)", None)?;
-    let location = match source_type {
+    let (stack_name, location) = match source_type {
         SourceType::Preset => {
             let entries = hl_inspect::preset_catalog(&layout.presets_dir())?;
             prompt.message(&hl_inspect::format_preset_list(&entries))?;
@@ -59,16 +58,31 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
                 .map(|entry| entry.name.clone())
                 .collect::<Vec<_>>();
             let index = prompt.select("Preset", &names)?;
-            names
+            let preset = names
                 .get(index)
                 .cloned()
-                .context("selected preset was not in the preset catalog")?
+                .context("selected preset was not in the preset catalog")?;
+            let raw = prompt.prefilled_text("Stack name", &preset)?;
+            let stack_name = if raw.trim().is_empty() {
+                preset.clone()
+            } else {
+                raw.trim().to_owned()
+            };
+            (stack_name, preset)
         }
-        SourceType::Git => prompt.text(
-            "Git repository URL (for example https://github.com/acme/app)",
-            None,
-        )?,
-        SourceType::Image => prompt.text("Container image (for example nginx:latest)", None)?,
+        SourceType::Git => {
+            let stack_name = prompt.text("Stack name (for example nextcloud)", None)?;
+            let location = prompt.text(
+                "Git repository URL (for example https://github.com/acme/app)",
+                None,
+            )?;
+            (stack_name, location)
+        }
+        SourceType::Image => {
+            let stack_name = prompt.text("Stack name (for example nextcloud)", None)?;
+            let location = prompt.text("Container image (for example nginx:latest)", None)?;
+            (stack_name, location)
+        }
     };
     let build_mode = match source_type {
         SourceType::Git => {

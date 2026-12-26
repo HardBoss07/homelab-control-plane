@@ -6,6 +6,7 @@
 //! binaries, the `homelab` user and group, and `<root>/deploy/`, so
 //! `sudo hl-cli init` works directly afterwards.
 
+mod cloudflare;
 mod discovery;
 mod error;
 mod exec;
@@ -15,6 +16,7 @@ mod paths;
 mod plan;
 mod report;
 
+pub use cloudflare::{CloudflareCleanupReport, cleanup_layout, cleanup_with_client};
 pub use error::WipeError;
 pub use exec::{OpOutcome, OpResult, WipeHost, WipeReport, execute, validate_confirmation};
 pub use host::SystemHost;
@@ -35,7 +37,7 @@ use crate::prompts::Prompt;
 ///
 /// The command layer performs the root check. This function is directly
 /// testable with a recording [`WipeHost`] and an isolated temporary root.
-pub fn run(
+pub async fn run(
     layout: &PathLayout,
     prompt: &mut dyn Prompt,
     mut options: WipeOptions,
@@ -48,6 +50,7 @@ pub fn run(
         return execute(&plan, &options, host);
     }
 
+    let mut cleanup_cloudflare = options.delete_cloudflare;
     if options.confirm.is_none() {
         if options.acknowledged {
             return Err(WipeError::MissingConfirmation);
@@ -65,6 +68,13 @@ pub fn run(
             });
         }
         options.confirm = Some(typed);
+        if !cleanup_cloudflare {
+            cleanup_cloudflare = prompt.confirm_default(
+                "Also delete the Cloudflare Tunnel, DNS CNAMEs pointing to the tunnel, and \
+                 'homelab-' Access applications using the vault credentials? (default: No)",
+                false,
+            )?;
+        }
         let acknowledged = prompt.confirm_default(
             "FINAL WARNING: there is no going back. Delete everything listed above?",
             false,
@@ -75,7 +85,18 @@ pub fn run(
         options.acknowledged = true;
     }
 
-    let report = execute(&plan, &options, host)?;
+    let report = if cleanup_cloudflare {
+        prompt.message(
+            "Deleting Cloudflare Tunnel, DNS CNAMEs pointing to the tunnel, and 'homelab-' \
+             Access applications before removing local secrets.",
+        )?;
+        let cloudflare = cleanup_layout(layout).await;
+        let mut local = execute(&plan, &options, host)?;
+        local.cloudflare = Some(cloudflare);
+        local
+    } else {
+        execute(&plan, &options, host)?
+    };
     print_report(prompt, &report)?;
     Ok(report)
 }

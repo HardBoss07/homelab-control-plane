@@ -123,22 +123,23 @@ fn missing_acknowledgment_fails_with_zero_deletions() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn non_interactive_run_without_flags_is_rejected() -> Result<()> {
+#[tokio::test]
+async fn non_interactive_run_without_flags_is_rejected() -> Result<()> {
     let env = TestEnv::new()?;
     populated_tree(env.layout().root())?;
     let mut host = MockHost::default();
     let mut prompt = TestPrompt::default();
 
     let error = hl_cli::wipe::run(env.layout(), &mut prompt, WipeOptions::default(), &mut host)
+        .await
         .expect_err("non-interactive runs need explicit flags");
     assert!(matches!(error, WipeError::NonInteractive));
     assert!(host.mutations.is_empty());
     Ok(())
 }
 
-#[test]
-fn interactive_cancellation_keeps_everything() -> Result<()> {
+#[tokio::test]
+async fn interactive_cancellation_keeps_everything() -> Result<()> {
     let env = TestEnv::new()?;
     populated_tree(env.layout().root())?;
     let root = env.layout().root().to_path_buf();
@@ -148,6 +149,7 @@ fn interactive_cancellation_keeps_everything() -> Result<()> {
     prompt.confirms.push_back(false);
 
     let error = hl_cli::wipe::run(env.layout(), &mut prompt, WipeOptions::default(), &mut host)
+        .await
         .expect_err("final confirmation was declined");
     assert!(matches!(error, WipeError::Cancelled));
     assert!(host.mutations.is_empty());

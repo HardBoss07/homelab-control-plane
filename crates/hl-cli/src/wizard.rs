@@ -23,6 +23,39 @@ pub async fn drive(
     allow_external_restic: bool,
 ) -> Result<()> {
     while let Some(step) = engine.session().current_step() {
+        if init_step_needs_cloudflare(step)
+            && engine
+                .session()
+                .node_data()
+                .is_some_and(|data| !has_cloudflare_credentials(data))
+        {
+            prompt.message(
+                "Cloudflare credentials were not restored from the saved session; \
+                 enter them again before continuing.",
+            )?;
+            let secrets = tunnel::collect_cloudflare(prompt).await?;
+            engine.set_cloudflare_credentials(secrets)?;
+            continue;
+        }
+        if init_step_needs_tunnel_credentials(step)
+            && engine
+                .session()
+                .node_data()
+                .is_some_and(|data| data.tunnel_credentials.is_none())
+        {
+            prompt.message(
+                "Cloudflare Tunnel credentials were not restored from the saved session; \
+                 enter them again before continuing.",
+            )?;
+            let expected_tunnel_id = engine
+                .session()
+                .node_data()
+                .and_then(|data| data.tunnel_id.as_deref())
+                .filter(|id| !id.trim().is_empty());
+            let credentials = collect_tunnel_credentials(prompt, expected_tunnel_id)?;
+            engine.set_tunnel_credentials(credentials)?;
+            continue;
+        }
         let event = next_event(engine, step, layout, prompt, allow_external_restic).await?;
         let outcome = engine.apply(event, vault)?;
         if outcome == StepOutcome::NeedsCloudflareCredentials {
@@ -57,6 +90,61 @@ async fn next_event(
         .node_data()
         .ok_or_else(|| anyhow::anyhow!("node initialization data is missing"))?;
     init::next_event(step, prompt, layout, data, allow_external_restic).await
+}
+
+fn init_step_needs_cloudflare(step: WizardStep) -> bool {
+    matches!(
+        step,
+        WizardStep::TunnelSetup
+            | WizardStep::TotpEnrollment
+            | WizardStep::AdminCredentials
+            | WizardStep::AccessEmails
+    )
+}
+
+fn init_step_needs_tunnel_credentials(step: WizardStep) -> bool {
+    matches!(
+        step,
+        WizardStep::TotpEnrollment | WizardStep::AdminCredentials | WizardStep::AccessEmails
+    )
+}
+
+fn collect_tunnel_credentials(
+    prompt: &mut dyn PromptLike,
+    expected_tunnel_id: Option<&str>,
+) -> Result<zeroize::Zeroizing<String>> {
+    loop {
+        let pasted =
+            prompt.password("Paste tunnel credentials JSON or connector token (input hidden)")?;
+        let credentials = match tunnel::parse_credentials_input(&pasted) {
+            Ok(credentials) => credentials,
+            Err(error) => {
+                prompt.message(&format!("{error}. Try again."))?;
+                continue;
+            }
+        };
+        if let Some(tunnel_id) = expected_tunnel_id
+            && let Err(error) = tunnel::validate_tunnel_id_match(&credentials, tunnel_id)
+        {
+            prompt.message(&format!("{error}. Try again."))?;
+            continue;
+        }
+        return Ok(credentials);
+    }
+}
+
+fn has_cloudflare_credentials(data: &hl_wizard::NodeInitData) -> bool {
+    [
+        hl_core::DEFAULT_CF_API_TOKEN_KEY,
+        hl_core::DEFAULT_CF_ACCOUNT_ID_KEY,
+        hl_core::DEFAULT_CF_ZONE_ID_KEY,
+    ]
+    .iter()
+    .all(|key| {
+        data.cloudflare_credentials
+            .get(*key)
+            .is_some_and(|value| !value.trim().is_empty())
+    })
 }
 
 fn collect_cloudflare(prompt: &mut dyn PromptLike) -> Result<BTreeMap<String, String>> {

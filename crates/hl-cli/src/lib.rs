@@ -8,6 +8,7 @@ pub mod firewall;
 pub mod host_checks;
 pub mod identity;
 pub mod prompts;
+pub mod rmem;
 pub mod service_activation;
 pub mod util;
 pub mod wipe;
@@ -85,17 +86,22 @@ pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> 
         CliCommand::Wipe {
             dry_run,
             include_volumes,
+            delete_cloudflare,
             confirm,
             i_know_there_is_no_undo,
-        } => commands::wipe::run(
-            &layout,
-            prompt,
-            wipe::WipeOptions {
-                dry_run,
-                include_volumes,
-                confirm,
-                acknowledged: i_know_there_is_no_undo,
-            },
-        ),
+        } => {
+            commands::wipe::run(
+                &layout,
+                prompt,
+                wipe::WipeOptions {
+                    dry_run,
+                    include_volumes,
+                    delete_cloudflare,
+                    confirm,
+                    acknowledged: i_know_there_is_no_undo,
+                },
+            )
+            .await
+        }
     }
 }

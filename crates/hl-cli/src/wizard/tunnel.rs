@@ -7,9 +7,13 @@ use hl_core::{
 };
 use hl_ingress::CloudflareClient;
 use hl_wizard::{NodeInitData, WizardEvent};
-use zeroize::Zeroizing;
 
 use crate::prompts::Prompt;
+
+mod credentials;
+mod flows;
+pub use credentials::{parse_credentials_input, read_credentials, validate_tunnel_id_match};
+pub use flows::{create_tunnel_with_client, reuse_tunnel_with_client};
 
 /// Descriptive prompt label that keeps the backing vault key visible.
 #[must_use]
@@ -65,58 +69,13 @@ pub async fn configure_tunnel(prompt: &mut dyn Prompt, data: &NodeInitData) -> R
         0 => {
             let client = tunnel_client(data)?;
             let default = format!("{}-tunnel", data.node_name.as_deref().unwrap_or("homelab"));
-            let name = prompt.text("Tunnel name", Some(&default))?;
-            let created = client.create_tunnel(&name).await?;
-            Ok(WizardEvent::TunnelConfigured {
-                tunnel_id: created.id,
-                credentials_json: created.credentials_json,
-            })
+            flows::create_tunnel_flow(prompt, &client, &default).await
         }
         1 => {
             let client = tunnel_client(data)?;
-            let tunnels = client.list_tunnels().await?;
-            if tunnels.is_empty() {
-                anyhow::bail!("the account has no active Cloudflare Tunnels to reuse");
-            }
-            let labels = tunnels
-                .iter()
-                .map(|tunnel| format!("{} ({})", tunnel.name, tunnel.id))
-                .collect::<Vec<_>>();
-            let index = prompt.select("Existing tunnel", &labels)?;
-            let tunnel_id = tunnels
-                .get(index)
-                .context("selected tunnel disappeared")?
-                .id
-                .clone();
-            let path = prompt.text(
-                "Tunnel credentials JSON (for example ./credentials.json)",
-                None,
-            )?;
-            Ok(WizardEvent::TunnelConfigured {
-                tunnel_id,
-                credentials_json: read_credentials(&path)?,
-            })
+            flows::reuse_tunnel_flow(prompt, &client).await
         }
-        _ => {
-            prompt.message(
-                "Create a tunnel at https://one.dash.cloudflare.com/ under Networks, Tunnels, Create a tunnel, Cloudflared.",
-            )?;
-            let tunnel_id = prompt.text(
-                &format!(
-                    "{} (UUID)",
-                    cloudflare_prompt_label(DEFAULT_CF_TUNNEL_ID_KEY)
-                ),
-                None,
-            )?;
-            let path = prompt.text(
-                "Credentials JSON path (for example ./credentials.json)",
-                None,
-            )?;
-            Ok(WizardEvent::TunnelConfigured {
-                tunnel_id,
-                credentials_json: read_credentials(&path)?,
-            })
-        }
+        _ => flows::manual_tunnel_flow(prompt).await,
     }
 }
 
@@ -133,19 +92,4 @@ fn tunnel_client(data: &NodeInitData) -> Result<CloudflareClient> {
         value(DEFAULT_CF_ACCOUNT_ID_KEY)?,
         value(DEFAULT_CF_ZONE_ID_KEY)?,
     )?)
-}
-
-fn read_credentials(path: &str) -> Result<Zeroizing<String>> {
-    let text =
-        std::fs::read_to_string(path.trim()).with_context(|| format!("failed to read {path}"))?;
-    let value: serde_json::Value =
-        serde_json::from_str(&text).context("tunnel credentials must be JSON")?;
-    for key in ["AccountTag", "TunnelSecret", "TunnelID"] {
-        let present = value
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|value| !value.trim().is_empty());
-        anyhow::ensure!(present, "tunnel credentials are missing {key}");
-    }
-    Ok(Zeroizing::new(text))
 }

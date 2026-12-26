@@ -30,51 +30,64 @@ fn backup_hook_validation_rejects_booleans_and_trims() {
 }
 
 #[test]
-fn add_preset_backup_hook_offers_selector_and_validates_custom() -> Result<()> {
+fn add_preset_backup_hook_uses_editable_db_default() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
-    let data = AddStackData {
+    let immich = AddStackData {
         source_type: Some(SourceType::Preset),
         location: Some("immich".to_owned()),
         ..AddStackData::default()
     };
 
-    let mut preset_prompt = ScriptedPrompt::new(vec![Reply::Select(0)]);
+    let mut accept = ScriptedPrompt::new(vec![Reply::Text("pg_dump -U immich immich".into())]);
     let event =
-        hl_cli::wizard::add::next_event(WizardStep::BackupHook, &data, layout, &mut preset_prompt)?;
+        hl_cli::wizard::add::next_event(WizardStep::BackupHook, &immich, layout, &mut accept)?;
     match event {
         WizardEvent::BackupHookSelected { hook } => {
             assert_eq!(hook.as_deref(), Some("pg_dump -U immich immich"));
         }
         other => anyhow::bail!("unexpected event: {other:?}"),
     }
+    assert_eq!(
+        accept.default_for("Database dump pre-hook"),
+        Some("pg_dump -U immich immich".to_owned())
+    );
+    assert!(accept.messages().contains("Enter accepts the default"));
 
-    let mut skip_prompt = ScriptedPrompt::new(vec![Reply::Select(1)]);
-    let event =
-        hl_cli::wizard::add::next_event(WizardStep::BackupHook, &data, layout, &mut skip_prompt)?;
-    match event {
-        WizardEvent::BackupHookSelected { hook } => assert!(hook.is_none()),
-        other => anyhow::bail!("unexpected event: {other:?}"),
-    }
-
-    let mut custom_prompt = ScriptedPrompt::new(vec![
-        Reply::Select(2),
-        Reply::Text("yes".into()),
-        Reply::Text("pg_dump -U custom custom".into()),
-    ]);
-    let event =
-        hl_cli::wizard::add::next_event(WizardStep::BackupHook, &data, layout, &mut custom_prompt)?;
+    let mut override_prompt =
+        ScriptedPrompt::new(vec![Reply::Text("pg_dump -U custom custom".into())]);
+    let event = hl_cli::wizard::add::next_event(
+        WizardStep::BackupHook,
+        &immich,
+        layout,
+        &mut override_prompt,
+    )?;
     match event {
         WizardEvent::BackupHookSelected { hook } => {
             assert_eq!(hook.as_deref(), Some("pg_dump -U custom custom"));
         }
         other => anyhow::bail!("unexpected event: {other:?}"),
     }
+
+    let nextcloud = AddStackData {
+        source_type: Some(SourceType::Preset),
+        location: Some("nextcloud".to_owned()),
+        ..AddStackData::default()
+    };
+    let mut mariadb =
+        ScriptedPrompt::new(vec![Reply::Text("yes".into()), Reply::Text(String::new())]);
+    let event =
+        hl_cli::wizard::add::next_event(WizardStep::BackupHook, &nextcloud, layout, &mut mariadb)?;
+    match event {
+        WizardEvent::BackupHookSelected { hook } => assert!(hook.is_none()),
+        other => anyhow::bail!("unexpected event: {other:?}"),
+    }
     assert!(
-        custom_prompt
-            .messages()
-            .contains("not a database dump command")
+        mariadb
+            .default_for("Database dump pre-hook")
+            .is_some_and(|default| default.contains("mariadb-dump"))
     );
+    assert!(mariadb.messages().contains("not a database dump command"));
     Ok(())
 }
 
@@ -91,6 +104,8 @@ fn add_without_preset_hook_rejects_boolean_and_skips_blank() -> Result<()> {
         WizardEvent::BackupHookSelected { hook } => assert!(hook.is_none()),
         other => anyhow::bail!("unexpected event: {other:?}"),
     }
+    assert!(prompt.default_for("Database dump pre-hook").is_none());
     assert!(prompt.messages().contains("not a database dump command"));
+    assert!(!prompt.messages().contains("pg_dump -U app app"));
     Ok(())
 }

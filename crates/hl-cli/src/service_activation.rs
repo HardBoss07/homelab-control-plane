@@ -231,6 +231,6 @@ fn print_summary(manifest: &Manifest, prompt: &mut dyn Prompt) -> Result<()> {
         "Admin webhook URL: https://{}/webhooks/github",
         manifest.ingress.admin_hostname(&manifest.node.domain)
     ))?;
-    prompt.message("Next step: run `hl-cli add` to onboard a stack.")?;
+    prompt.message("Next step: run `sudo -u homelab hl-cli add` to onboard a stack.")?;
     Ok(())
 }

@@ -194,8 +194,8 @@ fn include_volumes_only_passes_dash_v_when_requested() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn dry_run_makes_no_mutations() -> Result<()> {
+#[tokio::test]
+async fn dry_run_makes_no_mutations() -> Result<()> {
     let env = TestEnv::new()?;
     populated_tree(env.layout().root())?;
     let root = env.layout().root().to_path_buf();
@@ -206,7 +206,7 @@ fn dry_run_makes_no_mutations() -> Result<()> {
         ..WipeOptions::default()
     };
 
-    let report = wipe::run(env.layout(), &mut prompt, options, &mut host)?;
+    let report = wipe::run(env.layout(), &mut prompt, options, &mut host).await?;
 
     assert!(report.dry_run);
     assert!(host.mutations.is_empty());

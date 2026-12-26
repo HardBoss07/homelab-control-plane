@@ -24,6 +24,10 @@ mod health_summary;
 mod ingress_sync;
 #[path = "cli_workflow/init.rs"]
 mod init;
+#[path = "cli_workflow/init_cloudflare.rs"]
+mod init_cloudflare;
+#[path = "cli_workflow/init_followups.rs"]
+mod init_followups;
 #[path = "cli_workflow/lifecycle.rs"]
 mod lifecycle;
 #[path = "cli_workflow/master_key_backup.rs"]

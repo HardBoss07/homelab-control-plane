@@ -52,6 +52,18 @@ fn prompt_preset_secret(
     } else {
         "optional"
     };
+    if !spec.masked {
+        let kind = if spec.default_value.is_some() {
+            "Setting"
+        } else {
+            "Value"
+        };
+        prompt.message(&format!(
+            "{kind}: {} ({}) - {} [{requirement}]",
+            spec.label, spec.env_key, spec.description
+        ))?;
+        return prompt_visible_value(prompt, spec);
+    }
     prompt.message(&format!(
         "Secret: {} ({}) - {} [{requirement}]",
         spec.label, spec.env_key, spec.description
@@ -92,6 +104,31 @@ fn prompt_preset_secret(
     match prompt.select(&label, &options)? {
         0 => Ok(None),
         _ => prompt_manual_secret(prompt, &spec.label, &spec.env_key, false),
+    }
+}
+
+fn prompt_visible_value(
+    prompt: &mut dyn Prompt,
+    spec: &PresetSecretSpec,
+) -> Result<Option<Zeroizing<String>>> {
+    let label = format!("{} ({})", spec.label, spec.env_key);
+    loop {
+        let raw = prompt.text(&label, spec.default_value.as_deref())?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            if let Some(default) = &spec.default_value {
+                return Ok(Some(Zeroizing::new(default.clone())));
+            }
+            if spec.required {
+                prompt.message(&format!(
+                    "{} ({}) is required. Enter a value to continue.",
+                    spec.label, spec.env_key
+                ))?;
+                continue;
+            }
+            return Ok(None);
+        }
+        return Ok(Some(Zeroizing::new(trimmed.to_owned())));
     }
 }
 

@@ -1,3 +1,5 @@
+use std::process::Command;
+
 use anyhow::{Context, Result};
 use hl_core::PathLayout;
 use hl_secrets::VaultData;
@@ -52,6 +54,12 @@ pub fn offer_init_resume(
     options.push("Start a new node initialization instead".to_owned());
     let index = prompt.select("Found an interrupted node initialization", &options)?;
     if index == start {
+        for transaction in &pending {
+            hl_wizard::discard_transaction(&transaction.path)?;
+        }
+        prompt.message(
+            "Discarded interrupted node initialization state, including any temporary credentials.",
+        )?;
         return Ok(None);
     }
     prompt.message("Resuming node initialization at the saved step.")?;
@@ -146,11 +154,63 @@ pub fn init_sessions(layout: &PathLayout) -> Result<Vec<PendingTransaction>> {
         .collect())
 }
 
-fn describe(session: &hl_wizard::WizardSession) -> String {
+/// Formats one interrupted session for a resume or discard prompt.
+#[must_use]
+pub fn describe(session: &hl_wizard::WizardSession) -> String {
+    describe_at(session, crate::util::now_unix())
+}
+
+/// Formats one interrupted session relative to an explicit current time.
+#[must_use]
+pub fn describe_at(session: &hl_wizard::WizardSession, now: u64) -> String {
+    let flow = match session.flow_label() {
+        "init-node" => "Node initialization",
+        "add-stack" => "Add stack",
+        other => other,
+    };
     format!(
-        "{} flow, created at {}, next step {}",
-        session.flow_label(),
-        session.created_at,
+        "{flow}, created {} ({}), next step {}",
+        format_local_timestamp(session.created_at),
+        relative_age(now.saturating_sub(session.created_at)),
         session.current_step().map_or("commit", |step| step.label())
     )
+}
+
+fn format_local_timestamp(unix: u64) -> String {
+    let spec = format!("@{unix}");
+    Command::new("date")
+        .args(["-d", spec.as_str(), "+%Y-%m-%d %H:%M"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| unix.to_string())
+}
+
+fn relative_age(seconds: u64) -> String {
+    if seconds < 60 {
+        return "just now".to_owned();
+    }
+    let days = seconds / 86_400;
+    let hours = (seconds % 86_400) / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    let mut parts = Vec::new();
+    if days > 0 {
+        parts.push(format!("{days} {}", if days == 1 { "day" } else { "days" }));
+    }
+    if hours > 0 {
+        parts.push(format!(
+            "{hours} {}",
+            if hours == 1 { "hour" } else { "hours" }
+        ));
+    }
+    if minutes > 0 || parts.is_empty() {
+        parts.push(format!(
+            "{minutes} {}",
+            if minutes == 1 { "min" } else { "mins" }
+        ));
+    }
+    format!("{} ago", parts.join(" "))
 }

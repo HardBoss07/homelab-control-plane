@@ -113,14 +113,15 @@ pub fn prompt_restic_repository(
     allow_external_restic: bool,
 ) -> Result<String> {
     let default_repository = layout.root().join("backups").join("restic");
+    let default_text = default_repository.to_string_lossy().into_owned();
     prompt.message(&format!(
-        "Default Restic repository path: {} (blank disables backups).",
+        "Default Restic repository path: {} (edit or replace it; clear the field and press Enter to disable backups).",
         default_repository.display()
     ))?;
     loop {
-        let candidate = prompt.text(
-            "Restic repository path or URI (blank disables backups)",
-            None,
+        let candidate = prompt.prefilled_text(
+            "Restic repository path or URI (clear to disable backups)",
+            &default_text,
         )?;
         let candidate = candidate.trim();
         if candidate.is_empty() {

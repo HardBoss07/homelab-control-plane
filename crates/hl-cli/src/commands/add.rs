@@ -43,6 +43,13 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     offer_apply(layout, prompt).await
 }
 
+/// Guidance shown after a stack starts for the first time.
+pub const POST_DEPLOY_GUIDANCE: &str = "First start can take 1-2+ minutes while databases and applications initialize. \
+     A temporary `502 Bad Gateway` is expected until the backend listens; Cloudflare \
+     DNS and tunnel route propagation can also take several minutes. If a container \
+     reports health=none, Docker has no HEALTHCHECK to confirm readiness; check the \
+     container logs and the application URL directly.";
+
 async fn offer_apply(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     if !prompt.is_interactive() {
         prompt.message(
@@ -55,6 +62,7 @@ async fn offer_apply(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()>
         true,
     )? {
         crate::commands::apply::run_apply(layout, prompt, false).await?;
+        prompt.message(POST_DEPLOY_GUIDANCE)?;
     } else {
         prompt.message("Run `hl-cli apply` when you are ready to start or restart services.")?;
     }

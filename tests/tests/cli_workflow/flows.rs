@@ -216,8 +216,8 @@ async fn add_apply_confirmation_creates_stack_volume_directory() -> Result<()> {
     let layout = env.layout();
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("media".into()),
         Reply::Select(1),
+        Reply::Text("media".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),
@@ -242,4 +242,14 @@ async fn add_apply_confirmation_creates_stack_volume_directory() -> Result<()> {
             .contains("Rendered 1 stack(s), 1 scoped .env file(s), and Traefik dynamic.yml.")
     );
     Ok(())
+}
+
+#[test]
+fn post_deploy_guidance_mentions_first_boot_502_dns_and_health_none() {
+    let guidance = add::POST_DEPLOY_GUIDANCE;
+    assert!(guidance.contains("1-2+ minutes"));
+    assert!(guidance.contains("502 Bad Gateway"));
+    assert!(guidance.contains("DNS"));
+    assert!(guidance.contains("health=none"));
+    assert!(guidance.contains("HEALTHCHECK"));
 }

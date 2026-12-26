@@ -21,6 +21,7 @@ pub async fn next_event(
         WizardStep::HostPrerequisites => {
             let verified = verify_prerequisites(prompt)?;
             crate::firewall::offer_rules(prompt)?;
+            crate::rmem::offer_rmem_max(prompt)?;
             WizardEvent::HostPrerequisitesVerified { verified }
         }
         WizardStep::MasterKeyBackup => {

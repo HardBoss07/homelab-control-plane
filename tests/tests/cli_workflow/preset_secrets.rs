@@ -21,8 +21,8 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
     let layout = env.layout();
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("cloud".into()),
         Reply::Select(0),
+        Reply::Text("cloud".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),
@@ -35,6 +35,7 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
         Reply::Confirm(true),
         Reply::Select(0),
         Reply::Confirm(true),
+        Reply::Text(String::new()),
         Reply::Confirm(false),
         Reply::Multi(Vec::new()),
         Reply::Text(String::new()),
@@ -49,6 +50,11 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
             .iter()
             .any(|label| label == "Apply changes and start/restart affected services now?"),
         "apply prompt must ask whether to start or restart affected services"
+    );
+    assert_eq!(
+        prompt.default_for("Stack name"),
+        Some("nextcloud".to_owned()),
+        "preset flow must prompt for stack name after preset selection with the preset name as default"
     );
     let messages = prompt.messages();
     assert!(messages.contains("Available vendored presets:"));
@@ -82,7 +88,8 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
         vec![
             "MYSQL_PASSWORD".to_owned(),
             "MYSQL_ROOT_PASSWORD".to_owned(),
-            "NEXTCLOUD_ADMIN_PASSWORD".to_owned()
+            "NEXTCLOUD_ADMIN_PASSWORD".to_owned(),
+            "NEXTCLOUD_ADMIN_USER".to_owned()
         ]
     );
     for value in &values {
@@ -106,6 +113,14 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
         vault.stack_secret("cloud", "NEXTCLOUD_ADMIN_PASSWORD"),
         Some(values[3].as_str())
     );
+    assert_eq!(
+        vault.stack_secret("cloud", "NEXTCLOUD_ADMIN_USER"),
+        Some("admin")
+    );
+    assert_eq!(
+        prompt.default_for("Nextcloud admin user (NEXTCLOUD_ADMIN_USER)"),
+        Some("admin".to_owned())
+    );
     Ok(())
 }
 
@@ -115,8 +130,8 @@ async fn add_manual_secret_warns_and_reprompts_for_weak_values() -> Result<()> {
     let layout = env.layout();
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("cloud".into()),
         Reply::Select(0),
+        Reply::Text("cloud".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),
@@ -129,6 +144,7 @@ async fn add_manual_secret_warns_and_reprompts_for_weak_values() -> Result<()> {
         Reply::Confirm(true),
         Reply::Select(0),
         Reply::Confirm(true),
+        Reply::Text(String::new()),
         Reply::Confirm(false),
         Reply::Multi(Vec::new()),
         Reply::Text(String::new()),
@@ -156,8 +172,8 @@ async fn add_preset_optional_secrets_can_be_skipped() -> Result<()> {
     let layout = env.layout();
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("vault".into()),
         Reply::Select(2),
+        Reply::Text("vault".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),
@@ -191,8 +207,8 @@ async fn add_skips_apply_prompt_when_not_interactive() -> Result<()> {
     let layout = env.layout();
     let responses = vec![
         Reply::Select(1),
-        Reply::Text("media".into()),
         Reply::Select(1),
+        Reply::Text("media".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),
