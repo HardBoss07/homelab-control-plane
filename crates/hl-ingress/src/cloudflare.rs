@@ -16,7 +16,9 @@ pub use types::{
     TunnelConfiguration, TunnelRule,
 };
 
-pub use client::{CloudflareClient, CloudflareHttpClient, CreatedTunnel};
+pub use client::{
+    CloudflareClient, CloudflareHttpClient, CreatedTunnel, credentials_from_connector_token,
+};
 pub use reconcile::reconcile;
 
 /// Minimal tunnel descriptor returned by the account tunnel list endpoint.
@@ -24,6 +26,9 @@ pub use reconcile::reconcile;
 pub struct TunnelSummary {
     pub id: String,
     pub name: String,
+    /// True when Cloudflare manages the tunnel configuration remotely.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_config: Option<bool>,
 }
 
 /// Host name of the Traefik container reached through the tunnel.

@@ -16,6 +16,7 @@ mod http;
 mod tunnel;
 
 pub use http::CloudflareHttpClient;
+pub use tunnel::credentials_from_connector_token;
 
 /// Newly created Cloudflare Tunnel with its standard credentials document.
 pub struct CreatedTunnel {

@@ -10,8 +10,10 @@ pub mod sync;
 pub mod traefik;
 
 pub use cloudflare::{
-    AccessApplication, AccessPolicy, CloudflareClient, CloudflareHttpClient, DnsChange, DnsRecord,
-    IngressProvider, TunnelConfiguration, TunnelRule, plan_dns_changes, plan_ingress, reconcile,
+    AccessApplication, AccessPolicy, CloudflareClient, CloudflareHttpClient, CreatedTunnel,
+    DnsChange, DnsRecord, IngressProvider, MANAGED_ACCESS_APP_PREFIX, TunnelConfiguration,
+    TunnelRule, TunnelSummary, credentials_from_connector_token, plan_dns_changes, plan_ingress,
+    reconcile,
 };
 pub use error::{IngressError, IngressResult, SyncStage};
 pub use finalize::{finalize_core_ingress, tunnel_id};

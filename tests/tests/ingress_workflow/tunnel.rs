@@ -125,3 +125,43 @@ async fn list_dns_records_does_not_filter_by_cname() -> Result<()> {
     server.abort();
     Ok(())
 }
+
+async fn token_and_delete_endpoint(request: axum::extract::Request) -> Json<Value> {
+    let path = request.uri().path();
+    if path.ends_with("/token") {
+        return Json(json!({
+            "success": true,
+            "result": "eyJhIjoiYWNjb3VudCIsInQiOiJ0dW5uZWwtMTIzIiwicyI6InNlY3JldCJ9"
+        }));
+    }
+    if request.method() == axum::http::Method::DELETE {
+        return Json(json!({ "success": true, "result": {} }));
+    }
+    Json(json!({
+        "success": true,
+        "result": [{ "id": "tunnel-a", "name": "alpha", "remote_config": true }]
+    }))
+}
+
+#[tokio::test]
+async fn tunnel_token_fetch_delete_and_connector_token_conversion() -> Result<()> {
+    let app = Router::new().fallback(any(token_and_delete_endpoint));
+    let (base, server) = spawn_router(app).await?;
+    let client = CloudflareClient::new("token", "account", "zone")?.with_base_url(base);
+
+    let tunnels = client.list_tunnels().await?;
+    assert_eq!(tunnels[0].remote_config, Some(true));
+    let token = client.get_tunnel_token("tunnel-123").await?;
+    let credentials = hl_ingress::credentials_from_connector_token(token.as_str())?;
+    let parsed: Value = serde_json::from_str(&credentials)?;
+    assert_eq!(parsed["AccountTag"], "account");
+    assert_eq!(parsed["TunnelSecret"], "secret");
+    assert_eq!(parsed["TunnelID"], "tunnel-123");
+
+    client.delete_tunnel("tunnel-123").await?;
+    assert!(hl_ingress::credentials_from_connector_token("not-base64!").is_err());
+    assert!(hl_ingress::credentials_from_connector_token("YWI=Y2Q=").is_err());
+    assert!(hl_ingress::credentials_from_connector_token("").is_err());
+    server.abort();
+    Ok(())
+}
