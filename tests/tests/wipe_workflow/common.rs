@@ -122,6 +122,7 @@ pub struct TestPrompt {
     pub messages: Vec<String>,
     pub texts: VecDeque<String>,
     pub confirms: VecDeque<bool>,
+    pub confirm_defaults: Vec<(String, bool)>,
     pub interactive: bool,
 }
 
@@ -145,6 +146,10 @@ impl Prompt for TestPrompt {
         Ok(self.texts.pop_front().unwrap_or_default())
     }
 
+    fn prefilled_text(&mut self, _label: &str, _initial: &str) -> Result<String> {
+        Ok(self.texts.pop_front().unwrap_or_default())
+    }
+
     fn password(&mut self, _label: &str) -> Result<Zeroizing<String>> {
         Ok(Zeroizing::new(String::new()))
     }
@@ -157,8 +162,14 @@ impl Prompt for TestPrompt {
         Ok(Vec::new())
     }
 
-    fn confirm(&mut self, _label: &str) -> Result<bool> {
+    fn confirm(&mut self, label: &str) -> Result<bool> {
+        self.confirm_defaults.push((label.to_owned(), false));
         Ok(self.confirms.pop_front().unwrap_or(false))
+    }
+
+    fn confirm_default(&mut self, label: &str, default: bool) -> Result<bool> {
+        self.confirm_defaults.push((label.to_owned(), default));
+        Ok(self.confirms.pop_front().unwrap_or(default))
     }
 
     fn message(&mut self, text: &str) -> Result<()> {

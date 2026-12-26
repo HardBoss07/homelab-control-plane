@@ -190,6 +190,10 @@ impl Prompt for SilentPrompt {
         Ok(default.unwrap_or_default().to_owned())
     }
 
+    fn prefilled_text(&mut self, _label: &str, _initial: &str) -> Result<String> {
+        Ok(String::new())
+    }
+
     fn password(&mut self, _label: &str) -> Result<Zeroizing<String>> {
         Ok(Zeroizing::new(String::new()))
     }

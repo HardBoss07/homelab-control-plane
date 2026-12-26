@@ -11,8 +11,14 @@ pub trait Prompt {
         true
     }
 
-    /// Asks for free text, optionally pre-filled with a default.
+    /// Asks for free text, optionally with a default accepted on empty input.
     fn text(&mut self, label: &str, default: Option<&str>) -> Result<String>;
+
+    /// Asks for free text pre-filled with an editable initial value.
+    ///
+    /// Unlike `text`, submitting an emptied field returns an empty string, so
+    /// callers can use blank input as an explicit opt-out.
+    fn prefilled_text(&mut self, label: &str, initial: &str) -> Result<String>;
 
     /// Asks for a sensitive value that is never echoed.
     fn password(&mut self, label: &str) -> Result<Zeroizing<String>>;
@@ -51,6 +57,13 @@ impl Prompt for TerminalPrompt {
             prompt = prompt.with_default(default);
         }
         prompt
+            .prompt()
+            .map_err(|error| prompt_error("read", label, error))
+    }
+
+    fn prefilled_text(&mut self, label: &str, initial: &str) -> Result<String> {
+        Text::new(label)
+            .with_initial_value(initial)
             .prompt()
             .map_err(|error| prompt_error("read", label, error))
     }

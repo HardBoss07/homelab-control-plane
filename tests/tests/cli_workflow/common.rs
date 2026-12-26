@@ -81,6 +81,15 @@ impl hl_cli::prompts::Prompt for ScriptedPrompt {
         }
     }
 
+    fn prefilled_text(&mut self, label: &str, initial: &str) -> Result<String> {
+        self.text_calls
+            .push((label.to_owned(), Some(initial.to_owned())));
+        match self.next()? {
+            Reply::Text(value) => Ok(value),
+            _ => bail!("expected text for {label}"),
+        }
+    }
+
     fn password(&mut self, label: &str) -> Result<Zeroizing<String>> {
         match self.next()? {
             Reply::Password(value) => Ok(Zeroizing::new(value)),
@@ -127,8 +136,8 @@ impl hl_cli::prompts::Prompt for ScriptedPrompt {
 pub fn add_script() -> ScriptedPrompt {
     ScriptedPrompt::new(vec![
         Reply::Select(1),
-        Reply::Text("media".into()),
         Reply::Select(1),
+        Reply::Text("media".into()),
         Reply::Multi(vec![0]),
         Reply::Select(0),
         Reply::Select(2),

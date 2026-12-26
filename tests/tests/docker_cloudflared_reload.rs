@@ -113,6 +113,10 @@ impl Prompt for RecordingPrompt {
         bail!("text prompts are out of scope for this test")
     }
 
+    fn prefilled_text(&mut self, _label: &str, _initial: &str) -> Result<String> {
+        bail!("text prompts are out of scope for this test")
+    }
+
     fn password(&mut self, _label: &str) -> Result<Zeroizing<String>> {
         bail!("password prompts are out of scope for this test")
     }
