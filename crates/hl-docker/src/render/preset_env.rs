@@ -58,10 +58,6 @@ pub fn apply_preset_env(
     domain: Option<&str>,
     body: &mut Map<String, Value>,
 ) {
-    let hosts = route_hosts(stack, domain);
-    let Some(host) = hosts.first() else {
-        return;
-    };
     let Some(preset_name) = stack.preset.as_deref() else {
         return;
     };
@@ -71,6 +67,9 @@ pub fn apply_preset_env(
     if !applies_to_service(&preset, stack, service) {
         return;
     }
+    let hosts = route_hosts(stack, domain);
+    let host = hosts.first().map(String::as_str).unwrap_or("");
+    let has_hosts = !hosts.is_empty();
     let hosts_value = hosts.join(" ");
     let domain_value = domain.unwrap_or("");
     let has_domain = !domain_value.trim().is_empty();
@@ -84,23 +83,32 @@ pub fn apply_preset_env(
     } else {
         DEFAULT_PROXY_CIDR.to_owned()
     };
-    let env = preset
-        .env_templates
-        .iter()
-        .filter(|template| {
-            template_service(template, &primary) == service
-                && (has_domain || template.key != "OVERWRITECLIURL")
-        })
-        .map(|template| {
-            let value = template
-                .template
-                .replace("{host}", host)
-                .replace("{hosts}", &hosts_value)
-                .replace("{domain}", domain_value)
-                .replace("{proxy_cidr}", &proxy_cidr);
-            (template.key.clone(), Value::String(value))
-        })
-        .collect::<Map<_, _>>();
+    let mut env = Map::new();
+    for (key, value) in preset.static_env(service) {
+        if !stack.secrets.iter().any(|secret| secret == key) {
+            env.insert(key.to_owned(), Value::String(value.to_owned()));
+        }
+    }
+    for template in &preset.env_templates {
+        if template_service(template, &primary) != service {
+            continue;
+        }
+        if !has_domain && template.key == "OVERWRITECLIURL" {
+            continue;
+        }
+        let needs_host =
+            template.template.contains("{host}") || template.template.contains("{hosts}");
+        if needs_host && !has_hosts {
+            continue;
+        }
+        let value = template
+            .template
+            .replace("{host}", host)
+            .replace("{hosts}", &hosts_value)
+            .replace("{domain}", domain_value)
+            .replace("{proxy_cidr}", &proxy_cidr);
+        env.insert(template.key.clone(), Value::String(value));
+    }
     if !env.is_empty() {
         merge_environment(body, env);
     }
@@ -149,6 +157,7 @@ fn route_hosts(stack: &StackConfig, domain: Option<&str>) -> Vec<String> {
 fn applies_to_service(preset: &Preset, stack: &StackConfig, service: &str) -> bool {
     if referenced_services(stack).contains(preset.service_name()) {
         service == preset.service_name()
+            || !preset.static_env(service).is_empty()
             || preset
                 .env_templates
                 .iter()

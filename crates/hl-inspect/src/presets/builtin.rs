@@ -4,6 +4,7 @@ use hl_core::Exposure;
 
 use super::{Preset, PresetEnvTemplate, PresetVolume};
 
+mod env;
 mod secrets;
 
 /// Returns the built-in preset catalog.
@@ -28,7 +29,7 @@ pub fn builtin_presets() -> Vec<Preset> {
                 ),
             ],
             env_templates: nextcloud_env_templates(),
-            backup_hook: None,
+            backup_hook: Some("mariadb-dump -u nextcloud -p\"$MYSQL_PASSWORD\" nextcloud".into()),
             recommended_exposure: Some(Exposure::Public),
             secrets: secrets::nextcloud_secrets(),
         },
@@ -54,7 +55,7 @@ pub fn builtin_presets() -> Vec<Preset> {
             service: None,
             ports: vec![80],
             volumes: vec![volume("data", "/data", 0, 0)],
-            env_templates: Vec::new(),
+            env_templates: vec![env_template("DOMAIN", "https://{host}")],
             backup_hook: None,
             recommended_exposure: Some(Exposure::Public),
             secrets: secrets::vaultwarden_secrets(),
@@ -101,11 +102,18 @@ pub fn builtin_presets() -> Vec<Preset> {
             service: None,
             ports: vec![3000],
             volumes: vec![volume("data", "/data", 1000, 1000)],
-            env_templates: Vec::new(),
+            env_templates: forgejo_env_templates(),
             backup_hook: None,
             recommended_exposure: Some(Exposure::Tailscale),
             secrets: secrets::forgejo_secrets(),
         },
+    ]
+}
+
+fn forgejo_env_templates() -> Vec<PresetEnvTemplate> {
+    vec![
+        env_template("FORGEJO__server__ROOT_URL", "https://{host}"),
+        env_template("FORGEJO__server__DOMAIN", "{host}"),
     ]
 }
 

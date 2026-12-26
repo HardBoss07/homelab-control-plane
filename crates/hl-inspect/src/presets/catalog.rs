@@ -1,13 +1,16 @@
 //! Reusable metadata catalog for vendored service presets.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hl_core::Exposure;
 use serde::{Deserialize, Serialize};
 
-use super::{Preset, PresetEnvTemplate};
-use crate::error::{InspectError, InspectResult};
+use super::Preset;
+use crate::error::InspectResult;
+
+mod validation;
+pub(super) use validation::validate_preset_secrets;
 
 /// One secret variable required or accepted by a vendored preset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +31,12 @@ pub struct PresetSecretSpec {
     /// Additional environment keys that receive the same value.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alias_env_keys: Vec<String>,
+    /// Editable default offered when the operator has not set a value yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_value: Option<String>,
+    /// False for visible configuration values such as admin usernames.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub masked: bool,
 }
 
 impl PresetSecretSpec {
@@ -163,73 +172,10 @@ pub fn format_preset_list(entries: &[PresetCatalogEntry]) -> String {
     output
 }
 
-pub(super) fn validate_preset_secrets(
-    preset_name: &str,
-    secrets: &[PresetSecretSpec],
-    env_templates: &[PresetEnvTemplate],
-) -> InspectResult<()> {
-    let mut template_keys = BTreeSet::new();
-    let mut template_pairs = BTreeSet::new();
-    for template in env_templates {
-        if !hl_core::validation::is_valid_env_key(&template.key) {
-            return Err(InspectError::InvalidPreset(format!(
-                "preset '{preset_name}' declares invalid env template key '{}'",
-                template.key
-            )));
-        }
-        template_keys.insert(template.key.as_str());
-        if !template_pairs.insert((template.key.as_str(), template.service.as_deref())) {
-            return Err(InspectError::InvalidPreset(format!(
-                "preset '{preset_name}' declares env template '{}' more than once for the same service",
-                template.key
-            )));
-        }
-    }
-    let mut secret_keys = BTreeSet::new();
-    for spec in secrets {
-        if spec.label.trim().is_empty() {
-            return Err(InspectError::InvalidPreset(format!(
-                "preset '{preset_name}' secret '{}' has an empty label",
-                spec.env_key
-            )));
-        }
-        if spec.description.trim().is_empty() {
-            return Err(InspectError::InvalidPreset(format!(
-                "preset '{preset_name}' secret '{}' has an empty description",
-                spec.env_key
-            )));
-        }
-        if spec
-            .alias_env_keys
-            .iter()
-            .any(|alias| alias == &spec.env_key)
-        {
-            return Err(InspectError::InvalidPreset(format!(
-                "preset '{preset_name}' secret '{}' aliases itself",
-                spec.env_key
-            )));
-        }
-        for key in spec.all_env_keys() {
-            if !hl_core::validation::is_valid_env_key(key) {
-                return Err(InspectError::InvalidPreset(format!(
-                    "preset '{preset_name}' declares invalid secret key '{key}'"
-                )));
-            }
-            if template_keys.contains(key) {
-                return Err(InspectError::InvalidPreset(format!(
-                    "preset '{preset_name}' secret key '{key}' collides with an env template"
-                )));
-            }
-            if !secret_keys.insert(key) {
-                return Err(InspectError::InvalidPreset(format!(
-                    "preset '{preset_name}' declares secret key '{key}' more than once"
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
 fn default_true() -> bool {
     true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }

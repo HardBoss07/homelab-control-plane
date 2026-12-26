@@ -36,6 +36,20 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
         let image = service_image(stack, preset.as_ref(), service);
         let mut body = service_body(layout, stack_name, stack, service, image);
         apply_preset_env(layout, stack, service, domain.as_deref(), &mut body);
+        if let Some(preset) = preset.as_ref()
+            && let Some((test, start_period)) = preset.healthcheck(service)
+        {
+            body.insert(
+                "healthcheck".to_owned(),
+                json!({
+                    "test": ["CMD-SHELL", test],
+                    "interval": "30s",
+                    "timeout": "10s",
+                    "retries": 5,
+                    "start_period": start_period,
+                }),
+            );
+        }
         let companion = is_companion(preset.as_ref(), service);
         if !companion && (index == 0 || routed_names.contains(service)) {
             body.insert("networks".to_owned(), json!([proxy_network_name]));

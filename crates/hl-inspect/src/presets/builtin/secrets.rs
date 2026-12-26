@@ -28,6 +28,13 @@ pub(super) fn nextcloud_secrets() -> Vec<PresetSecretSpec> {
             true,
             &[],
         ),
+        setting(
+            "NEXTCLOUD_ADMIN_USER",
+            "Nextcloud admin user",
+            "Initial user name for the Nextcloud administrator account.",
+            true,
+            "admin",
+        ),
     ]
 }
 
@@ -117,5 +124,26 @@ fn secret(
         required,
         generatable,
         alias_env_keys: alias_env_keys.iter().map(|key| (*key).to_owned()).collect(),
+        default_value: None,
+        masked: true,
+    }
+}
+
+fn setting(
+    env_key: &str,
+    label: &str,
+    description: &str,
+    required: bool,
+    default_value: &str,
+) -> PresetSecretSpec {
+    PresetSecretSpec {
+        env_key: env_key.to_owned(),
+        label: label.to_owned(),
+        description: description.to_owned(),
+        required,
+        generatable: false,
+        alias_env_keys: Vec::new(),
+        default_value: Some(default_value.to_owned()),
+        masked: false,
     }
 }

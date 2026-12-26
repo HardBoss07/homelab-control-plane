@@ -88,6 +88,26 @@ fn standalone_preset_renders_companion_images_and_networks() -> Result<()> {
         Some("proxy-net")
     );
     assert!(services["nextcloud_db"].get("networks").is_none());
+    let env = &services["nextcloud"]["environment"];
+    assert_eq!(env["MYSQL_HOST"].as_str(), Some("nextcloud_db"));
+    assert_eq!(env["MYSQL_DATABASE"].as_str(), Some("nextcloud"));
+    assert_eq!(env["MYSQL_USER"].as_str(), Some("nextcloud"));
+    assert_eq!(env["NEXTCLOUD_ADMIN_USER"].as_str(), Some("admin"));
+    let db_env = &services["nextcloud_db"]["environment"];
+    assert_eq!(db_env["MYSQL_DATABASE"].as_str(), Some("nextcloud"));
+    assert_eq!(db_env["MYSQL_USER"].as_str(), Some("nextcloud"));
+    let health = services["nextcloud"]["healthcheck"]["test"][1]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        health.contains("status.php"),
+        "unexpected healthcheck: {health}"
+    );
+    assert!(
+        services["nextcloud_db"]["healthcheck"]["test"][1]
+            .as_str()
+            .is_some_and(|test| test.contains("healthcheck.sh"))
+    );
 
     assert!(services["init-perms-nextcloud"].as_mapping().is_some());
     assert!(services["init-perms-nextcloud_db"].as_mapping().is_some());

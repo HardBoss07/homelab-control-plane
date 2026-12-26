@@ -18,6 +18,18 @@ fn every_builtin_preset_has_a_valid_catalog_entry() -> Result<()> {
     assert_eq!(presets.len(), catalog.len());
     for preset in &presets {
         preset.validate()?;
+        if preset.name == "portainer" {
+            assert!(
+                preset.healthcheck(preset.service_name()).is_none(),
+                "shell-less portainer image must not define a shell healthcheck"
+            );
+        } else {
+            assert!(
+                preset.healthcheck(preset.service_name()).is_some(),
+                "preset {} needs a healthcheck",
+                preset.name
+            );
+        }
     }
     for (preset, entry) in presets.iter().zip(&catalog) {
         assert_eq!(entry.name, preset.name);
@@ -81,10 +93,41 @@ fn every_builtin_preset_has_a_valid_catalog_entry() -> Result<()> {
         vec![
             "MYSQL_ROOT_PASSWORD",
             "MYSQL_PASSWORD",
-            "NEXTCLOUD_ADMIN_PASSWORD"
+            "NEXTCLOUD_ADMIN_PASSWORD",
+            "NEXTCLOUD_ADMIN_USER"
         ]
     );
     assert!(nextcloud.secrets.iter().all(|secret| secret.required));
+    let admin_user = nextcloud
+        .secrets
+        .iter()
+        .find(|secret| secret.env_key == "NEXTCLOUD_ADMIN_USER")
+        .expect("nextcloud admin user setting");
+    assert_eq!(admin_user.default_value.as_deref(), Some("admin"));
+    assert!(!admin_user.masked);
+    assert!(!admin_user.generatable);
+    assert!(
+        nextcloud
+            .backup_hook
+            .as_deref()
+            .is_some_and(|hook| hook.contains("mariadb-dump"))
+    );
+    let preset = builtin_presets()
+        .into_iter()
+        .find(|preset| preset.name == "nextcloud")
+        .expect("nextcloud preset");
+    assert!(
+        preset
+            .static_env("nextcloud")
+            .iter()
+            .any(|(key, value)| *key == "MYSQL_HOST" && *value == "nextcloud_db")
+    );
+    assert!(
+        preset
+            .healthcheck("nextcloud")
+            .is_some_and(|(command, _)| command.contains("status.php"))
+    );
+    assert!(preset.healthcheck("nextcloud_db").is_some());
 
     let immich = catalog
         .iter()
@@ -213,7 +256,7 @@ fn preset_listing_and_json_metadata_support_the_web_console() -> Result<()> {
     assert!(listing.starts_with("Available vendored presets:"));
     assert!(listing.contains("nextcloud: Self-hosted file sync and collaboration platform"));
     assert!(listing.contains(
-        "port 80; services: nextcloud, nextcloud_db; secrets: 3; recommended exposure: public"
+        "port 80; services: nextcloud, nextcloud_db; secrets: 4; recommended exposure: public"
     ));
     assert!(listing.contains("immich: Photo and video backup platform"));
     assert!(listing.contains("forgejo: Lightweight self-hosted Git service"));
