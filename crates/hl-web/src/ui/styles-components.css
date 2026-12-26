@@ -12,13 +12,14 @@ reads the same bento-apple tokens from styles-tokens.css. */
 }
 .data-table {
   width: 100%;
+  min-width: 720px;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 13px;
   margin-bottom: 8px;
 }
 /* Fixed-width digits keep telemetry, ports, timestamps, ids, and log
    metadata aligned: every table, pre block, secret value, TOTP field, and
-   status card row renders tabular numerals in all three polarities. */
+   the status card row renders tabular numerals in the dark console. */
 .data-table,
 pre,
 .secret-value,
@@ -32,7 +33,8 @@ pre,
 .data-table th,
 .data-table td {
   text-align: left;
-  padding: 6px 8px;
+  vertical-align: top;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--ds-border);
 }
 .data-table th {
@@ -41,29 +43,35 @@ pre,
 .stack-actions {
   white-space: nowrap;
 }
+/* Action buttons are real touch targets with readable type and WCAG AA
+contrast in both the accent and danger fills. */
 .stack-actions button {
-  font-size: 11px;
-  padding: 4px 6px;
-  margin-right: 4px;
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 8px 12px;
+  min-height: 34px;
+  margin: 0 6px 4px 0;
+}
+.stack-actions button.danger {
+  background: var(--ds-danger);
+  border-color: var(--ds-danger);
+  color: var(--ds-on-danger);
 }
 #toasts {
   display: grid;
   gap: 6px;
 }
+#toasts.hidden,
+#toasts:empty {
+  display: none;
+}
 .toast {
-  background: var(--ds-bg-surface-alt);
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-comp-radius);
-  padding: 8px 10px;
-  font-size: 12px;
-  transition: var(--ds-transition);
+  background: var(--ds-bg-surface-alt); border: 1px solid var(--ds-border);
+  border-radius: var(--ds-comp-radius); padding: 8px 10px;
+  font-size: 12px; transition: var(--ds-transition);
 }
-.toast-ok {
-  border-color: var(--ds-success);
-}
-.toast-error {
-  border-color: var(--ds-danger);
-}
+.toast-ok { border-color: var(--ds-success); }
+.toast-error { border-color: var(--ds-danger); }
 .error-banner {
   background: var(--ds-bg-surface-alt);
   border: 1px solid var(--ds-danger);
@@ -76,23 +84,12 @@ pre,
   font-weight: 600;
   color: var(--ds-danger);
 }
-.error-banner .banner-detail {
-  margin-top: 4px;
-}
-.error-banner .banner-remediation {
-  margin-top: 4px;
-  color: var(--ds-text-secondary);
-}
-.field-error {
-  outline: 2px solid var(--ds-danger);
-}
+.error-banner .banner-detail { margin-top: 4px; }
+.error-banner .banner-remediation { margin-top: 4px; color: var(--ds-text-secondary); }
+.field-error { outline: 2px solid var(--ds-danger); }
 .modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  display: grid;
-  place-items: center;
-  z-index: 10;
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75);
+  display: grid; place-items: center; z-index: 100;
 }
 .modal-box {
   background: var(--ds-bg-surface);
@@ -108,14 +105,8 @@ pre,
   min-width: 0;
   width: 100%;
 }
-.warn {
-  color: var(--ds-warning);
-}
-.secret-group h4 {
-  font-size: 12px;
-  margin: 10px 0 4px;
-  color: var(--ds-text-secondary);
-}
+.warn { color: var(--ds-warning); }
+.secret-group h4 { font-size: 12px; margin: 10px 0 4px; color: var(--ds-text-secondary); }
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -128,6 +119,9 @@ pre,
   border-radius: var(--ds-badge-radius);
   padding: 4px 8px;
   font-size: 12px;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
   transition: var(--ds-transition);
 }
 .secret-value {
@@ -145,11 +139,7 @@ textarea::placeholder {
   opacity: 0.75;
 }
 /* Visible required-field marker. */
-.req {
-  color: var(--ds-danger);
-  margin-left: 3px;
-  font-weight: 600;
-}
+.req { color: var(--ds-danger); margin-left: 3px; font-weight: 600; }
 /* Busy state for buttons while an action is in flight. */
 button.busy {
   opacity: 0.55;
@@ -165,11 +155,7 @@ button:disabled {
   gap: 4px;
   align-items: flex-end;
 }
-.quick-range button {
-  font-size: 11px;
-  padding: 4px 8px;
-  margin-right: 0;
-}
+.quick-range button { font-size: 11px; padding: 4px 8px; margin-right: 0; }
 /* Status summary cards with severity badges. */
 .status-card {
   background: var(--ds-bg-surface-alt);
@@ -188,17 +174,25 @@ button:disabled {
 .card-row {
   display: flex;
   gap: 8px;
-  align-items: center;
-  font-size: 12px;
+  align-items: flex-start;
+  font-size: 13px;
+  min-width: 0;
 }
 .card-label {
   color: var(--ds-text-secondary);
-  min-width: 150px;
+  flex: 0 0 140px;
+  min-width: 0;
 }
 .card-value {
   color: var(--ds-text-primary);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
   border-radius: var(--ds-badge-radius);
   padding: 2px 8px;
   font-size: 11px;
@@ -206,18 +200,9 @@ button:disabled {
   background: var(--ds-bg-surface);
   transition: var(--ds-transition);
 }
-.badge-ok {
-  color: var(--ds-success);
-  border-color: var(--ds-success);
-}
-.badge-warn {
-  color: var(--ds-warning);
-  border-color: var(--ds-warning);
-}
-.badge-error {
-  color: var(--ds-danger);
-  border-color: var(--ds-danger);
-}
+.badge-ok { color: var(--ds-success); border-color: var(--ds-success); }
+.badge-warn { color: var(--ds-warning); border-color: var(--ds-warning); }
+.badge-error { color: var(--ds-danger); border-color: var(--ds-danger); }
 /* Collapsible raw JSON inspection panel. */
 .raw-details {
   border: 1px solid var(--ds-border);

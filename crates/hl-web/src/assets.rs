@@ -18,7 +18,7 @@ pub const INDEX_HTML: &str = concat!(
 pub const STYLES_CSS: &str = include_str!("ui/styles.css");
 /// Console component stylesheet: tables, toasts, modal, cards, and badges.
 pub const STYLES_COMPONENTS_CSS: &str = include_str!("ui/styles-components.css");
-/// Console design token stylesheet: bento-apple polarity tokens plus the
+/// Console design token stylesheet: the strict dark palette plus the
 /// typography, motion, and geometry tokens. Loads before the base layer.
 pub const STYLES_TOKENS_CSS: &str = include_str!("ui/styles-tokens.css");
 /// Console state stylesheet: hover, pressed, and data-state hooks mapped
@@ -80,9 +80,10 @@ pub const JOURNAL_JS: &str = include_str!("ui/journal.js");
 pub const RESTORE_JS: &str = include_str!("ui/restore.js");
 /// TOTP-gated rollback with confirmation dialog.
 pub const ROLLBACK_JS: &str = include_str!("ui/rollback.js");
-/// Theme polarity controller: the System, Light, and Dark header toggle
-/// backed by localStorage. Loaded before the console entry point.
-pub const THEME_JS: &str = include_str!("ui/theme.js");
+/// Rolling session activity and expiry timers. Loads before AUTH_JS.
+pub const AUTH_ACTIVITY_JS: &str = include_str!("ui/auth-activity.js");
+/// Sign-out DOM scrub helper. Loads before AUTH_JS.
+pub const AUTH_SCRUB_JS: &str = include_str!("ui/auth-scrub.js");
 /// Session cookie auth flow: sign in, session restore, sign out, and the
 /// plain-HTTP notice. Loaded after the core modules and before app.js.
 pub const AUTH_JS: &str = include_str!("ui/auth.js");
@@ -153,7 +154,8 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/journal.js", JS, JOURNAL_JS),
     entry("/restore.js", JS, RESTORE_JS),
     entry("/rollback.js", JS, ROLLBACK_JS),
-    entry("/theme.js", JS, THEME_JS),
+    entry("/auth-activity.js", JS, AUTH_ACTIVITY_JS),
+    entry("/auth-scrub.js", JS, AUTH_SCRUB_JS),
     entry("/auth.js", JS, AUTH_JS),
     entry("/app.js", JS, APP_JS),
     entry("/wizard-form.js", JS, WIZARD_FORM_JS),

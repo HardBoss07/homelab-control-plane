@@ -8,6 +8,8 @@
 (function () {
   const HEADER_CONTENT_TYPE = "Content-Type";
   const HEADER_ACTOR = "X-Homelab-Actor";
+  const HEADER_PASSIVE = "X-Homelab-Passive";
+  const HEADER_SESSION_EXPIRES = "x-homelab-session-expires";
   const JSON_CONTENT_TYPE = "application/json";
   const MAX_RAW_ERROR_CHARS = 200;
   const TOTP_PATTERN = /^[0-9]{6}$/;
@@ -28,10 +30,22 @@
       { credentials: "same-origin", headers: {} },
       options || {},
     );
+    if (init.passive === true) init.headers[HEADER_PASSIVE] = "1";
+    delete init.passive;
     if (init.body && !init.headers[HEADER_CONTENT_TYPE]) {
       init.headers[HEADER_CONTENT_TYPE] = JSON_CONTENT_TYPE;
     }
     const response = await fetch(path, init);
+    // Active authenticated responses carry the slid session expiry so the
+    // header timestamp tracks the refreshed 30-minute inactivity window.
+    const slidExpiry = Number(response.headers.get(HEADER_SESSION_EXPIRES));
+    if (
+      Number.isFinite(slidExpiry) &&
+      slidExpiry > 0 &&
+      typeof window.hlCore.updateSessionExpiry === "function"
+    ) {
+      window.hlCore.updateSessionExpiry(slidExpiry);
+    }
     const text = await response.text();
     let data;
     try {

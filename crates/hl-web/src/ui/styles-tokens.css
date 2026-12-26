@@ -1,74 +1,7 @@
-/* Console design tokens: the bento-apple polarity contract. Light values
-live in the base :root block. Dark values repeat inside both the system
-media query and the explicit data-theme selectors, so System, Light, and
-Dark all resolve through one token set. Typography, motion, and geometry
-tokens are polarity independent and declared once. */
+/* Console design tokens: strict dark palette only. Typography, motion, and
+geometry tokens are declared once beside the palette. */
 
 :root {
-  color-scheme: light;
-  --ds-bg-page: #dedee0;
-  --ds-bg-surface: #cacacd;
-  --ds-bg-surface-alt: #bababd;
-  --ds-bg-inset: #09090a;
-  --ds-text-primary: #070708;
-  --ds-text-secondary: #47474b;
-  --ds-text-inverse: #f1f1f4;
-  /* Supplementary pair: inset-well text stays light in both polarities,
-  because --ds-bg-inset is dark regardless of theme. Severity and muted
-  inset tokens keep every pair on --ds-bg-inset at WCAG AA or better. */
-  --ds-text-inset: #f1f1f4;
-  --ds-success-inset: #34c759;
-  --ds-warning-inset: #ff9f0a;
-  --ds-danger-inset: #ff6b6b;
-  --ds-text-secondary-inset: #a1a1a6;
-  --ds-accent-primary: #007e00;
-  --ds-accent-secondary: #0057c7;
-  --ds-accent-highlight: #a64d00;
-  --ds-border: #1f1f21;
-  --ds-success: #006122;
-  /* Warning and danger darken from the initial palette so every badge,
-  banner, and button text pair clears WCAG AA 4.5:1, including on the
-  darker surface-alt status cards. */
-  --ds-warning: #6b3f00;
-  --ds-danger: #8a0012;
-  --ds-on-accent: #f1f1f4;
-  --ds-on-secondary: #f1f1f4;
-  /* Lighter neutral shadow keeps components legible on light surfaces. */
-  --ds-comp-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not(.light) {
-    color-scheme: dark;
-    --ds-bg-page: #060607;
-    --ds-bg-surface: #1c1c1e;
-    --ds-bg-surface-alt: #2c2c2e;
-    --ds-bg-inset: #080809;
-    --ds-text-primary: #f5f5f7;
-    --ds-text-secondary: #a1a1a6;
-    --ds-text-inverse: #0e0e10;
-    --ds-text-inset: #f5f5f7;
-    --ds-success-inset: #2e9e5b;
-    --ds-warning-inset: #d99a1b;
-    --ds-danger-inset: #ff6b6b;
-    --ds-text-secondary-inset: #a1a1a6;
-    --ds-accent-primary: #34c759;
-    --ds-accent-secondary: #0071e3;
-    --ds-accent-highlight: #ff9f0a;
-    --ds-border: #3a3a3c;
-    --ds-success: #2e9e5b;
-    --ds-warning: #d99a1b;
-    /* Danger brightens from the initial palette so dark badge, banner,
-    and button text clears WCAG AA 4.5:1. */
-    --ds-danger: #ff6b6b;
-    --ds-on-accent: #0e0e10;
-    --ds-on-secondary: #ffffff;
-    --ds-comp-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-  }
-}
-
-:root[data-theme="dark"],
-:root.dark {
   color-scheme: dark;
   --ds-bg-page: #060607;
   --ds-bg-surface: #1c1c1e;
@@ -77,6 +10,8 @@ tokens are polarity independent and declared once. */
   --ds-text-primary: #f5f5f7;
   --ds-text-secondary: #a1a1a6;
   --ds-text-inverse: #0e0e10;
+  /* Inset-well text stays bright because --ds-bg-inset is dark. Severity and
+  muted inset tokens keep every pair on --ds-bg-inset at WCAG AA or better. */
   --ds-text-inset: #f5f5f7;
   --ds-success-inset: #2e9e5b;
   --ds-warning-inset: #d99a1b;
@@ -88,16 +23,13 @@ tokens are polarity independent and declared once. */
   --ds-border: #3a3a3c;
   --ds-success: #2e9e5b;
   --ds-warning: #d99a1b;
-  /* Danger brightens from the initial palette so dark badge, banner,
-  and button text clears WCAG AA 4.5:1. */
+  /* Danger text and filled danger buttons carry explicit WCAG AA pairs.
+  Filled danger buttons use dark ink on the bright danger fill. */
   --ds-danger: #ff6b6b;
+  --ds-on-danger: #0e0e10;
   --ds-on-accent: #0e0e10;
   --ds-on-secondary: #ffffff;
   --ds-comp-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-}
-
-/* Typography, motion, and geometry: polarity independent. */
-:root {
   --ds-font-display:
     -apple-system, "Inter", "Plus Jakarta Sans", "SF Pro Display", sans-serif;
   --ds-font-body:

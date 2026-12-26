@@ -14,22 +14,31 @@
   let toastTimer = null;
 
   // One toast at a time: every notify() rewrites the same node instead of
-  // stacking, so a burst of refreshes never leaves a wall of toasts. The
-  // status line keeps the latest message as a plain-text fallback.
+  // stacking, and it is the single status surface, so no duplicate plain
+  // status line appears. When the toast expires or is cleared, the node is
+  // removed and the container is hidden again so no empty green box persists.
+  function clearToast() {
+    if (toastTimer !== null) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    if (toastNode) {
+      toastNode.remove();
+      toastNode = null;
+    }
+    toastBox.classList.add("hidden");
+  }
+
   function notify(message, ok) {
-    statusLine.textContent = message;
-    statusLine.className = ok ? "ok" : "error";
     if (!toastNode) {
       toastNode = el("div", "toast");
       toastBox.appendChild(toastNode);
     }
+    toastBox.classList.remove("hidden");
     toastNode.className = ok ? "toast toast-ok" : "toast toast-error";
     toastNode.textContent = message;
     if (toastTimer !== null) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => {
-      toastNode.textContent = "";
-      toastTimer = null;
-    }, TOAST_TTL_MS);
+    toastTimer = window.setTimeout(clearToast, TOAST_TTL_MS);
   }
 
   // Renders a structured failure exactly once, as a banner inside the
@@ -199,11 +208,7 @@
       node.classList.remove("field-error");
     statusLine.textContent = "";
     statusLine.className = "muted";
-    if (toastNode) {
-      toastNode.textContent = "";
-      if (toastTimer !== null) window.clearTimeout(toastTimer);
-      toastTimer = null;
-    }
+    clearToast();
     for (const node of document.querySelectorAll(".error-banner"))
       node.remove();
     for (const section of document.querySelectorAll("main > section")) {

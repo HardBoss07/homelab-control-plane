@@ -146,7 +146,9 @@
         hl.withBusy(snapshotButton, async () => {
           let value;
           try {
-            value = await hl.api("/api/logs?" + logQuery());
+            value = await hl.api("/api/logs?" + logQuery(), {
+              passive: quiet,
+            });
           } catch (error) {
             if (seq !== snapshotSeq || !window.hlCore.isAuthenticated()) return;
             // The daemon reports bad patterns with the invalid_regex code

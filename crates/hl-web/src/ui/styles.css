@@ -19,24 +19,43 @@ h4 {
   letter-spacing: -0.01em;
   font-weight: 600;
 }
+/* Sticky console header: solid dark surface, subtle bottom edge, and a
+two-row grid so the tab strip gets its own full-width line and never wraps
+awkwardly beside the brand and session controls. */
 header {
-  padding: 16px 20px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 12px 24px;
   background: var(--ds-bg-surface);
   border-bottom: 1px solid var(--ds-border);
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "brand tools"
+    "nav nav";
+  gap: 10px 16px;
   align-items: center;
-  flex-wrap: wrap;
 }
 header h1 {
+  grid-area: brand;
   font-size: 16px;
-  margin: 0 12px 0 0;
+  margin: 0;
 }
 main {
-  padding: 20px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 24px;
   display: grid;
   gap: 24px;
-  max-width: 1100px;
+}
+/* Ultrawide only: center the full-width workspace with a comfortable cap.
+Below this breakpoint the content uses the full viewport width. */
+@media (min-width: 1800px) {
+  main {
+    max-width: 1600px;
+    margin-inline: auto;
+  }
 }
 /* Bento cell contract: every view section is one graphite cell with a
 1px edge, the 18px card radius, and generous gaps between cells. */
@@ -108,7 +127,7 @@ button.secondary {
 button.danger {
   background: var(--ds-danger);
   border-color: var(--ds-danger);
-  color: var(--ds-text-inverse);
+  color: var(--ds-on-danger);
 }
 pre,
 code {
@@ -144,17 +163,21 @@ pre {
 .ok {
   color: var(--ds-success);
 }
-/* Navigation tabs collapse cleanly: the strip wraps instead of
-overflowing, and the flex gap replaces the button margin. Off-state tabs
-pin the primary text color because the shared button rule paints
---ds-on-secondary for accent backgrounds, which fails AA on the light
-surface-alt fill. */
+/* Navigation tabs sit on their own header row. At desktop widths they
+stay on one line and scroll horizontally instead of wrapping awkwardly;
+the flex gap replaces the button margin. Off-state tabs pin the primary
+text color so every tab clears WCAG AA on the surface-alt fill. */
 nav.tabs {
+  grid-area: nav;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  min-width: 0;
 }
 nav button {
+  flex: 0 0 auto;
   background: var(--ds-bg-surface-alt);
   color: var(--ds-text-primary);
   border-color: var(--ds-border);
@@ -189,36 +212,16 @@ h3 {
   margin: 18px 0 8px;
   color: var(--ds-text-secondary);
 }
-/* Compact System / Light / Dark header toggle. The pressed button carries
-the accent fill; theme.js owns aria-pressed and the data-theme attribute.
-The header-tools cluster owns the right alignment now. */
-.theme-toggle {
-  display: flex;
-  gap: 4px;
-}
-.theme-toggle button {
-  font-size: 11px;
-  padding: 4px 8px;
-  margin-right: 0;
-  border-radius: var(--ds-comp-radius);
-  background: var(--ds-bg-surface-alt);
-  border-color: var(--ds-border);
-  color: var(--ds-text-primary);
-}
-.theme-toggle button[aria-pressed="true"] {
-  background: var(--ds-accent-secondary);
-  border-color: var(--ds-accent-secondary);
-  color: var(--ds-on-secondary);
-}
-/* Compact header navbar regions: the brand h1, the wrapping tab strip,
-and the right-hand cluster that carries the theme toggle beside the
-session controls (status line, Sign Out, and the sign-in form). */
+/* Right-hand header cluster beside the brand: session status, Sign Out,
+and the sign-in form. */
 .header-tools {
+  grid-area: tools;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
-  margin-left: auto;
+  min-width: 0;
 }
 .session {
   display: flex;
@@ -231,6 +234,8 @@ tablet and phone breakpoints in styles-responsive.css collapse it to 2
 and 1 columns; every cell keeps the 1px edge and 18px radius tokens. */
 .bento-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* The Runtime card carries long container health rows, so its middle
+  column gets extra width while maintenance and OS cards stay compact. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr);
   gap: 16px;
 }

@@ -31,6 +31,20 @@
 
   const hl = window.hlCore;
   let authenticated = false;
+  let sessionExpiresAt = null;
+
+  const activity = window.hlAuthActivity({
+    isAuthenticated: () => authenticated,
+    getExpiresAt: () => sessionExpiresAt,
+    setExpiresAt: (value) => {
+      sessionExpiresAt = value;
+    },
+    showExpiry: (value) => {
+      statusLine.textContent = expiryText(value);
+    },
+    expired: () => expireSession(),
+    api: (path) => hl.api(path),
+  });
 
   function isAuthenticated() {
     return authenticated;
@@ -50,7 +64,25 @@
     );
   }
 
+  function expireSession() {
+    if (!authenticated) return;
+    activity.stop();
+    stopLogsActivity();
+    renderSignedOut();
+    clearSessionScopedDom();
+    hl.notify(
+      "Session expired after 30 minutes of inactivity. Sign in again.",
+      false,
+    );
+  }
+
+  function updateSessionExpiry(expiresAt) {
+    activity.updateExpiry(expiresAt);
+  }
+
   function renderSignedOut() {
+    activity.reset();
+    sessionExpiresAt = null;
     authenticated = false;
     tokenLabel.classList.remove("hidden");
     tokenInput.classList.remove("hidden");
@@ -68,73 +100,12 @@
     }
     if (window.hlSecrets && typeof window.hlSecrets.clear === "function")
       window.hlSecrets.clear();
-    const fields = document.getElementById("wizard-fields");
-    if (fields) fields.replaceChildren();
-    const debugJson = document.getElementById("wizard-debug-json");
-    if (debugJson) debugJson.textContent = "";
-    const debug = document.getElementById("wizard-debug");
-    if (debug) debug.classList.add("hidden");
-    for (const id of ["wizard-id", "wizard-step"]) {
-      const node = document.getElementById(id);
-      if (node) node.textContent = "none";
-    }
-    for (const id of [
-      "logs-output",
-      "wizard-output",
-      "journal-output",
-      "status-output",
-      "log-result",
-      "stream-state",
-      "rollback-output",
-      "restore-output",
-      "secrets-output",
-      "password-output",
-      "apply-output",
-      "backup-output",
-      "plan-summary",
-      "doctor-health",
-    ]) {
-      const node = document.getElementById(id);
-      if (node) node.textContent = "";
-    }
-    for (const id of [
-      "wizard-pending",
-      "stacks-table",
-      "presets-table",
-      "status-cards",
-      "doctor-table",
-      "plan-table",
-      "secrets-list",
-      "routes-output",
-    ]) {
-      const node = document.getElementById(id);
-      if (node) node.replaceChildren();
-    }
-    for (const id of [
-      "log-stack",
-      "apply-stack",
-      "rollback-stack",
-      "restore-stack",
-      "journal-stack",
-      "restore-snapshot",
-      "secret-rotate-stack",
-    ]) {
-      const select = document.getElementById(id);
-      if (!select) continue;
-      select.replaceChildren();
-      if (id === "restore-snapshot") {
-        const latest = document.createElement("option");
-        latest.value = "";
-        latest.textContent = "latest";
-        select.appendChild(latest);
-      }
-    }
-    for (const banner of document.querySelectorAll(".error-banner"))
-      banner.remove();
+    window.hlAuthScrub.clear();
   }
 
   function renderSignedIn(expiresAt) {
     authenticated = true;
+    sessionExpiresAt = typeof expiresAt === "number" ? expiresAt : null;
     tokenLabel.classList.add("hidden");
     tokenInput.classList.add("hidden");
     signInButton.classList.add("hidden");
@@ -144,6 +115,7 @@
     statusLine.className = "ok";
     statusLine.textContent = expiryText(expiresAt);
     signOutButton.classList.remove("hidden");
+    activity.start(sessionExpiresAt);
   }
 
   // Re-runs the current view after a cookie restore or sign in, because
@@ -242,8 +214,8 @@
   signOutButton.addEventListener("click", () =>
     hl.withBusy(signOutButton, signOut),
   );
-
   window.hlCore.isAuthenticated = isAuthenticated;
+  window.hlCore.updateSessionExpiry = updateSessionExpiry;
 
   restoreSession();
 })();

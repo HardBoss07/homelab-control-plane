@@ -1,23 +1,25 @@
 /* Console responsive layer: the tablet and phone breakpoints for the
 bento layout. Loads after the state layer, so breakpoint rules win over
-every earlier layer without editing it. Tablet shrinks the container to
-960px, collapses the multi-column bento grid to 2 columns, and scales
-the display, section, and body faces down. Phone goes single column,
-puts a 44px floor on every touch target, and scales the type down again. */
+every earlier layer without editing it. Tablet collapses the multi-column
+bento grid to 2 columns and scales the display, section, and body faces
+down. Phone goes single column, puts a 44px floor on every touch target,
+and scales the type down again. */
 
 @media (max-width: 1024px) {
   main {
-    max-width: 960px;
     padding: 1.5rem;
   }
   .bento-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+  header {
+    padding: 12px 18px;
+  }
   header h1 {
-    font-size: 2.35rem;
+    font-size: 1.1rem;
   }
   h2 {
-    font-size: 1.3rem;
+    font-size: 1.1rem;
   }
   body {
     font-size: 0.95rem;
@@ -29,17 +31,19 @@ puts a 44px floor on every touch target, and scales the type down again. */
 
 @media (max-width: 640px) {
   main {
-    max-width: 100%;
     padding: 1rem;
   }
   .bento-grid {
     grid-template-columns: 1fr;
   }
+  header {
+    padding: 10px 14px;
+  }
   header h1 {
-    font-size: 1.8rem;
+    font-size: 1rem;
   }
   h2 {
-    font-size: 1.15rem;
+    font-size: 1rem;
   }
   body {
     font-size: 0.9rem;

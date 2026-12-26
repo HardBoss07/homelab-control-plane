@@ -76,6 +76,8 @@ mod security_ui;
 mod session_auth;
 #[path = "web_console/session_auth_revocation.rs"]
 mod session_auth_revocation;
+#[path = "web_console/session_sliding.rs"]
+mod session_sliding;
 #[path = "web_console/session_store.rs"]
 mod session_store;
 #[path = "web_console/sessions.rs"]
@@ -90,6 +92,8 @@ mod status;
 mod tunnel_setup;
 #[path = "web_console/tunnel_setup_cloudflare.rs"]
 mod tunnel_setup_cloudflare;
+#[path = "web_console/ui_followups.rs"]
+mod ui_followups;
 #[path = "web_console/update.rs"]
 mod update;
 #[path = "web_console/wizard.rs"]

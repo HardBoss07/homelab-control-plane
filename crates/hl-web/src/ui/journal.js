@@ -1,6 +1,7 @@
-// Journal panel: audit event query with datetime-local time windows, quick
-// range buttons, a stack dropdown, and readable local timestamps instead of
-// raw Unix epoch numbers. Query values convert to the backend's u64 form.
+// Journal panel: audit event query with severity level filtering, regex and
+// substring search, datetime-local time windows, quick range buttons, a stack
+// dropdown, and readable local timestamps instead of raw Unix epoch numbers.
+// Query values convert to the backend's u64 form.
 
 (function () {
   const JOURNAL_EMPTY_TEXT = "No matching journal events.";
@@ -31,6 +32,8 @@
       if (stack) params.set("stack", stack);
       const kind = document.getElementById("journal-kind").value.trim();
       if (kind) params.set("kind", kind);
+      const level = document.getElementById("journal-level").value.trim();
+      if (level && level !== "all") params.set("level", level);
       const pattern = document.getElementById("journal-pattern").value.trim();
       if (pattern) {
         params.set("pattern", pattern);
