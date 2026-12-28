@@ -11,6 +11,7 @@ use crate::error::{WizardError, WizardResult};
 use crate::journal::delete_session_journal;
 use crate::session::WizardSession;
 
+mod images;
 mod manifest;
 
 /// Commits a completed session to `vault.age`, `totp.age`, and `homelab.toml`.
@@ -27,6 +28,7 @@ pub fn commit_session(
     }
 
     let mut vault = load_or_new_vault(layout, identity)?;
+    let mut image_cache: Option<(String, std::collections::BTreeMap<String, String>)> = None;
     let (manifest, seed) = match &session.data {
         FlowData::InitNode(data) => {
             apply_admin_secrets(&mut vault, &data.admin_secrets);
@@ -42,8 +44,14 @@ pub fn commit_session(
         FlowData::AddStack(data) => {
             apply_stack_secrets(&mut vault, data)?;
             let mut existing = load_manifest(layout)?;
-            let stack = manifest::build_stack_config(data)?;
-            existing.stacks.insert(stack_name(data)?.to_owned(), stack);
+            let mut stack = manifest::build_stack_config(data)?;
+            let (resolved, warnings) = images::resolve_stack_images(layout, data, &mut stack)?;
+            for warning in warnings {
+                eprintln!("{warning}");
+            }
+            let name = stack_name(data)?.to_owned();
+            image_cache = Some((name.clone(), resolved));
+            existing.stacks.insert(name, stack);
             (existing, None)
         }
     };
@@ -59,6 +67,9 @@ pub fn commit_session(
     };
 
     layout.ensure_base_dirs()?;
+    if let Some((name, resolved)) = &image_cache {
+        hl_inspect::pinning::write_resolved_images(layout, name, resolved)?;
+    }
     if let FlowData::InitNode(data) = &session.data
         && let Some(credentials) = data.tunnel_credentials.as_deref()
     {

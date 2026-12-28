@@ -89,11 +89,37 @@ done
 [ -f "$SOURCE_DIR/scripts/verify-live.sh" ] || die "missing scripts/verify-live.sh under $SOURCE_DIR"
 [ -f "$SOURCE_DIR/scripts/verify-live-report.py" ] || die "missing scripts/verify-live-report.py under $SOURCE_DIR"
 
+# Fresh-install UID/GID allocation. Explicitly avoid common container IDs
+# (33 www-data, 999 mysql/redis, 1000/1001 regular users) and every occupied
+# passwd/group ID in the 950..989 range. Existing accounts are never mutated.
+allocate_id() {
+  local candidate
+  for candidate in $(seq 950 989); do
+    case "$candidate" in
+      33 | 999 | 1000 | 1001)
+        continue
+        ;;
+    esac
+    if getent passwd "$candidate" >/dev/null; then
+      continue
+    fi
+    if getent group "$candidate" >/dev/null; then
+      continue
+    fi
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  die "no free UID/GID in 950..989 for the homelab service account"
+}
+
 if ! getent group homelab >/dev/null; then
-  run groupadd --system homelab
+  HOMELAB_GID="$(allocate_id)"
+  run groupadd --system --gid "$HOMELAB_GID" homelab
 fi
 if ! id -u homelab >/dev/null 2>&1; then
-  run useradd --system --gid homelab --home-dir "$ROOT" --shell /usr/sbin/nologin homelab
+  HOMELAB_UID="$(allocate_id)"
+  run useradd --system --uid "$HOMELAB_UID" --gid homelab --home-dir "$ROOT" \
+    --shell /usr/sbin/nologin homelab
 fi
 if getent group docker >/dev/null; then
   run usermod -aG docker homelab

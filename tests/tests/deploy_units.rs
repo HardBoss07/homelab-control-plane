@@ -109,6 +109,29 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
         );
     }
 
+    for needle in [
+        "for candidate in $(seq 950 989); do",
+        "33 | 999 | 1000 | 1001",
+        "getent passwd \"$candidate\"",
+        "getent group \"$candidate\"",
+        "no free UID/GID in 950..989",
+        "groupadd --system --gid \"$HOMELAB_GID\" homelab",
+        "useradd --system --uid \"$HOMELAB_UID\" --gid homelab",
+    ] {
+        assert!(
+            script.contains(needle),
+            "installer must allocate fresh homelab UID/GID safely ({needle}):\n{script}"
+        );
+    }
+    assert!(
+        !script.contains("usermod -u"),
+        "installer must never mutate an existing homelab UID:\n{script}"
+    );
+    assert!(
+        !script.contains("userns-remap"),
+        "installer must not enable Docker userns-remap:\n{script}"
+    );
+
     assert!(
         script.contains("[ ! -e \"$ACME_FILE\" ] && [ ! -L \"$ACME_FILE\" ]"),
         "installer must not overwrite a dangling ACME symlink:\n{script}"
