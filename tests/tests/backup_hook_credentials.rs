@@ -90,20 +90,19 @@ fn preset_manifest(name: &str, hook: String) -> Manifest {
     }
 }
 
-fn preset_hook(name: &str) -> String {
+fn preset_hook(name: &str) -> Result<String> {
     builtin_presets()
         .into_iter()
         .find(|preset| preset.name == name)
         .and_then(|preset| preset.backup_hook)
         .with_context(|| format!("missing backup hook for {name}"))
-        .unwrap_or_default()
 }
 
 #[test]
 fn nextcloud_hook_uses_mysql_pwd_and_runs_in_db_container() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
-    let hook = preset_hook("nextcloud");
+    let hook = preset_hook("nextcloud")?;
     assert!(hook.contains("MYSQL_PWD=\"$MYSQL_PASSWORD\""));
     assert!(hook.contains("mariadb-dump -u nextcloud nextcloud"));
     assert!(!hook.contains("-p\"$MYSQL_PASSWORD\""));
@@ -137,10 +136,29 @@ fn nextcloud_hook_uses_mysql_pwd_and_runs_in_db_container() -> Result<()> {
         .position(|arg| arg == "exec")
         .context("missing exec")?;
     assert_eq!(args.get(exec + 1).map(String::as_str), Some("-T"));
-    assert_eq!(args.get(exec + 2).map(String::as_str), Some("nextcloud_db"));
-    assert_eq!(args.get(exec + 3).map(String::as_str), Some("sh"));
-    assert_eq!(args.get(exec + 4).map(String::as_str), Some("-c"));
-    assert_eq!(args.get(exec + 5).map(String::as_str), Some(hook.as_str()));
+    let staging = args
+        .iter()
+        .position(|arg| arg.starts_with("STAGING_DIR="))
+        .context("STAGING_DIR argument missing")?;
+    assert!(staging > 0);
+    assert_eq!(args[staging - 1], "-e");
+    let project = args
+        .iter()
+        .position(|arg| arg.starts_with("COMPOSE_PROJECT_NAME=nextcloud"))
+        .context("COMPOSE_PROJECT_NAME argument missing")?;
+    assert!(project > 0);
+    assert_eq!(args[project - 1], "-e");
+    let service = args
+        .iter()
+        .position(|arg| arg == "nextcloud_db")
+        .context("database service missing")?;
+    assert!(service > project);
+    assert_eq!(args.get(service + 1).map(String::as_str), Some("sh"));
+    assert_eq!(args.get(service + 2).map(String::as_str), Some("-c"));
+    assert_eq!(
+        args.get(service + 3).map(String::as_str),
+        Some(hook.as_str())
+    );
     assert!(
         !format!("{hook_command:?}").contains("MYSQL_PASSWORD="),
         "debug formatting must stay redacted"
@@ -152,7 +170,7 @@ fn nextcloud_hook_uses_mysql_pwd_and_runs_in_db_container() -> Result<()> {
 fn immich_hook_uses_pgpassword_and_runs_in_database_container() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
-    let hook = preset_hook("immich");
+    let hook = preset_hook("immich")?;
     assert!(hook.contains("PGPASSWORD=\"$POSTGRES_PASSWORD\""));
     assert!(hook.contains("pg_dump -U immich immich"));
 
@@ -175,7 +193,29 @@ fn immich_hook_uses_pgpassword_and_runs_in_database_container() -> Result<()> {
         .iter()
         .position(|arg| arg == "exec")
         .context("missing exec")?;
-    assert_eq!(args.get(exec + 2).map(String::as_str), Some("database"));
-    assert_eq!(args.get(exec + 5).map(String::as_str), Some(hook.as_str()));
+    let staging = args
+        .iter()
+        .position(|arg| arg.starts_with("STAGING_DIR="))
+        .context("STAGING_DIR argument missing")?;
+    assert!(staging > 0);
+    assert_eq!(args[staging - 1], "-e");
+    let project = args
+        .iter()
+        .position(|arg| arg.starts_with("COMPOSE_PROJECT_NAME=immich"))
+        .context("COMPOSE_PROJECT_NAME argument missing")?;
+    assert!(project > 0);
+    assert_eq!(args[project - 1], "-e");
+    let service = args
+        .iter()
+        .position(|arg| arg == "database")
+        .context("database service missing")?;
+    assert!(service > exec);
+    assert!(service > project);
+    assert_eq!(args.get(service + 1).map(String::as_str), Some("sh"));
+    assert_eq!(args.get(service + 2).map(String::as_str), Some("-c"));
+    assert_eq!(
+        args.get(service + 3).map(String::as_str),
+        Some(hook.as_str())
+    );
     Ok(())
 }
