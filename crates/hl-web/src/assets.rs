@@ -56,6 +56,9 @@ pub const PANELS_JS: &str = include_str!("ui/panels.js");
 pub const HELPERS_JS: &str = include_str!("ui/helpers.js");
 /// Shared action helpers: busy-guarded actions, stack selection, backup summary.
 pub const UI_HELPERS_JS: &str = include_str!("ui/ui-helpers.js");
+/// Apply job event stream: native EventSource follower for async apply
+/// jobs, with bounded reconnects and sign-out cleanup.
+pub const APPLY_STREAM_JS: &str = include_str!("ui/apply-stream.js");
 /// Shared console constants: the environment key pattern mirrored from the
 /// server-side validation rules. Loads before the secrets panel and the
 /// wizard validator so both reference one pattern.
@@ -144,6 +147,7 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/panels.js", JS, PANELS_JS),
     entry("/helpers.js", JS, HELPERS_JS),
     entry("/ui-helpers.js", JS, UI_HELPERS_JS),
+    entry("/apply-stream.js", JS, APPLY_STREAM_JS),
     entry("/constants.js", JS, CONSTANTS_JS),
     entry("/status.js", JS, STATUS_JS),
     entry("/status-cards.js", JS, STATUS_CARDS_JS),

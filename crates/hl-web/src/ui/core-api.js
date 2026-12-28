@@ -56,7 +56,7 @@
     if (!response.ok) {
       const message =
         data.error ||
-        text.slice(0, MAX_RAW_ERROR_CHARS) ||
+        parseErrorBody(response, text, response.status) ||
         response.status + " " + response.statusText;
       const failure = new Error(message);
       failure.code = data.code || null;
@@ -68,9 +68,34 @@
       failure.detail = data.detail || null;
       failure.remediation = data.remediation || null;
       failure.status = response.status;
+      // The apply conflict body carries the active job id so the console
+      // can follow the in-flight job instead of failing on the conflict.
+      failure.active_job_id = data.active_job_id || null;
       throw failure;
     }
     return data;
+  }
+
+  // Structured fallback for non-JSON bodies. Raw HTML from an upstream
+  // Cloudflare challenge or error page is never passed through verbatim:
+  // the helper maps it to one plain-language line instead. Exported on
+  // window.hlCore as parseErrorBody(response, text, status) -> string|null.
+  function parseErrorBody(response, text, status) {
+    const mitigated = response.headers.get("cf-mitigated");
+    if (mitigated && mitigated.toLowerCase() === "challenge") {
+      return "Cloudflare security challenge blocked this request (HTTP " + status + "). Reload the page or check Cloudflare Bot/WAF settings.";
+    }
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (contentType.indexOf(JSON_CONTENT_TYPE) !== -1) {
+      // JSON bodies are parsed by the caller into data.error; nothing safe
+      // to surface from a non-JSON-shaped JSON body.
+      return null;
+    }
+    const head = text.trim().toLowerCase();
+    if (contentType.indexOf("text/html") !== -1 || head.startsWith("<!doctype") || head.startsWith("<html")) {
+      return "Upstream returned HTTP " + status + " HTML error page (possible proxy or tunnel issue).";
+    }
+    return text.slice(0, MAX_RAW_ERROR_CHARS) || null;
   }
 
   // Builds a client-side failure with the same shape the server sends back so
@@ -93,6 +118,7 @@
     api: api,
     validationError: validationError,
     requireTotp: requireTotp,
+    parseErrorBody: parseErrorBody,
     HEADER_ACTOR: HEADER_ACTOR,
     DEFAULT_ACTOR: DEFAULT_ACTOR,
   };

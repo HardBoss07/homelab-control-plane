@@ -67,7 +67,7 @@
   function expireSession() {
     if (!authenticated) return;
     activity.stop();
-    stopLogsActivity();
+    stopSessionStreams();
     renderSignedOut();
     clearSessionScopedDom();
     hl.notify(
@@ -145,7 +145,7 @@
   async function signOut() {
     // Drop in-flight responses so nothing renders after sign out.
     hl.invalidateRequests();
-    stopLogsActivity();
+    stopSessionStreams();
     try {
       const result = await hl.api(LOGOUT_PATH, { method: "POST" });
       if (result && result.revoked === true)
@@ -177,11 +177,17 @@
     }
   }
 
-  function stopLogsActivity() {
+  // Session teardown closes every server-streamed panel resource: the
+  // log explorer stream and the apply job event stream. Late events
+  // must never render into a cleared session view.
+  function stopSessionStreams() {
     const logs = window.hlLogsPanel;
-    if (!logs) return;
-    if (typeof logs.stopStream === "function") logs.stopStream();
-    if (typeof logs.stopAuto === "function") logs.stopAuto();
+    if (logs) {
+      if (typeof logs.stopStream === "function") logs.stopStream();
+      if (typeof logs.stopAuto === "function") logs.stopAuto();
+    }
+    if (window.hlApplyStream && typeof window.hlApplyStream.stop === "function")
+      window.hlApplyStream.stop();
   }
 
   function renderTlsNotice() {
