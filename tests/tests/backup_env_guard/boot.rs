@@ -33,11 +33,11 @@ fn failed_boot_unlinks_every_scoped_env() -> Result<()> {
     assert!(outcome.is_err(), "a failing boot must report an error");
 
     assert!(
-        !layout.runtime_env_dir().join("db.env").exists(),
+        !layout.stack_env_dir("db").exists(),
         "a failed boot must unlink the failing stack .env"
     );
     assert!(
-        !layout.runtime_env_dir().join("app.env").exists(),
+        !layout.stack_env_dir("app").exists(),
         "a failed boot must unlink the never-booted stack .env"
     );
     Ok(())
@@ -88,11 +88,11 @@ fn boot_stacks_partial_failure_unlinks_remaining_envs() -> Result<()> {
     // Materialize both scoped `.env` files before booting.
     materialize_runtime(layout, &manifest, &vault)?;
     assert!(
-        layout.runtime_env_dir().join("db.env").exists(),
+        layout.service_env_file("db", "db").is_file(),
         "db .env must exist before boot"
     );
     assert!(
-        layout.runtime_env_dir().join("app.env").exists(),
+        layout.service_env_file("app", "app").is_file(),
         "app .env must exist before boot"
     );
 
@@ -101,11 +101,11 @@ fn boot_stacks_partial_failure_unlinks_remaining_envs() -> Result<()> {
     assert!(outcome.is_err(), "a failing boot must report an error");
 
     assert!(
-        !layout.runtime_env_dir().join("db.env").exists(),
+        !layout.stack_env_dir("db").exists(),
         "a partial boot must unlink the failing stack .env"
     );
     assert!(
-        !layout.runtime_env_dir().join("app.env").exists(),
+        !layout.stack_env_dir("app").exists(),
         "a partial boot must unlink the never-booted stack .env"
     );
     Ok(())

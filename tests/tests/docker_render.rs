@@ -83,7 +83,7 @@ fn override_attaches_routes_volumes_and_scoped_env() -> Result<()> {
     assert!(web["networks"][PROXY_NETWORK].is_mapping());
     assert_eq!(
         web["env_file"][0].as_str(),
-        Some(host_path(&env_file_path(layout, "web_app")).as_str())
+        Some(host_path(&env_file_path(layout, "web_app", "web")).as_str())
     );
 
     let expected_volume = format!(
@@ -165,8 +165,6 @@ fn compose_invocations_layer_upstream_and_generated_files() -> Result<()> {
             upstream.display().to_string(),
             "-f".to_owned(),
             override_file_path(layout, "web_app").display().to_string(),
-            "--env-file".to_owned(),
-            env_file_path(layout, "web_app").display().to_string(),
             "up".to_owned(),
             "-d".to_owned(),
             "--remove-orphans".to_owned(),

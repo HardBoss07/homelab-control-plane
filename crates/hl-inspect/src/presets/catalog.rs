@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Preset;
 use crate::error::InspectResult;
+use crate::pinning::ImageTrack;
 
 mod validation;
 pub(super) use validation::validate_preset_secrets;
@@ -72,6 +73,8 @@ pub struct PresetCatalogEntry {
     pub name: String,
     pub description: String,
     pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_track: Option<ImageTrack>,
     pub services: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_port: Option<u16>,
@@ -111,6 +114,7 @@ impl Preset {
             name: self.name.clone(),
             description: self.description.clone().unwrap_or_default(),
             image: self.image.clone(),
+            image_track: self.image_track.clone(),
             services,
             default_port: self.ports.first().copied(),
             recommended_exposure: self.recommended_exposure,

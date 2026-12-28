@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::error::{DockerError, DockerResult};
 
+pub mod database;
 pub mod init_perms;
 pub mod override_gen;
 pub mod preset_env;

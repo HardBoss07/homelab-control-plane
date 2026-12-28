@@ -190,7 +190,7 @@ fn init_perms_preserves_sequence_depends_on_and_skips_unowned_volumes() -> Resul
         json!({ "image": "web:latest", "depends_on": ["db"] }),
     );
 
-    add_init_services(layout, "user_app", &stack, &mut services);
+    add_init_services(layout, "user_app", &stack, "alpine:3", &mut services);
 
     let web = services.get("web").context("web service must exist")?;
     assert_eq!(

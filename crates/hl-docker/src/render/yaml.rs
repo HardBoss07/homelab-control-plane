@@ -3,15 +3,15 @@ use std::path::{Path, PathBuf};
 
 use hl_core::{PathLayout, StackConfig};
 use hl_inspect::find_compose_file;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Shared external network that Traefik and routed services attach to.
 pub const PROXY_NETWORK: &str = hl_core::PROXY_NETWORK;
 
-/// Returns the generated runtime `.env` path for a stack.
+/// Returns the generated runtime `.env` path for one stack service.
 #[must_use]
-pub fn env_file_path(layout: &PathLayout, stack: &str) -> PathBuf {
-    layout.stack_env_file(stack)
+pub fn env_file_path(layout: &PathLayout, stack: &str, service: &str) -> PathBuf {
+    layout.service_env_file(stack, service)
 }
 
 /// Returns the generated override path for a stack.
@@ -80,16 +80,35 @@ pub fn service_volumes(
         .collect()
 }
 
-/// Builds the `networks` mapping that marks the proxy network as external.
+/// Returns the per-stack internal network name that every stack service joins.
 #[must_use]
-pub fn proxy_network_mapping(name: &str) -> Value {
-    json!({ (name): { "external": true } })
+pub fn stack_network_name(stack_name: &str) -> String {
+    format!("{stack_name}-internal")
+}
+
+/// Merges one `depends_on` entry into a service body, tolerating the Object
+/// and sequence forms that upstream Compose files may already use.
+pub fn merge_depends_on(target: &mut Map<String, Value>, name: &str, condition: &str) {
+    let depends = target
+        .entry("depends_on".to_owned())
+        .or_insert_with(|| json!({}));
+    let mut merged = match std::mem::take(depends) {
+        Value::Object(map) => map,
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|dep| (dep.to_owned(), json!({ "condition": "service_started" })))
+            .collect(),
+        _ => Map::new(),
+    };
+    merged.insert(name.to_owned(), json!({ "condition": condition }));
+    *depends = Value::Object(merged);
 }
 
 /// Builds the per-service `env_file` value.
 #[must_use]
-pub fn service_env_file(layout: &PathLayout, stack_name: &str) -> Value {
-    json!([host_path(&env_file_path(layout, stack_name))])
+pub fn service_env_file(layout: &PathLayout, stack_name: &str, service: &str) -> Value {
+    json!([host_path(&env_file_path(layout, stack_name, service))])
 }
 
 /// Returns the upstream Compose file provided by a source tree, if any.

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use hl_core::{PathLayout, StackConfig, VolumeMapping, shell_quote};
 use serde_json::{Map, Value, json};
 
-use super::yaml::host_path;
+use super::yaml::{host_path, merge_depends_on};
 
 /// Adds one `init-perms-<service>` container per service with configured uid/gid
 /// and gates the target service on its successful completion.
@@ -11,6 +11,7 @@ pub fn add_init_services(
     layout: &PathLayout,
     stack_name: &str,
     stack: &StackConfig,
+    alpine_image: &str,
     services: &mut Map<String, Value>,
 ) {
     let mut grouped: BTreeMap<&str, Vec<&VolumeMapping>> = BTreeMap::new();
@@ -57,7 +58,7 @@ pub fn add_init_services(
         services.insert(
             init_name.clone(),
             json!({
-                "image": "alpine:latest",
+                "image": alpine_image,
                 "restart": "no",
                 "user": "0:0",
                 "volumes": binds,
@@ -66,21 +67,7 @@ pub fn add_init_services(
         );
 
         if let Some(Value::Object(target)) = services.get_mut(service) {
-            let depends = target.entry("depends_on").or_insert_with(|| json!({}));
-            let mut merged = match std::mem::take(depends) {
-                Value::Object(map) => map,
-                Value::Array(items) => items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(|dep| (dep.to_owned(), json!({ "condition": "service_started" })))
-                    .collect(),
-                _ => Map::new(),
-            };
-            merged.insert(
-                init_name,
-                json!({ "condition": "service_completed_successfully" }),
-            );
-            *depends = Value::Object(merged);
+            merge_depends_on(target, &init_name, "service_completed_successfully");
         }
     }
 }

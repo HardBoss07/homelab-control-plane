@@ -14,6 +14,15 @@ pub enum InspectError {
     #[error("invalid preset definition: {0}")]
     InvalidPreset(String),
 
+    #[error("invalid image reference: {0}")]
+    InvalidImageReference(String),
+
+    #[error("failed to resolve image: {0}")]
+    ImageResolution(String),
+
+    #[error(transparent)]
+    Core(#[from] hl_core::CoreError),
+
     #[error("failed to read or write {path}: {source}")]
     Io {
         path: PathBuf,
