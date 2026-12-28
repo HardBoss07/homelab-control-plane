@@ -95,11 +95,6 @@ done
 allocate_id() {
   local candidate
   for candidate in $(seq 950 989); do
-    case "$candidate" in
-      33 | 999 | 1000 | 1001)
-        continue
-        ;;
-    esac
     if getent passwd "$candidate" >/dev/null; then
       continue
     fi
@@ -112,12 +107,42 @@ allocate_id() {
   die "no free UID/GID in 950..989 for the homelab service account"
 }
 
+# Allocate one shared numeric ID on fresh installs so the homelab UID and GID
+# match instead of consuming two sequential candidates. When only the group or
+# only the user already exists, reuse its numeric ID for the missing half when
+# that ID is still free.
+HOMELAB_ID=""
+HOMELAB_GID=""
+HOMELAB_UID=""
+if getent group homelab >/dev/null; then
+  HOMELAB_GID="$(getent group homelab | cut -d: -f3)"
+fi
+if id -u homelab >/dev/null 2>&1; then
+  HOMELAB_UID="$(id -u homelab)"
+fi
+if [ -z "$HOMELAB_GID" ] && [ -z "$HOMELAB_UID" ]; then
+  HOMELAB_ID="$(allocate_id)"
+  HOMELAB_GID="$HOMELAB_ID"
+  HOMELAB_UID="$HOMELAB_ID"
+elif [ -z "$HOMELAB_GID" ]; then
+  if getent group "$HOMELAB_UID" >/dev/null; then
+    HOMELAB_ID="$(allocate_id)"
+    HOMELAB_GID="$HOMELAB_ID"
+  else
+    HOMELAB_GID="$HOMELAB_UID"
+  fi
+elif [ -z "$HOMELAB_UID" ]; then
+  if getent passwd "$HOMELAB_GID" >/dev/null; then
+    HOMELAB_ID="$(allocate_id)"
+    HOMELAB_UID="$HOMELAB_ID"
+  else
+    HOMELAB_UID="$HOMELAB_GID"
+  fi
+fi
 if ! getent group homelab >/dev/null; then
-  HOMELAB_GID="$(allocate_id)"
   run groupadd --system --gid "$HOMELAB_GID" homelab
 fi
 if ! id -u homelab >/dev/null 2>&1; then
-  HOMELAB_UID="$(allocate_id)"
   run useradd --system --uid "$HOMELAB_UID" --gid homelab --home-dir "$ROOT" \
     --shell /usr/sbin/nologin homelab
 fi
@@ -178,10 +203,9 @@ Next steps:
        sudo ufw allow in on tailscale0 to any port 8443 proto tcp
        sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8787 proto tcp
        sudo ufw allow from 172.16.0.0/12 to 172.17.0.1 port 8443 proto tcp
-  2. Seal the identity for the unit (after init writes $ROOT/secrets/identity.key):
-       sudo install -d -m 0700 /etc/credstore.encrypted
-       sudo systemd-creds encrypt --name=age-identity \\
-         $ROOT/secrets/identity.key /etc/credstore.encrypted/homelab-age.cred
+  2. The init flow seals the identity itself: hl-cli init runs systemd-creds
+     encrypt into the encrypted credential store, so no manual sealing step
+     is needed.
   3. Validate the host and the signed webhook path:
        sudo hl-cli doctor --webhook-test
   4. Enable the daemon at boot and start it now:

@@ -61,7 +61,10 @@ pub fn quic_buffer_verdict(current: [Option<u64>; 2]) -> Check {
 }
 
 /// UIDs commonly used inside container images that the control plane runs.
-pub const CONTAINER_COLLISION_UIDS: [u32; 3] = [33, 999, 1000];
+pub const CONTAINER_COLLISION_UIDS: [u32; 4] = [33, 999, 1000, 1001];
+
+/// GIDs commonly used inside container images that the control plane runs.
+pub const CONTAINER_COLLISION_GIDS: [u32; 4] = [33, 999, 1000, 1001];
 
 /// Parses the numeric uid emitted by `id -u` without touching host accounts.
 #[must_use]
@@ -83,7 +86,7 @@ pub fn service_account_uid_verdict(uid: Option<u32>) -> Check {
             "service account uid",
             format!(
                 "homelab uid {uid} collides with a common container uid (33 www-data, \
-                 999 mysql/redis, 1000 regular user). Container processes could read or \
+                 999 mysql/redis, 1000/1001 regular users). Container processes could read or \
                  write host files owned by homelab. Do not use Docker userns-remap; plan \
                  a manual UID migration and ownership repair instead."
             ),
@@ -107,6 +110,46 @@ pub fn check_service_account_uid() -> Check {
         .and_then(|output| String::from_utf8(output.stdout).ok())
         .and_then(|text| parse_uid_output(&text));
     service_account_uid_verdict(uid)
+}
+
+/// Pure verdict for the `homelab` service account GID collision check.
+#[must_use]
+pub fn service_account_gid_verdict(gid: Option<u32>) -> Check {
+    let Some(gid) = gid else {
+        return Check::warn(
+            "service account gid",
+            "could not resolve the homelab service account gid; verify it exists with `getent group homelab`",
+        );
+    };
+    if CONTAINER_COLLISION_GIDS.contains(&gid) {
+        return Check::warn(
+            "service account gid",
+            format!(
+                "homelab gid {gid} collides with a common container gid (33 www-data, \
+                 999 mysql/redis, 1000/1001 regular users). Container processes could read or \
+                 write host files owned by homelab. Do not use Docker userns-remap; plan \
+                 a manual GID migration and ownership repair instead."
+            ),
+        );
+    }
+    Check::pass(
+        "service account gid",
+        format!("homelab gid {gid} does not collide with common container gids"),
+    )
+}
+
+/// Resolves the host `homelab` gid and reports collisions without crashing.
+#[must_use]
+pub fn check_service_account_gid() -> Check {
+    let gid = std::process::Command::new("id")
+        .arg("-g")
+        .arg(hl_core::HOMELAB_USER)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|text| parse_uid_output(&text));
+    service_account_gid_verdict(gid)
 }
 
 /// Checks that every planned public hostname resolves.

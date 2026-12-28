@@ -69,6 +69,7 @@ pub fn collect_checks(layout: &PathLayout, options: &DoctorOptions) -> Vec<Check
         checks::check_vault(layout),
         host::check_quic_buffers(),
         host::check_service_account_uid(),
+        host::check_service_account_gid(),
         host::check_dns_resolution(layout),
         checks::check_health(&options.health_addr),
         checks::check_internal_health(&options.internal_addr),
