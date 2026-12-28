@@ -11,7 +11,9 @@ pub mod severity;
 pub mod stream;
 
 pub use error::{LogError, LogResult};
-pub use filter::{LogEntry, LogFilter, color_code, format_entry, parse_log_line, validate_since};
+pub use filter::{
+    LogEntry, LogFilter, color_code, format_entry, parse_log_line, sort_entries, validate_since,
+};
 pub use search::{Search, SearchMode, validate_window};
 pub use severity::Severity;
 pub use stream::{STDERR_TAIL_LIMIT, stream_command, stream_follow};
@@ -27,7 +29,8 @@ pub fn existing_runtime_env(layout: &PathLayout, stack: &str) -> Option<PathBuf>
     if let Ok(entries) = std::fs::read_dir(layout.stack_env_dir(stack)) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("env") {
+            let is_regular_file = entry.file_type().is_ok_and(|kind| kind.is_file());
+            if is_regular_file && path.extension().and_then(|ext| ext.to_str()) == Some("env") {
                 candidates.push(path);
             }
         }

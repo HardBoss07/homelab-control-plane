@@ -1,6 +1,8 @@
 use anyhow::Result;
 use hl_core::rolling_tail::ROLLING_TAIL_LIMIT_BYTES;
-use hl_log::{LogFilter, Severity, color_code, format_entry, parse_log_line, validate_since};
+use hl_log::{
+    LogFilter, Severity, color_code, format_entry, parse_log_line, sort_entries, validate_since,
+};
 use hl_mcp::{
     ComposeLogProvider, DockerStatsProvider, FileLogProvider, LogProvider, StatsProvider,
     parse_cpu_percent, parse_memory_bytes,
@@ -13,13 +15,10 @@ fn parses_severity_and_timestamps() -> Result<()> {
     assert_eq!(info.severity, Severity::Info);
     assert_eq!(info.timestamp.as_deref(), Some("2026-01-01T00:00:00Z"));
     assert_eq!(info.message, "INFO started");
-
     let warn = parse_log_line("web_app", "2026-01-01T00:00:01Z WARN slow database");
     assert_eq!(warn.severity, Severity::Warn);
-
     let error = parse_log_line("web_app", "[ERROR] database timeout");
     assert_eq!(error.severity, Severity::Error);
-
     let plain = parse_log_line("web_app", "listening on port 8080");
     assert_eq!(plain.severity, Severity::Info);
     assert!(plain.timestamp.is_none());
@@ -205,5 +204,47 @@ fn file_log_provider_keeps_first_line_at_exact_tail_limit() -> Result<()> {
         Some("FIRST-LINE intact"),
         "a file at exactly the tail limit must not be treated as truncated"
     );
+    Ok(())
+}
+
+#[test]
+fn format_entry_includes_container_label() -> Result<()> {
+    let entry = parse_log_line("web_app", "nextcloud | 2026-01-01T00:00:00Z INFO started");
+    assert_eq!(entry.container.as_deref(), Some("nextcloud"));
+    assert!(format_entry(&entry, false).contains("nextcloud"));
+    Ok(())
+}
+
+#[test]
+fn sort_entries_orders_interleaved_containers_stably() -> Result<()> {
+    let mut entries = vec![
+        parse_log_line("web_app", "web_a | 2026-01-01T00:00:01Z INFO first"),
+        parse_log_line("web_app", "web_b | 2026-01-01T00:00:00Z earlier"),
+        parse_log_line("web_app", "web_c | 2026-01-01T00:00:01Z same-moment"),
+        parse_log_line("web_app", "web_d | plain line"),
+    ];
+    sort_entries(&mut entries);
+    let containers: Vec<_> = entries.into_iter().map(|e| e.container).collect();
+    // The untimed entry sorts first; timed entries keep arrival order on ties.
+    assert_eq!(containers[0].as_deref(), Some("web_d"));
+    assert_eq!(containers[1].as_deref(), Some("web_b"));
+    assert_eq!(containers[2].as_deref(), Some("web_a"));
+    assert_eq!(containers[3].as_deref(), Some("web_c"));
+    Ok(())
+}
+
+#[test]
+fn classifies_error_phrases_without_a_severity_label() -> Result<()> {
+    let defined = parse_log_line("web_app", "web-1 | Command \"upgrade\" is not defined.");
+    assert_eq!(defined.severity, Severity::Error);
+    let fatal = parse_log_line("web_app", "worker | fatal while migrating schema");
+    assert_eq!(fatal.severity, Severity::Error);
+    let exception = parse_log_line(
+        "web_app",
+        "2026-01-01T00:00:00Z Connection exception during sync",
+    );
+    assert_eq!(exception.severity, Severity::Error);
+    let plain = parse_log_line("web_app", "worker | listening on port 8080");
+    assert_eq!(plain.severity, Severity::Info);
     Ok(())
 }
