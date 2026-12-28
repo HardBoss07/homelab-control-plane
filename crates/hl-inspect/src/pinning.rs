@@ -22,4 +22,7 @@ pub use registry::{
     tags_request,
 };
 pub use resolver::{ImageResolver, ResolveError, ResolvedImage};
-pub use transport::{CurlTransport, HttpRequest, HttpResponse, RegistryTransport, TransportError};
+pub use transport::{
+    CurlTransport, HttpRequest, HttpResponse, RegistryTransport, TransportError,
+    parse_curl_response,
+};

@@ -63,7 +63,7 @@ impl ImageRef {
                 "'{reference}' has an invalid tag"
             )));
         }
-        let registry = registry_from_host(host.as_deref().unwrap_or("hub.docker.com"));
+        let registry = registry_from_host(host.unwrap_or("hub.docker.com"));
         let api_path = match registry {
             Registry::DockerHub => hub_api_path(repository),
             _ => repository.to_owned(),
@@ -97,7 +97,7 @@ impl ImageRef {
 }
 
 fn registry_from_host(host: &str) -> Registry {
-    match host {
+    match host.to_ascii_lowercase().as_str() {
         "ghcr.io" => Registry::Ghcr,
         "quay.io" => Registry::Quay,
         "codeberg.org" => Registry::Codeberg,
@@ -135,8 +135,7 @@ fn split_tag(name: &str) -> (&str, Option<&str>) {
 fn split_host(repo_text: &str) -> (Option<&str>, &str) {
     match repo_text.split_once('/') {
         Some((first, rest)) if !rest.is_empty() => {
-            let is_registry =
-                first.contains('.') || first.contains(':') || first == "localhost";
+            let is_registry = first.contains('.') || first.contains(':') || first == "localhost";
             if is_registry {
                 (Some(first), rest)
             } else {
@@ -148,16 +147,28 @@ fn split_host(repo_text: &str) -> (Option<&str>, &str) {
 }
 
 fn valid_path(repository: &str) -> bool {
-    repository.chars().all(|char| {
-        char.is_ascii_alphanumeric() || matches!(char, '.' | '_' | '-' | '/')
+    if repository.is_empty()
+        || repository.starts_with('/')
+        || repository.ends_with('/')
+        || repository.contains("//")
+    {
+        return false;
+    }
+    repository.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment != "."
+            && segment != ".."
+            && segment
+                .chars()
+                .all(|char| char.is_ascii_alphanumeric() || matches!(char, '.' | '_' | '-'))
     })
 }
 
 fn valid_tag(tag: &str) -> bool {
     !tag.is_empty()
-        && tag.chars().all(|char| {
-            char.is_ascii_alphanumeric() || matches!(char, '.' | '_' | '-')
-        })
+        && tag
+            .chars()
+            .all(|char| char.is_ascii_alphanumeric() || matches!(char, '.' | '_' | '-'))
 }
 
 fn valid_digest(digest: &str) -> bool {

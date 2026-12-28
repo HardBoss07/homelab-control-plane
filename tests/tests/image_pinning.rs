@@ -48,11 +48,30 @@ fn digest(char: char) -> String {
 fn semver_filter_rejects_rolling_prerelease_and_variant_tags() {
     let any = ImageTrack::any();
     for tag in [
-        "latest", "edge", "nightly", "dev", "main", "master", "canary", "rolling", "stable",
-        "1.2.3-alpha", "1.2.3-beta1", "1.2.3-rc2", "1.2.3-pre", "1.2.3-snapshot", "1.2.3-test",
-        "1.2.3-ubi9", "release", "3", "1.2.3-alpine",
+        "latest",
+        "edge",
+        "nightly",
+        "dev",
+        "main",
+        "master",
+        "canary",
+        "rolling",
+        "stable",
+        "1.2.3-alpha",
+        "1.2.3-beta1",
+        "1.2.3-rc2",
+        "1.2.3-pre",
+        "1.2.3-snapshot",
+        "1.2.3-test",
+        "1.2.3-ubi9",
+        "release",
+        "3",
+        "1.2.3-alpine",
     ] {
-        assert!(parse_candidate(tag, &any).is_none(), "tag {tag} must be rejected");
+        assert!(
+            parse_candidate(tag, &any).is_none(),
+            "tag {tag} must be rejected"
+        );
     }
     let alpine = ImageTrack::major(3).with_variant("alpine");
     assert!(parse_candidate("3.20.3-alpine", &alpine).is_some());
@@ -119,10 +138,7 @@ fn namespaced_hub_and_oci_registries_use_official_endpoints() -> Result<()> {
     );
     let forgejo_digest = digest('d');
     let mut forgejo_headers = BTreeMap::new();
-    forgejo_headers.insert(
-        "docker-content-digest".to_owned(),
-        forgejo_digest.clone(),
-    );
+    forgejo_headers.insert("docker-content-digest".to_owned(), forgejo_digest.clone());
     transport.insert(
         "https://codeberg.org/v2/forgejo/forgejo/manifests/9.0.1",
         Ok(HttpResponse {
@@ -160,15 +176,17 @@ fn namespaced_hub_and_oci_registries_use_official_endpoints() -> Result<()> {
 #[test]
 fn offline_and_rate_limited_responses_return_explicit_errors() {
     let mut transport = MockTransport::default();
-    let url =
-        "https://hub.docker.com/v2/repositories/library/alpine/tags?page_size=100&ordering=last_updated";
+    let url = "https://hub.docker.com/v2/repositories/library/alpine/tags?page_size=100&ordering=last_updated";
     transport.insert(url, Err(TransportError::Offline("network down".into())));
     let resolver = ImageResolver::new(&transport);
     let offline = resolver.resolve(&ImagePolicy::new("alpine", ImageTrack::major(3)));
-    match offline {
-        Err(ResolveError::Offline { detail, .. }) => assert!(detail.contains("network down")),
-        other => panic!("expected offline error, got {other:?}"),
-    }
+    assert!(
+        matches!(
+            &offline,
+            Err(ResolveError::Offline { detail, .. }) if detail.contains("network down")
+        ),
+        "expected offline error, got {offline:?}"
+    );
     transport.insert(
         url,
         Ok(HttpResponse {
@@ -224,3 +242,6 @@ fn preset_has_digest(resolution: &hl_inspect::pinning::PresetResolution) -> bool
 fn curl_transport_is_reusable_without_network_calls() {
     let _transport = CurlTransport;
 }
+
+#[path = "image_pinning/edge_cases.rs"]
+mod edge_cases;

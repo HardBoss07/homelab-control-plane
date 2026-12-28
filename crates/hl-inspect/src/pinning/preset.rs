@@ -26,7 +26,10 @@ pub struct PresetResolution {
 /// Returns the per-stack resolved image cache path under runtime.
 #[must_use]
 pub fn resolved_images_path(layout: &PathLayout, stack: &str) -> PathBuf {
-    layout.runtime_dir().join("images").join(format!("{stack}.toml"))
+    layout
+        .runtime_dir()
+        .join("images")
+        .join(format!("{stack}.toml"))
 }
 
 /// Loads cached resolved images for one stack; missing or invalid files
@@ -34,10 +37,14 @@ pub fn resolved_images_path(layout: &PathLayout, stack: &str) -> PathBuf {
 #[must_use]
 pub fn load_resolved_images(layout: &PathLayout, stack: &str) -> BTreeMap<String, String> {
     let path = resolved_images_path(layout, stack);
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = std::fs::read_to_string(&path) else {
         return BTreeMap::new();
     };
     let Ok(map) = toml::from_str::<BTreeMap<String, String>>(&text) else {
+        eprintln!(
+            "image pinning warning: ignoring corrupt resolved image cache {}",
+            path.display()
+        );
         return BTreeMap::new();
     };
     map
@@ -49,10 +56,14 @@ pub fn write_resolved_images(
     stack: &str,
     images: &BTreeMap<String, String>,
 ) -> InspectResult<()> {
-    if images.is_empty() {
-        return Ok(());
-    }
     let path = resolved_images_path(layout, stack);
+    if images.is_empty() {
+        return match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(source) => Err(InspectError::Io { path, source }),
+        };
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|source| InspectError::Io {
             path: parent.to_path_buf(),
@@ -93,10 +104,7 @@ pub fn preset_policies(preset: &Preset) -> Vec<(String, ImagePolicy)> {
 
 /// Resolves every tracked preset image, converting offline or rate-limit
 /// failures into explicit warnings and policy-only fallback references.
-pub fn resolve_preset<T: RegistryTransport>(
-    preset: &Preset,
-    transport: &T,
-) -> PresetResolution {
+pub fn resolve_preset<T: RegistryTransport>(preset: &Preset, transport: &T) -> PresetResolution {
     let resolver = ImageResolver::new(transport);
     let mut images = BTreeMap::new();
     let mut warnings = Vec::new();

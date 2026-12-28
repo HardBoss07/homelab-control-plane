@@ -39,6 +39,8 @@ pub trait RegistryTransport {
 pub struct CurlTransport;
 
 const CURL_TIMEOUT_SECS: &str = "20";
+const CURL_MAX_FILESIZE_BYTES: &str = "10485760";
+const DEFAULT_ACCEPT: &str = "application/json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json";
 
 impl RegistryTransport for CurlTransport {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
@@ -47,43 +49,85 @@ impl RegistryTransport for CurlTransport {
             "-sS",
             "-L",
             "-i",
+            "--proto",
+            "=https",
             "--max-time",
             CURL_TIMEOUT_SECS,
-            "-H",
-            "Accept: application/json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json",
+            "--max-filesize",
+            CURL_MAX_FILESIZE_BYTES,
         ]);
+        let mut accept_sent = false;
         for (name, value) in &request.headers {
+            if name.eq_ignore_ascii_case("accept") {
+                if accept_sent {
+                    continue;
+                }
+                accept_sent = true;
+            }
             command.arg("-H").arg(format!("{name}: {value}"));
         }
-        command.arg(&request.url);
-        let output = command.output().map_err(|error| {
-            TransportError::Offline(format!("failed to launch curl: {error}"))
-        })?;
+        if !accept_sent {
+            command.arg("-H").arg(format!("Accept: {DEFAULT_ACCEPT}"));
+        }
+        command.arg("--").arg(&request.url);
+        let output = command
+            .output()
+            .map_err(|error| TransportError::Offline(format!("failed to launch curl: {error}")))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            return Err(TransportError::Offline(if stderr.is_empty() {
-                format!("curl exited with status {:?}", output.status.code())
+            return Err(if output.status.code() == Some(63) {
+                TransportError::Failed("response exceeds maximum allowed size".into())
             } else {
-                stderr
-            }));
+                TransportError::Offline(if stderr.is_empty() {
+                    format!("curl exited with status {:?}", output.status.code())
+                } else {
+                    stderr
+                })
+            });
         }
         let text = String::from_utf8_lossy(&output.stdout);
         parse_curl_response(&text)
     }
 }
 
-fn parse_curl_response(text: &str) -> Result<HttpResponse, TransportError> {
+pub fn parse_curl_response(text: &str) -> Result<HttpResponse, TransportError> {
     let normalized = text.replace("\r\n", "\n");
-    let start = if normalized.starts_with("HTTP/") {
-        0
-    } else {
-        normalized
-            .rfind("\nHTTP/")
-            .map(|index| index + 1)
-            .ok_or_else(|| TransportError::Failed("response is missing HTTP status".into()))?
-    };
-    let tail = &normalized[start..];
-    let (header_part, body) = tail.split_once("\n\n").unwrap_or((tail, ""));
+    let mut remaining = normalized.as_str();
+    let mut final_status = None;
+    let mut final_headers = BTreeMap::new();
+    let mut body = "";
+    while starts_http_status_line(remaining) {
+        let (header_part, after) = remaining.split_once("\n\n").unwrap_or((remaining, ""));
+        let (status, headers) = parse_header_block(header_part)?;
+        final_status = Some(status);
+        final_headers = headers;
+        if starts_http_status_line(after) {
+            remaining = after;
+            continue;
+        }
+        body = after;
+        break;
+    }
+    let status = final_status
+        .ok_or_else(|| TransportError::Failed("response is missing HTTP status".into()))?;
+    Ok(HttpResponse {
+        status,
+        headers: final_headers,
+        body: body.to_owned(),
+    })
+}
+
+fn starts_http_status_line(text: &str) -> bool {
+    let first = text.lines().next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let version = parts.next().unwrap_or("");
+    let code = parts.next().unwrap_or("");
+    version.starts_with("HTTP/") && code.parse::<u16>().is_ok()
+}
+
+fn parse_header_block(
+    header_part: &str,
+) -> Result<(u16, BTreeMap<String, String>), TransportError> {
     let mut lines = header_part.lines();
     let status_line = lines
         .next()
@@ -99,9 +143,5 @@ fn parse_curl_response(text: &str) -> Result<HttpResponse, TransportError> {
             headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
         }
     }
-    Ok(HttpResponse {
-        status,
-        headers,
-        body: body.to_owned(),
-    })
+    Ok((status, headers))
 }

@@ -11,7 +11,7 @@ pub const ROLLING_TAGS: &[&str] = &[
 
 /// Tokens that mark a pre-release or non-default variant.
 pub const PRERELEASE_MARKERS: &[&str] = &[
-    "alpha", "beta", "rc", "pre", "snapshot", "test", "ubi",
+    "alpha", "beta", "dev", "rc", "pre", "snapshot", "test", "ubi",
 ];
 
 /// Preset track constraint: optional major line plus optional variant suffix.
@@ -145,8 +145,7 @@ pub fn highest_candidate(mut candidates: Vec<TagCandidate>) -> Option<TagCandida
 }
 
 fn compare_parts(left: &[u64], right: &[u64]) -> std::cmp::Ordering {
-    let width = left.len().max(right.len());
-    for index in 0..width {
+    for index in 0..3 {
         let left_value = left.get(index).copied().unwrap_or(0);
         let right_value = right.get(index).copied().unwrap_or(0);
         match left_value.cmp(&right_value) {
@@ -154,7 +153,23 @@ fn compare_parts(left: &[u64], right: &[u64]) -> std::cmp::Ordering {
             other => return other,
         }
     }
-    left.len().cmp(&right.len())
+    let left_build_date = left.len() > 3;
+    let right_build_date = right.len() > 3;
+    right_build_date
+        .cmp(&left_build_date)
+        .then_with(|| {
+            let width = left.len().max(right.len());
+            for index in 3..width {
+                let left_value = left.get(index).copied().unwrap_or(0);
+                let right_value = right.get(index).copied().unwrap_or(0);
+                match left_value.cmp(&right_value) {
+                    std::cmp::Ordering::Equal => continue,
+                    other => return other,
+                }
+            }
+            std::cmp::Ordering::Equal
+        })
+        .then_with(|| left.len().cmp(&right.len()))
 }
 
 fn contains_prerelease(suffix: &str) -> bool {
