@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -91,25 +92,25 @@ fn write_atomic_inner(
     }
 
     let tmp_path = temp_sibling_path(target);
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&tmp_path)
-        .map_err(|source| CoreError::Io {
-            path: tmp_path.clone(),
-            source,
-        })?;
-
-    if restrict_perms {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = fs::Permissions::from_mode(SECRET_FILE_MODE);
-        file.set_permissions(perms)
-            .map_err(|source| CoreError::Io {
-                path: tmp_path.clone(),
+    match fs::remove_file(&tmp_path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(source) => {
+            return Err(CoreError::Io {
+                path: tmp_path,
                 source,
-            })?;
+            });
+        }
     }
+    let mut options = OpenOptions::new();
+    options.create(true).write(true).truncate(true);
+    if restrict_perms {
+        options.mode(SECRET_FILE_MODE);
+    }
+    let mut file = options.open(&tmp_path).map_err(|source| CoreError::Io {
+        path: tmp_path.clone(),
+        source,
+    })?;
 
     // Hand the file to the service account before it becomes visible at the
     // final path, so a crash can never publish a root-owned file.

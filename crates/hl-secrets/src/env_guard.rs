@@ -1,10 +1,10 @@
-//! RAII guard that removes a stack scoped `.env` file when it goes out of scope.
+//! RAII guard that removes a stack scoped `.env` directory when it goes out of scope.
 
 use hl_core::PathLayout;
 
-use crate::env_writer::remove_stack_env;
+use crate::service_env::remove_stack_env;
 
-/// Unlinks the materialized stack `.env` file when this guard is dropped.
+/// Removes the materialized per-stack runtime env directory when dropped.
 ///
 /// Deploy and restore flows materialize scoped `.env` files under the runtime
 /// environment directory before Compose starts. Errors and cancellation must

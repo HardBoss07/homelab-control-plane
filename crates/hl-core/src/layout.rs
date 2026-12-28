@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 pub const SECRETS_DIR_MODE: u32 = 0o700;
 /// POSIX mode enforced on the runtime `.env` directory.
 pub const RUNTIME_ENV_DIR_MODE: u32 = 0o700;
+/// POSIX mode enforced on the wizard transaction directory.
+pub const TRANSACTIONS_DIR_MODE: u32 = 0o700;
+/// POSIX mode enforced on the event journal log directory.
+pub const LOGS_DIR_MODE: u32 = 0o700;
 /// Default RAM-backed directory for materialized runtime `.env` files.
 pub const DEFAULT_RUNTIME_ENV_DIR: &str = "/run/homelab-d/env";
 
@@ -45,10 +49,22 @@ impl PathLayout {
             .unwrap_or_else(|| PathBuf::from(DEFAULT_RUNTIME_ENV_DIR))
     }
 
-    /// Returns the materialized runtime `.env` file for one stack.
+    /// Returns the legacy shared runtime `.env` file for one stack.
     #[must_use]
     pub fn stack_env_file(&self, stack: &str) -> PathBuf {
         self.runtime_env_dir().join(format!("{stack}.env"))
+    }
+
+    /// Returns the per-stack directory holding materialized service `.env` files.
+    #[must_use]
+    pub fn stack_env_dir(&self, stack: &str) -> PathBuf {
+        self.runtime_env_dir().join(stack)
+    }
+
+    /// Returns the materialized runtime `.env` file for one stack service.
+    #[must_use]
+    pub fn service_env_file(&self, stack: &str, service: &str) -> PathBuf {
+        self.stack_env_dir(stack).join(format!("{service}.env"))
     }
 
     /// Creates the default production layout at `/srv/homelab`.

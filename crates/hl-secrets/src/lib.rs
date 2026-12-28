@@ -7,6 +7,7 @@ pub mod env_writer;
 pub mod error;
 pub mod redact;
 pub mod scoped;
+pub mod service_env;
 pub mod totp;
 pub mod vault;
 pub mod vault_model;
@@ -15,8 +16,11 @@ pub use bundle::{export_recovery_bundle, import_recovery_bundle};
 pub use doctor::{vault_check, vault_pass_detail};
 pub use env_guard::StackEnvGuard;
 pub use env_writer::{
-    escape_env_value, materialize_cf_dns_token, materialize_cf_dns_token_for_key,
-    materialize_stack_env, remove_stack_env, render_env_file, unescape_env_value,
+    escape_env_value, materialize_cf_dns_token, materialize_cf_dns_token_for_key, render_env_file,
+    unescape_env_value,
+};
+pub use service_env::{
+    materialize_stack_env, materialize_stack_service_envs, remove_stack_env,
 };
 pub use error::SecretsError;
 pub use redact::{REDACTED, Redactor};

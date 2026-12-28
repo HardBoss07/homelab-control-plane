@@ -1,5 +1,7 @@
 //! Append-only audit journal, chronological reads, and size-cap rotation.
 
+use std::os::unix::fs::PermissionsExt;
+
 use anyhow::Result;
 use hl_ipc::{AuditEvent, AuditKind, AuditLogger};
 use homelab_tests::TestEnv;
@@ -12,6 +14,32 @@ fn event(timestamp: u64, kind: AuditKind, detail: &str) -> AuditEvent {
         actor: Some("hl-cli".to_owned()),
         detail: detail.to_owned(),
     }
+}
+
+fn mode(path: &std::path::Path) -> Result<u32> {
+    Ok(std::fs::metadata(path)?.permissions().mode() & 0o777)
+}
+
+#[test]
+fn audit_append_creates_private_journal_directory_and_file() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let logs = layout.logs_dir();
+    if logs.exists() {
+        std::fs::remove_dir_all(&logs)?;
+    }
+    let logger = AuditLogger::for_layout(layout);
+    logger.append(&event(10, AuditKind::Auth, "login succeeded"))?;
+    assert_eq!(mode(&logs)?, 0o700, "journal directory must be 0700");
+    assert_eq!(mode(logger.path())?, 0o600, "journal file must be 0600");
+
+    std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::set_permissions(logger.path(), std::fs::Permissions::from_mode(0o644))?;
+    logger.append(&event(20, AuditKind::Apply, "apply started"))?;
+    assert_eq!(mode(&logs)?, 0o700, "append must tighten the directory");
+    assert_eq!(mode(logger.path())?, 0o600, "append must tighten the file");
+    assert_eq!(logger.read_all()?.len(), 2);
+    Ok(())
 }
 
 #[test]
