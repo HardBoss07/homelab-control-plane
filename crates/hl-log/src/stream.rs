@@ -8,7 +8,7 @@ use std::thread;
 use hl_core::rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
 
 use crate::error::{LogError, LogResult};
-use crate::filter::{LogFilter, format_entry, parse_log_line};
+use crate::filter::{LogEntry, LogFilter, format_entry, parse_log_line, sort_entries};
 
 /// Maximum number of stderr bytes retained for error context.
 pub const STDERR_TAIL_LIMIT: usize = ROLLING_TAIL_LIMIT_BYTES;
@@ -150,6 +150,7 @@ where
 {
     let mut reader = BufReader::new(reader);
     let mut buffer = Vec::with_capacity(1024);
+    let mut entries = Vec::new();
     loop {
         buffer.clear();
         let read = reader
@@ -159,12 +160,41 @@ where
                 source,
             })?;
         if read == 0 {
-            return Ok(());
+            break;
         }
         let text = String::from_utf8_lossy(&buffer);
         let line = text.trim_end_matches(['\r', '\n']);
-        write_filtered(output, stack, line, filter, color, follow)?;
+        if follow {
+            write_filtered(output, stack, line, filter, color, true)?;
+        } else {
+            let entry = parse_log_line(stack, line);
+            if filter.matches(&entry) {
+                entries.push(entry);
+            }
+        }
     }
+    if !follow {
+        // Interleaved containers arrive in arrival order; sorting by
+        // timestamp lets a multi-container stack read chronologically.
+        sort_entries(&mut entries);
+        write_entries(output, &entries, color)?;
+    }
+    Ok(())
+}
+
+fn write_entries<W>(output: &Mutex<W>, entries: &[LogEntry], color: bool) -> LogResult<()>
+where
+    W: Write,
+{
+    let mut writer = output.lock().map_err(|_| LogError::Poisoned)?;
+    for entry in entries {
+        writer
+            .write_all(format_entry(entry, color).as_bytes())
+            .map_err(LogError::Output)?;
+        writer.write_all(b"\n").map_err(LogError::Output)?;
+    }
+    writer.flush().map_err(LogError::Output)?;
+    Ok(())
 }
 
 fn write_filtered<W>(
