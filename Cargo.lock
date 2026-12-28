@@ -1378,6 +1378,7 @@ dependencies = [
  "hl-core",
  "rand 0.9.5",
  "serde",
+ "serde_json",
  "serde_yaml_ng",
  "thiserror 2.0.24",
  "toml 0.8.23",
@@ -1567,6 +1568,8 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "tower",
+ "tracing",
+ "tracing-subscriber",
  "zeroize",
 ]
 

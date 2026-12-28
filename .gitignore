@@ -31,3 +31,5 @@ graphify-out/cache/
 run-prompts.ps1
 run-prompts.sh
 setup-harness.ps1
+MANUAL_OPS.md
+*.log
