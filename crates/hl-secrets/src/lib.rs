@@ -19,12 +19,10 @@ pub use env_writer::{
     escape_env_value, materialize_cf_dns_token, materialize_cf_dns_token_for_key, render_env_file,
     unescape_env_value,
 };
-pub use service_env::{
-    materialize_stack_env, materialize_stack_service_envs, remove_stack_env,
-};
 pub use error::SecretsError;
 pub use redact::{REDACTED, Redactor};
 pub use scoped::{identity_path, load_identity, with_admin_secret, with_stack_secret, with_vault};
+pub use service_env::{materialize_stack_env, materialize_stack_service_envs, remove_stack_env};
 pub use totp::{
     TOTP_ACCOUNT, TOTP_ISSUER, TOTP_MAX_ATTEMPTS, TOTP_SEED_BYTES, TotpGuard, TotpSeed,
     canonical_totp_issuer, load_totp, store_totp,
