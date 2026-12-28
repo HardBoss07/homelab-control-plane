@@ -39,7 +39,7 @@ async fn deploy_materializes_scoped_env_from_vault_before_deploying() -> Result<
         .ok_or_else(|| anyhow!("deployer did not observe runtime env for web_app"))?;
     assert_eq!(observed, "DATABASE_URL=postgres://user:pass@db/app\n");
 
-    let env_path = env.layout().runtime_env_dir().join("web_app.env");
+    let env_path = env.layout().stack_env_dir("web_app");
     assert!(
         !env_path.exists(),
         "the deploy guard must unlink the scoped .env when deploy_stack returns"

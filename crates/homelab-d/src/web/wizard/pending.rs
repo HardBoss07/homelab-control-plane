@@ -8,7 +8,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hl_core::PathLayout;
 use hl_wizard::WizardEngine;
-use hl_wizard::WizardStep;
 use hl_wizard::journal::PendingTransaction;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,9 +27,12 @@ pub struct ResumeRequest {
 /// journal scan also returns the session the operator is running right now,
 /// so the in-memory map supplies the `active` marker.
 pub(crate) async fn pending(State(state): State<Arc<WebState>>) -> Result<Json<Value>, ApiError> {
-    let pending = list_pending(state.layout()).await?;
-    let mut guard = state.wizards.lock().await;
     let now = now_unix();
+    let active_ids = {
+        let mut guard = state.wizards.lock().await;
+        guard.active_ids(now)
+    };
+    let pending = list_pending(state.layout(), now, active_ids).await?;
     let entries: Vec<Value> = pending
         .iter()
         .map(|entry| {
@@ -38,9 +40,6 @@ pub(crate) async fn pending(State(state): State<Arc<WebState>>) -> Result<Json<V
                 "id": entry.session.id,
                 "created_at": entry.session.created_at,
                 "next_step": entry.session.next_step,
-                "flow": entry.session.flow_label(),
-                "active": guard.contains(&entry.session.id, now),
-                "label": entry.session.current_step().map(WizardStep::label),
             })
         })
         .collect();
@@ -67,7 +66,7 @@ pub(crate) async fn resume(
             format!("wizard session '{id}' is already active"),
         ));
     }
-    let pending = list_pending(state.layout()).await?;
+    let pending = list_pending(state.layout(), now_unix(), Vec::new()).await?;
     let entry = pending
         .iter()
         .find(|entry| entry.session.id == id)
@@ -129,7 +128,7 @@ pub(crate) async fn discard_pending(
             format!("wizard session '{id}' is active; abort it instead of discarding"),
         ));
     }
-    let pending = list_pending(state.layout()).await?;
+    let pending = list_pending(state.layout(), now_unix(), Vec::new()).await?;
     let entry = pending
         .iter()
         .find(|entry| entry.session.id == id)
@@ -156,11 +155,19 @@ fn is_safe_session_id(id: &str) -> bool {
         })
 }
 
-/// Reads the pending-transaction journal without blocking the runtime.
-async fn list_pending(layout: &PathLayout) -> Result<Vec<PendingTransaction>, ApiError> {
+/// Prunes expired journals and reads the remaining ones without blocking the runtime.
+async fn list_pending(
+    layout: &PathLayout,
+    now: u64,
+    active_ids: Vec<String>,
+) -> Result<Vec<PendingTransaction>, ApiError> {
     let layout = layout.clone();
-    tokio::task::spawn_blocking(move || hl_wizard::journal::list_pending_transactions(&layout))
-        .await
-        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
-        .map_err(ApiError::from)
+    let active: std::collections::BTreeSet<String> = active_ids.into_iter().collect();
+    tokio::task::spawn_blocking(move || {
+        hl_wizard::journal::prune_expired_transactions_except(&layout, now, &active)?;
+        hl_wizard::journal::list_pending_transactions(&layout)
+    })
+    .await
+    .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+    .map_err(ApiError::from)
 }

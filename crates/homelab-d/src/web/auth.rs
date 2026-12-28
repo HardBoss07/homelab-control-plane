@@ -19,9 +19,10 @@ use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 
 use super::{
-    AUTH_FAILURE_DELAY_MS, ApiError, WebState, auth_state::AuthDecision, csrf, guard::bearer,
-    session_cookie,
+    AUTH_FAILURE_DELAY_MS, ApiError, WebState, actor_header, auth_state::AuthDecision, csrf,
+    guard::bearer, session_cookie,
 };
+use crate::audit::{AuditEvent, AuditKind};
 use crate::clock::now_unix;
 
 /// Exchanges the configured bearer token for a hardened session cookie.
@@ -36,6 +37,7 @@ pub(super) async fn login(State(state): State<Arc<WebState>>, request: Request) 
     if csrf::rejects_cookie_mutation(request.method(), request.headers()) {
         return ApiError::forbidden("cross-origin login request rejected").into_response();
     }
+    let actor = actor_header(request.headers());
     let now = now_unix();
     let provided = bearer(&request);
     let expected = state.token.as_bytes();
@@ -48,15 +50,19 @@ pub(super) async fn login(State(state): State<Arc<WebState>>, request: Request) 
         .record_attempt(token_ok, now, state.layout())
         .await
     {
-        AuthDecision::TooManyRequests => ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many failed login attempts; retry later",
-        )
-        .into_response(),
+        AuthDecision::TooManyRequests => {
+            audit_auth(&state, &actor, "login failed: rate limited");
+            ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too many failed login attempts; retry later",
+            )
+            .into_response()
+        }
         AuthDecision::Unauthorized => {
             // Pace every failure so brute force stays slow even when the
             // persisted state file is missing.
             tokio::time::sleep(Duration::from_millis(AUTH_FAILURE_DELAY_MS)).await;
+            audit_auth(&state, &actor, "login failed: missing or invalid API token");
             ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
         }
         AuthDecision::Allowed => {
@@ -81,6 +87,7 @@ pub(super) async fn login(State(state): State<Arc<WebState>>, request: Request) 
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            audit_auth(&state, &actor, "login succeeded");
             response
         }
     }
@@ -119,6 +126,7 @@ pub(super) async fn logout(State(state): State<Arc<WebState>>, request: Request)
     if csrf::rejects_cookie_mutation(request.method(), request.headers()) {
         return ApiError::forbidden("cross-origin logout request rejected").into_response();
     }
+    let actor = actor_header(request.headers());
     let now = now_unix();
     let revoked = match session_cookie::session_cookie_token(request.headers()) {
         Some(token) => {
@@ -128,6 +136,12 @@ pub(super) async fn logout(State(state): State<Arc<WebState>>, request: Request)
         }
         None => false,
     };
+    let detail = if revoked {
+        "logout revoked active session"
+    } else {
+        "logout with no active session"
+    };
+    audit_auth(&state, &actor, detail);
     let mut response = Json(json!({
         "logged_out": true,
         "revoked": revoked,
@@ -154,4 +168,11 @@ pub(super) fn is_https(request: &Request) -> bool {
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("https"))
+}
+
+fn audit_auth(state: &WebState, actor: &str, detail: &str) {
+    let event = AuditEvent::new(AuditKind::Auth, None, detail).with_actor(actor);
+    if let Err(error) = state.context.audit().append(&event) {
+        tracing::error!(%error, "failed to persist auth journal event");
+    }
 }

@@ -115,7 +115,10 @@ async fn stacks_report_clean_backup_hook_fields() -> Result<()> {
     // A preset-only stack exposes the catalog hook for the UI to offer.
     let preset = by_name("media")?;
     assert!(preset["backup_hook"].is_null());
-    assert_eq!(preset["preset_backup_hook"], "pg_dump -U immich immich");
+    assert_eq!(
+        preset["preset_backup_hook"],
+        "PGPASSWORD=\"$POSTGRES_PASSWORD\" pg_dump -U immich immich"
+    );
     assert_eq!(preset["backup_hook_state"], "preset");
     Ok(())
 }

@@ -16,6 +16,7 @@ mod plan;
 mod presets;
 mod query;
 mod redact;
+mod request_log;
 mod restore;
 mod rollback;
 mod router;
@@ -32,6 +33,7 @@ mod wizard;
 
 pub(crate) use api_error::ApiError;
 pub use health::loopback_router as health_router;
+pub use request_log::log_http_requests;
 pub use router::build as router;
 pub use structured::structured_errors;
 
@@ -64,6 +66,7 @@ pub struct WebState {
     pub(crate) admin_secrets: Mutex<sessions::AdminSecrets>,
     pub(crate) totp_guard: TotpGuard,
     pub(crate) vault_lock: Mutex<()>,
+    pub(crate) apply_jobs: Arc<apply::ApplyJobManager>,
     auth_failures: AuthFailureStore,
     /// Bounded in-memory store of opaque cookie session tokens.
     pub(crate) auth_sessions: Mutex<session_store::SessionStore>,
@@ -110,6 +113,7 @@ impl WebState {
             admin_secrets: Mutex::new(sessions::AdminSecrets::default()),
             totp_guard,
             vault_lock: Mutex::new(()),
+            apply_jobs: Arc::new(apply::ApplyJobManager::new()),
             auth_failures,
             auth_sessions: Mutex::new(session_store::SessionStore::default()),
         }

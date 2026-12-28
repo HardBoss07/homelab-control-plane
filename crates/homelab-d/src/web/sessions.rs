@@ -66,6 +66,12 @@ impl WizardSessions {
         })
     }
 
+    /// Returns live session ids after evicting expired entries.
+    pub fn active_ids(&mut self, now: u64) -> Vec<String> {
+        self.evict(now);
+        self.entries.keys().cloned().collect()
+    }
+
     /// Removes and returns a session.
     pub fn remove(&mut self, id: &str) -> Option<WizardEngine> {
         self.entries.remove(id).map(|stored| stored.engine)

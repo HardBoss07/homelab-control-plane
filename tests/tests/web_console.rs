@@ -8,6 +8,8 @@ mod admin_credentials;
 mod admin_credentials_restic;
 #[path = "web_console/apply.rs"]
 mod apply;
+#[path = "web_console/apply_sse.rs"]
+mod apply_sse;
 #[path = "web_console/auth_concurrency.rs"]
 mod auth_concurrency;
 #[path = "web_console/auth_persistence.rs"]
@@ -30,6 +32,8 @@ mod error_codes;
 mod error_mapping;
 #[path = "web_console/journal.rs"]
 mod journal;
+#[path = "web_console/journal_lifecycle.rs"]
+mod journal_lifecycle;
 #[path = "web_console/lifecycle.rs"]
 mod lifecycle;
 #[path = "web_console/log_hardening.rs"]
@@ -54,6 +58,8 @@ mod pending_discard;
 mod plan;
 #[path = "web_console/refresh_guards.rs"]
 mod refresh_guards;
+#[path = "web_console/request_log.rs"]
+mod request_log;
 #[path = "web_console/restore.rs"]
 mod restore;
 #[path = "web_console/rollback.rs"]

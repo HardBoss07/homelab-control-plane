@@ -51,7 +51,7 @@ impl StackDeployer for EnvProbeDeployer {
         stack_name: &str,
         stack: &StackConfig,
     ) -> DaemonResult<DeployOutcome> {
-        let env_path = layout.runtime_env_dir().join(format!("{stack_name}.env"));
+        let env_path = layout.service_env_file(stack_name, "web");
         if let Ok(mut observed) = self.observed.lock() {
             *observed = std::fs::read_to_string(&env_path).ok();
         }

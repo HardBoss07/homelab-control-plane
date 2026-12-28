@@ -45,7 +45,8 @@ pub(super) fn render_stack(
         .filter(|key| available.is_some_and(|values| values.contains_key(key.as_str())))
         .cloned()
         .collect();
-    hl_secrets::materialize_stack_env(layout, name, vault, &keys)?;
+    let plan = hl_inspect::stack_env_plan(layout, name, stack, &keys);
+    hl_secrets::materialize_stack_service_envs(layout, name, vault, &plan)?;
     let _guard = StackEnvGuard::new(layout.clone(), name.to_owned());
     Ok(name.to_owned())
 }
