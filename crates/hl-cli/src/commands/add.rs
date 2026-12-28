@@ -38,6 +38,9 @@ pub fn ensure_not_root(
 }
 
 /// Runs the guided stack onboarding flow and commits the stack to the manifest and vault.
+///
+/// The Cloudflare ingress sync runs once inside `hl-cli apply`, not here, so
+/// committed stacks sync exactly once at the canonical apply step.
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     read_manifest(layout).context("initialize the node before adding a stack")?;
     let identity = load_identity(layout)?;
@@ -46,12 +49,10 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     if let Some(session) = crate::commands::session::offer_resume(layout, prompt)? {
         let mut engine = WizardEngine::resume(layout.clone(), &session.path)?;
         wizard::drive(&mut engine, layout, prompt, Some(&vault), false).await?;
-        engine.commit(&identity)?;
-        // Re-read the committed manifest and vault so the ingress sync below
-        // reflects the stack that was just written to disk.
-        let manifest = read_manifest(layout)?;
-        let vault = load_vault_optional(layout)?;
-        crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, true).await?;
+        let report = engine.commit(&identity)?;
+        for warning in &report.warnings {
+            prompt.message(warning)?;
+        }
         prompt.message(&format!(
             "Resumed and committed the '{}' stack.",
             engine.session().flow_label()
@@ -62,12 +63,10 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let mut engine =
         WizardEngine::start_add_stack(layout.clone(), new_session_id("add"), now_unix())?;
     wizard::drive(&mut engine, layout, prompt, Some(&vault), false).await?;
-    engine.commit(&identity)?;
-    // Re-read the committed manifest and vault so the ingress sync below
-    // reflects the stack that was just written to disk.
-    let manifest = read_manifest(layout)?;
-    let vault = load_vault_optional(layout)?;
-    crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, true).await?;
+    let report = engine.commit(&identity)?;
+    for warning in &report.warnings {
+        prompt.message(warning)?;
+    }
     prompt.message("Stack committed to homelab.toml and the encrypted vault.")?;
     offer_apply(layout, prompt).await
 }

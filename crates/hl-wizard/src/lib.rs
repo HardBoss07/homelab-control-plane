@@ -13,7 +13,7 @@ pub mod source;
 pub mod steps;
 mod temp_secrets;
 
-pub use commit::commit_session;
+pub use commit::{CommitReport, commit_session};
 pub use data::{AddStackData, FlowData, NodeInitData, SecretValues, wrap_secrets};
 pub use engine::WizardEngine;
 pub use error::{WizardError, WizardResult};
@@ -26,8 +26,7 @@ pub use gates::{
 pub use journal::{
     PendingTransaction, WIZARD_TRANSACTION_TTL_SECS, delete_session_journal, discard_transaction,
     journal_path, list_pending_transactions, prune_expired_transactions,
-    prune_expired_transactions_except, resume_transaction,
-    save_session,
+    prune_expired_transactions_except, resume_transaction, save_session,
 };
 pub use session::WizardSession;
 pub use source::{ensure_git_checkout, inspected};

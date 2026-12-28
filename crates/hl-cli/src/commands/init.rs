@@ -39,7 +39,10 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         let identity = ensure_identity(layout, prompt, true)?;
         let mut engine = WizardEngine::resume(layout.clone(), &transaction.path)?;
         wizard::drive(&mut engine, layout, prompt, None, false).await?;
-        engine.commit(&identity)?;
+        let report = engine.commit(&identity)?;
+        for warning in &report.warnings {
+            prompt.message(warning)?;
+        }
         return finish(layout, &identity, prompt).await;
     }
 
@@ -59,7 +62,10 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let identity = ensure_identity(layout, prompt, false)?;
     let mut engine = WizardEngine::start_init(layout.clone(), new_session_id("init"), now_unix())?;
     wizard::drive(&mut engine, layout, prompt, None, false).await?;
-    engine.commit(&identity)?;
+    let report = engine.commit(&identity)?;
+    for warning in &report.warnings {
+        prompt.message(warning)?;
+    }
     finish(layout, &identity, prompt).await
 }
 
