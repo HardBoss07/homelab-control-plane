@@ -2,18 +2,9 @@
 
 use crate::headers::{ETAG_LEN, etag_bytes};
 
-/// Embedded console document, assembled from the index.html partials. It has
-/// no build step and no external dependencies.
-pub const INDEX_HTML: &str = concat!(
-    include_str!("ui/index-head.html"),
-    include_str!("ui/index-body-top.html"),
-    include_str!("ui/index-panels-a.html"),
-    include_str!("ui/index-panels-a2.html"),
-    include_str!("ui/index-panels-b.html"),
-    include_str!("ui/index-panels-c.html"),
-    include_str!("ui/index-scripts.html"),
-    include_str!("ui/index-tail.html"),
-);
+/// Embedded console document. It has no build step and no external
+/// dependencies.
+pub const INDEX_HTML: &str = include_str!("ui/index.html");
 /// Console base stylesheet: page skeleton, headings, and form controls.
 pub const STYLES_CSS: &str = include_str!("ui/styles.css");
 /// Console component stylesheet: tables, toasts, modal, cards, and badges.
@@ -92,6 +83,10 @@ pub const AUTH_SCRUB_JS: &str = include_str!("ui/auth-scrub.js");
 pub const AUTH_JS: &str = include_str!("ui/auth.js");
 /// Console entry point that wires the panel modules together.
 pub const APP_JS: &str = include_str!("ui/app.js");
+/// Client-side preset password generator for the onboarding wizard: the
+/// same safe alphabet and length bounds as the server, drawn from
+/// crypto.getRandomValues(). Loads before WIZARD_FORM_JS.
+pub const WIZARD_PASSWORD_JS: &str = include_str!("ui/wizard-password.js");
 /// Guided wizard step fields, special-case blocks, and the tunnel selector.
 pub const WIZARD_FORM_JS: &str = include_str!("ui/wizard-form.js");
 /// Special-case step renderers for TOTP, master key, and admin credentials.
@@ -162,6 +157,7 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/auth-scrub.js", JS, AUTH_SCRUB_JS),
     entry("/auth.js", JS, AUTH_JS),
     entry("/app.js", JS, APP_JS),
+    entry("/wizard-password.js", JS, WIZARD_PASSWORD_JS),
     entry("/wizard-form.js", JS, WIZARD_FORM_JS),
     entry("/wizard-special.js", JS, WIZARD_SPECIAL_JS),
     entry("/wizard-source.js", JS, WIZARD_SOURCE_JS),
