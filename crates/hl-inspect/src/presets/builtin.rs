@@ -33,7 +33,9 @@ pub fn builtin_presets() -> Vec<Preset> {
                 ),
             ],
             env_templates: nextcloud_env_templates(),
-            backup_hook: Some("MYSQL_PWD=\"$MYSQL_PASSWORD\" mariadb-dump -u nextcloud nextcloud".into()),
+            backup_hook: Some(
+                "MYSQL_PWD=\"$MYSQL_PASSWORD\" mariadb-dump -u nextcloud nextcloud".into(),
+            ),
             recommended_exposure: Some(Exposure::Public),
             secrets: secrets::nextcloud_secrets(),
         },

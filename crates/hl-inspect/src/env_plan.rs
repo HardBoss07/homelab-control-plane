@@ -4,12 +4,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use hl_core::{PathLayout, SourceType, StackConfig};
 
+use crate::compose_parser::{find_compose_file, parse_compose_file};
 use crate::model::DatabaseEngine;
 use crate::presets::{Preset, find_preset};
 
-/// Returns the sorted Compose services rendered for a stack.
+/// Returns every sorted service rendered for a stack.
+///
+/// Routes and volume mappings name the user-visible services, while Compose
+/// files and preset metadata can add companion, worker, or cron services that
+/// never appear in routes or volumes. Those companions are included so each
+/// service receives a scoped `.env` file and backup hooks can find them.
 #[must_use]
-pub fn stack_services(stack_name: &str, stack: &StackConfig) -> Vec<String> {
+pub fn stack_services(layout: &PathLayout, stack_name: &str, stack: &StackConfig) -> Vec<String> {
     let mut services = BTreeSet::new();
     for route in &stack.routes {
         if !route.service.trim().is_empty() {
@@ -19,6 +25,25 @@ pub fn stack_services(stack_name: &str, stack: &StackConfig) -> Vec<String> {
     for volume in &stack.volumes {
         if !volume.container_service.trim().is_empty() {
             services.insert(volume.container_service.clone());
+        }
+    }
+    if let Some(compose) = find_compose_file(&layout.stack_source_dir(stack_name))
+        && let Ok(inspected) = parse_compose_file(&compose)
+    {
+        for service in inspected.services {
+            if !service.name.trim().is_empty() {
+                services.insert(service.name);
+            }
+        }
+    }
+    if stack.source_type == SourceType::Preset
+        && let Some(name) = stack.preset.as_deref()
+        && let Ok(Some(preset)) = find_preset(&layout.presets_dir(), name)
+    {
+        for service in preset.to_inspected_source().services {
+            if !service.name.trim().is_empty() {
+                services.insert(service.name);
+            }
         }
     }
     if services.is_empty() {
@@ -67,9 +92,11 @@ pub fn stack_env_plan(
     stack: &StackConfig,
     keys: &[String],
 ) -> BTreeMap<String, Vec<String>> {
-    let services = stack_services(stack_name, stack);
-    let mut plan: BTreeMap<String, Vec<String>> =
-        services.iter().map(|service| (service.clone(), Vec::new())).collect();
+    let services = stack_services(layout, stack_name, stack);
+    let mut plan: BTreeMap<String, Vec<String>> = services
+        .iter()
+        .map(|service| (service.clone(), Vec::new()))
+        .collect();
     let preset = if stack.source_type == SourceType::Preset {
         stack
             .preset
@@ -89,10 +116,10 @@ pub fn stack_env_plan(
     let primary = primary_service(&preset, stack_name, stack, &services);
     for service in &services {
         for key in keys {
-            if service_receives_key(&preset, &primary, service, key) {
-                if let Some(entry) = plan.get_mut(service) {
-                    entry.push(key.clone());
-                }
+            if service_receives_key(&preset, &primary, service, key)
+                && let Some(entry) = plan.get_mut(service)
+            {
+                entry.push(key.clone());
             }
         }
     }
@@ -129,14 +156,20 @@ fn primary_service(
 fn service_receives_key(preset: &Preset, primary: &str, service: &str, key: &str) -> bool {
     let engine = service_engine(preset, service);
     if matches!(key, "MYSQL_ROOT_PASSWORD" | "MARIADB_ROOT_PASSWORD") {
-        return matches!(engine, Some(DatabaseEngine::Mariadb | DatabaseEngine::Mysql));
+        return matches!(
+            engine,
+            Some(DatabaseEngine::Mariadb | DatabaseEngine::Mysql)
+        );
     }
     if matches!(key, "POSTGRES_PASSWORD" | "POSTGRES_PASSWORD_FILE") {
         return matches!(engine, Some(DatabaseEngine::Postgres));
     }
     if matches!(key, "MYSQL_PASSWORD" | "MARIADB_PASSWORD") {
         return service == primary
-            || matches!(engine, Some(DatabaseEngine::Mariadb | DatabaseEngine::Mysql));
+            || matches!(
+                engine,
+                Some(DatabaseEngine::Mariadb | DatabaseEngine::Mysql)
+            );
     }
     service == primary
 }
