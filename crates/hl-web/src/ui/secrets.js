@@ -7,6 +7,12 @@
 (function () {
   const SCOPES = ["admin", "stack"];
   const KEY_HELPER_PLACEHOLDER = "select a key to fill the Key field";
+  // Example key names for the rotate Key placeholder: the admin vault holds
+  // global service passwords, stack scope holds per-service keys.
+  const ROTATE_KEY_EXAMPLES = {
+    admin: "NEXTCLOUD_ADMIN_PASSWORD",
+    stack: "APP_API_KEY",
+  };
 
   window.hlSecrets = function (hl) {
     hl = hl || window.hlCore;
@@ -45,6 +51,8 @@
     document
       .getElementById("secret-rotate-stack")
       .addEventListener("change", () => refreshKeyHelper());
+    // The rotate Key placeholder follows the chosen scope from first render.
+    refreshRotatePlaceholder();
     hl.registerRefresher("secrets", refreshAll);
 
     async function refreshAll() {
@@ -125,6 +133,14 @@
       return (entry && entry.keys) || [];
     }
 
+    // Scope-aware example key for the rotate Key placeholder: the example
+    // follows the selected scope so it always matches the vault layout.
+    function refreshRotatePlaceholder() {
+      const keyInput = document.getElementById("secret-rotate-key");
+      const scope = document.getElementById("secret-rotate-scope").value;
+      keyInput.placeholder = ROTATE_KEY_EXAMPLES[scope] || "APP_API_KEY";
+    }
+
     // Show the stack picker only for stack scope and the TOTP field only for
     // admin scope, matching the server gate that only admin mutations need a
     // second factor. The rotate key helper follows the scope switch.
@@ -134,7 +150,10 @@
       stackWrap.classList.toggle("hidden", scope !== "stack");
       const codeWrap = document.getElementById(prefix + "-code-wrap");
       codeWrap.classList.toggle("hidden", scope !== "admin");
-      if (prefix === "secret-rotate") refreshKeyHelper();
+      if (prefix === "secret-rotate") {
+        refreshKeyHelper();
+        refreshRotatePlaceholder();
+      }
     }
 
     function collectBody(prefix, isRotate) {

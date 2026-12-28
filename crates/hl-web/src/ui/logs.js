@@ -6,6 +6,7 @@
 (function () {
   const LOGS_INITIAL_TEXT = "No log lines loaded.";
   const LOGS_EMPTY_TEXT = "No matching log lines.";
+  const SERVICE_UNAVAILABLE_TEXT = "Service list unavailable.";
   const SSE_DATA_PREFIX = "data:";
   const SSE_EVENT_SEPARATOR = "\n\n";
 
@@ -89,7 +90,8 @@
             if (!data) continue;
             if (
               output.textContent === LOGS_INITIAL_TEXT ||
-              output.textContent === LOGS_EMPTY_TEXT
+              output.textContent === LOGS_EMPTY_TEXT ||
+              output.textContent === SERVICE_UNAVAILABLE_TEXT
             )
               output.textContent = data;
             else output.textContent += "\n" + data;

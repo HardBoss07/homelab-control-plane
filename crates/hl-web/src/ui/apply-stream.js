@@ -43,6 +43,9 @@
         method: "POST",
         body: JSON.stringify(body || {}),
       });
+      if (!value || typeof value.events_url !== "string" || value.events_url === "") {
+        throw new Error("apply response is missing events_url");
+      }
       eventsUrl = value.events_url;
     } catch (error) {
       // A 409 carries the active job id: follow the in-flight job
@@ -85,9 +88,10 @@
         } catch (error) {
           return;
         }
-        if (event.event === "completed") {
+        drops = 0;
+        if (event.type === "completed") {
           finish({ outcome: "completed", result: data.result || {} });
-        } else if (event.event === "failed") {
+        } else if (event.type === "failed") {
           finish({
             outcome: "failed",
             error: data.error || data.detail || "apply job failed",

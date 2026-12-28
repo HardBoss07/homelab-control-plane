@@ -1,7 +1,8 @@
 // Guided wizard special-case renderers: the TOTP enrollment, master key
 // backup, and admin credentials steps display generated secrets as
 // sanitized text blocks instead of raw step JSON. The backup-hook step
-// offers the selected preset's recommended hook as a one-click fill.
+// offers the selected preset's recommended hook as a one-click fill. The
+// scoped-secrets step renders one labeled input per preset secret spec.
 
 (function () {
   function para(fields, text) {
@@ -89,12 +90,50 @@
     fields.appendChild(fillButton);
   }
 
+  // Preset sources replace the raw scoped-secrets textarea with one labeled
+  // input per preset secret spec: masked secrets, visible settings, required
+  // markers, editable defaults, and inline Generate buttons backed by the
+  // client-side password helper. Non-preset sources keep the textarea spec.
+  function renderScopedSecrets(fields) {
+    // Stale banners from earlier steps live in the section rather than the
+    // fields container, so they survive re-renders until cleared here.
+    window.hlWizardApi.clearStepErrors();
+    const preset = window.hlWizardSource.presetEntry(
+      window.hlWizardState.presetName,
+    );
+    if (!preset) return;
+    const hl = window.hlCore;
+    for (const spec of preset.secrets || []) {
+      const wrapper = hl.el("div", "field");
+      const label = hl.el("label", "", spec.label);
+      wrapper.appendChild(label);
+      if (spec.required) label.appendChild(hl.el("span", "req", "*"));
+      const input = hl.el("input");
+      input.type = spec.masked === false ? "text" : "password";
+      input.dataset.name = spec.env_key;
+      if (spec.default_value) input.value = spec.default_value;
+      wrapper.appendChild(input);
+      if (spec.description)
+        wrapper.appendChild(hl.el("div", "hint", spec.description));
+      if (spec.generatable) {
+        const button = hl.el("button", "", "Generate");
+        button.type = "button";
+        button.addEventListener("click", () => {
+          input.value = window.hlWizardPassword.generate();
+        });
+        wrapper.appendChild(button);
+      }
+      fields.appendChild(wrapper);
+    }
+  }
+
   window.hlWizardSpecial = {
     renderers: {
       "totp-enrollment": renderTotpEnrollment,
       "master-key-backup": renderMasterKeyBackup,
       "admin-credentials": renderAdminCredentials,
       "backup-hook": renderBackupHook,
+      "scoped-secrets": renderScopedSecrets,
     },
   };
 })();

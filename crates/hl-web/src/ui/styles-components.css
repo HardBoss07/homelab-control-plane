@@ -43,15 +43,18 @@ pre,
 .stack-actions {
   white-space: nowrap;
 }
-/* Action buttons are real touch targets with readable type and WCAG AA
-contrast in both the accent and danger fills. */
+/* Action buttons are compact icon touch targets with WCAG AA contrast in
+both the accent and danger fills. */
 .stack-actions button {
   font-size: 13px;
   line-height: 1.2;
-  padding: 8px 12px;
+  padding: 6px 8px;
   min-height: 34px;
   margin: 0 6px 4px 0;
 }
+/* Icon glyphs inside lifecycle buttons: a fixed 16px box keeps the button
+compact while the stroke inherits the button text color. */
+.stack-actions button svg { width: 16px; height: 16px; display: block; }
 .stack-actions button.danger {
   background: var(--ds-danger);
   border-color: var(--ds-danger);
@@ -226,3 +229,15 @@ button:disabled {
 #stream-state {
   margin: 4px 0 8px;
 }
+/* Long secret lists and backup hooks clip with an ellipsis instead of
+stretching the row; the full text stays in the cell title attribute. */
+.data-table td.truncate { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Secrets rows align to the top so the TOTP helper note under one field
+does not push the neighbouring controls down. */
+#view-secrets .row { align-items: start; }
+/* Field selects shrink inside narrow bento cells instead of forcing the
+panel wider. */
+.field select { min-width: 0; max-width: 100%; }
+/* The stacks panel description carries long unbroken tokens such as header
+names and file paths; let them wrap instead of clipping at the cell edge. */
+#view-stacks p { overflow-wrap: anywhere; }

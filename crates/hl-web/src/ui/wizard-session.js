@@ -229,5 +229,9 @@
       for (const node of section.querySelectorAll(".field-error"))
         node.classList.remove("field-error");
     }
+
+    // The scoped-secrets renderer clears stale banners when it runs, so the
+    // session module publishes the cleanup on the shared wizard API.
+    window.hlWizardApi.clearStepErrors = clearStepErrors;
   };
 })();
