@@ -675,6 +675,67 @@ else
   fi
 fi
 
+# Nextcloud /status.php answers HTTP 200 even before the instance is
+# installed, so probe the JSON body and flag installed:false or a pending
+# database upgrade. Unreachable instances are reported as SKIP.
+for index in "${!SERVICE_NAME[@]}"; do
+  stack="${SERVICE_STACK[$index]}"
+  service="${SERVICE_NAME[$index]}"
+  [ "$service" = "nextcloud" ] || continue
+  fqdn=""
+  for route in "${!ROUTE_FQDN[@]}"; do
+    if [ "${ROUTE_STACK[$route]}" = "$stack" ] && [ "${ROUTE_SERVICE[$route]}" = "$service" ]; then
+      fqdn="${ROUTE_FQDN[$route]}"
+      break
+    fi
+  done
+  if [ -z "$fqdn" ]; then
+    start_check "L2-NEXTCLOUD-STATUS-$stack" "2" "$stack/$service status.php" "No action needed."
+    finish_check SKIP "nextcloud has no routed FQDN; /status.php is not reachable from the host"
+    continue
+  fi
+  slug="${fqdn//./-}"
+  status_body="$CURRENT_DIR/status-$slug.json"
+  start_check "L3-NEXTCLOUD-STATUS-$slug" "3" "https://$fqdn/status.php" \
+    "Complete the Nextcloud first-run install (php occ maintenance:install), then rerun hl-verify-live."
+  rm -f "$status_body"
+  if [ -n "$TRAEFIK_IP" ]; then
+    run_cmd curl -sS -k -o "$status_body" --connect-timeout 5 --max-time "$HTTP_TIMEOUT" \
+      -w '%{http_code}' --resolve "$fqdn:443:$TRAEFIK_IP" "https://$fqdn/status.php" || true
+  else
+    run_cmd curl -sS -k -o "$status_body" --connect-timeout 5 --max-time "$HTTP_TIMEOUT" \
+      -w '%{http_code}' "https://$fqdn/status.php" || true
+  fi
+  code="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+  parse_status=0
+  if [ "$code" = "200" ] && [ -s "$status_body" ]; then
+    "$PYTHON_BIN" -c '
+import json, sys
+try:
+    with open(sys.argv[1]) as handle:
+        data = json.load(handle)
+except (OSError, ValueError):
+    sys.exit(2)
+if not isinstance(data, dict):
+    sys.exit(2)
+sys.exit(0 if data.get("installed") is True and not data.get("needsDbUpgrade") else 1)
+' "$status_body" >/dev/null 2>&1 || parse_status=$?
+  fi
+  if [ "$code" = "000" ] || [ -z "$code" ]; then
+    finish_check SKIP "status.php unreachable (HTTP ${code:-000}); installation state unknown"
+  elif [ "$code" != "200" ]; then
+    finish_check FAIL "status.php returned HTTP ${code:-000}, expected 200"
+  elif [ ! -s "$status_body" ]; then
+    finish_check FAIL "status.php returned HTTP 200 with an empty body"
+  elif [ "$parse_status" -eq 0 ]; then
+    finish_check PASS "installed and no pending database upgrade"
+  elif [ "$parse_status" -eq 2 ]; then
+    finish_check FAIL "status.php did not return JSON (HTTP ${code:-000})"
+  else
+    finish_check FAIL "status.php reports installed:false or needsDbUpgrade:true (HTTP ${code:-000})"
+  fi
+done
+
 # Daemon listener probes run on the host and do not need the Traefik container
 # IP: the internal and mesh listeners bind Docker-bridge and Tailscale
 # addresses, and the webhook probe enters through the Cloudflare tunnel.
