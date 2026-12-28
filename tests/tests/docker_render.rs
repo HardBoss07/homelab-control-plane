@@ -207,3 +207,33 @@ fn override_emits_map_form_service_networks() -> Result<()> {
     assert!(networks["proxy-net"].is_mapping());
     Ok(())
 }
+
+#[test]
+fn override_keeps_companion_database_image_on_multi_service_stack() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let mut stack = stack_config(SourceType::Git);
+    stack.repo = Some("https://example.com/web.git".to_owned());
+    stack.image = Some("custom-web:1.0".to_owned());
+    stack.routes.truncate(1);
+    let source_dir = layout.stack_source_dir("blog");
+    std::fs::create_dir_all(&source_dir)?;
+    std::fs::write(
+        source_dir.join("docker-compose.yml"),
+        "services:\n  web:\n    build: .\n  db:\n    image: postgres:16\n",
+    )?;
+    let artifact = write_stack_compose(layout, "blog", &stack)?;
+    let document = parse(&artifact.yaml)?;
+    let web = &document["services"]["web"];
+    let db = &document["services"]["db"];
+    assert!(
+        db.get("image").is_none(),
+        "override must not replace the database image"
+    );
+    assert!(db["healthcheck"]["test"].is_sequence());
+    assert_eq!(
+        web["depends_on"]["db"]["condition"].as_str(),
+        Some("service_healthy")
+    );
+    Ok(())
+}

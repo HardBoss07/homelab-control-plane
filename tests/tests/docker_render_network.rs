@@ -110,7 +110,10 @@ volumes = [
     );
 
     let test = db["healthcheck"]["test"][1].as_str().unwrap_or_default();
-    assert_eq!(test, "pg_isready");
+    assert!(
+        test.starts_with("pg_isready -U "),
+        "pg_isready must select the configured user: {test}"
+    );
     assert!(
         !test.to_ascii_uppercase().contains("PASSWORD"),
         "healthcheck argv must never carry a password: {test}"
