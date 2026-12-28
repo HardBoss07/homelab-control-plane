@@ -2,7 +2,7 @@
 
 use std::fs::{DirBuilder, OpenOptions, Permissions};
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use hl_core::{JOURNAL_ARCHIVE_SUFFIX, JOURNAL_MAX_BYTES, LOGS_DIR_MODE, PathLayout};
@@ -167,7 +167,6 @@ impl AuditLogger {
         }
         DirBuilder::new()
             .recursive(true)
-            .mode(LOGS_DIR_MODE)
             .create(parent)
             .map_err(|source| StorageError::Io {
                 path: parent.to_path_buf(),

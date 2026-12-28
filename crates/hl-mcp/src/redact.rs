@@ -70,9 +70,18 @@ impl Redactor {
             return;
         };
         for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
             let path = entry.path();
-            if path.is_dir() && depth < 1 {
+            if file_type.is_dir() && depth < 1 {
                 self.load_env_dir(&path, depth + 1);
+                continue;
+            }
+            if !file_type.is_file() {
                 continue;
             }
             let is_env_file = path

@@ -103,7 +103,7 @@ fn write_atomic_inner(
         }
     }
     let mut options = OpenOptions::new();
-    options.create(true).write(true).truncate(true);
+    options.create_new(true).write(true);
     if restrict_perms {
         options.mode(SECRET_FILE_MODE);
     }

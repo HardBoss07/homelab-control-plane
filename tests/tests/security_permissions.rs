@@ -38,7 +38,7 @@ fn transaction_directory_and_journals_are_private() -> Result<()> {
     // Tighten loose legacy permissions on load.
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
     std::fs::set_permissions(
-        &layout.transactions_dir(),
+        layout.transactions_dir(),
         std::fs::Permissions::from_mode(0o755),
     )?;
     let _ = resume_transaction(&path)?;
