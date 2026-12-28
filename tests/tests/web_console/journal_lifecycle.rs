@@ -58,12 +58,15 @@ async fn auth_and_apply_lifecycle_events_are_journaled_without_secrets() -> Resu
     let auth_events = body["events"]
         .as_array()
         .context("auth events missing from journal")?;
-    assert_eq!(auth_events.len(), 3);
+    assert_eq!(auth_events.len(), 2);
     let details: Vec<&str> = auth_events
         .iter()
         .filter_map(|event| event["detail"].as_str())
         .collect();
-    assert!(details.iter().any(|detail| detail.contains("login failed")));
+    assert!(
+        !details.iter().any(|detail| detail.contains("login failed")),
+        "invalid login attempts must stay in tracing, not the audit journal"
+    );
     assert!(
         details
             .iter()
@@ -97,15 +100,15 @@ async fn auth_and_apply_lifecycle_events_are_journaled_without_secrets() -> Resu
     .await?;
     assert_eq!(status, StatusCode::OK);
     assert!(
-        body["events"]
-            .as_array()
-            .is_some_and(|events| events.iter().any(|event| {
+        !body["events"].as_array().is_some_and(|events| {
+            events.iter().any(|event| {
                 event["kind"] == "auth"
                     && event["detail"]
                         .as_str()
                         .is_some_and(|detail| detail.contains("login failed"))
-            })),
-        "failed login must surface as error level: {body}"
+            })
+        }),
+        "failed login attempts must not be persisted as audit events: {body}"
     );
 
     let raw = std::fs::read_to_string(env.layout().journal_path())?;

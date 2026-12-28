@@ -78,19 +78,24 @@ impl JobStore {
         detail: String,
     ) -> Result<StartedJob, ActiveApply> {
         if let Some(active_id) = self.active.clone() {
-            if let Some(job) = self.jobs.get(&active_id) {
-                if !job.status.is_terminal() {
-                    return Err(ActiveApply {
-                        status: job.status,
-                        job_id: active_id,
-                    });
-                }
+            if let Some(job) = self.jobs.get(&active_id)
+                && !job.status.is_terminal()
+            {
+                return Err(ActiveApply {
+                    status: job.status,
+                    job_id: active_id,
+                });
             }
             self.active = None;
         }
         self.evict(capacity, ttl);
         self.next_id = self.next_id.saturating_add(1);
-        let id = format!("apply-{}-{}", unix_seconds(), self.next_id);
+        let id = format!(
+            "apply-{}-{:016x}-{}",
+            unix_seconds(),
+            rand::random::<u64>(),
+            self.next_id
+        );
         let job = JobEntry::new(&id, detail);
         self.jobs.insert(id.clone(), job);
         self.order.push_back(id.clone());
@@ -100,6 +105,9 @@ impl JobStore {
 
     pub(super) fn mark_running(&mut self, job_id: &str, detail: String) {
         if let Some(job) = self.jobs.get_mut(job_id) {
+            if job.status.is_terminal() {
+                return;
+            }
             job.status = JobStatus::Running;
             job.push_event(
                 JobStatus::Running,
@@ -117,6 +125,9 @@ impl JobStore {
         error: Option<String>,
     ) {
         if let Some(job) = self.jobs.get_mut(job_id) {
+            if job.status.is_terminal() {
+                return;
+            }
             job.status = status;
             let mut data = json!({
                 "job_id": job_id,

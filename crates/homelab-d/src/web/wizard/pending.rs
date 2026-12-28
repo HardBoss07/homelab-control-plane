@@ -66,7 +66,9 @@ pub(crate) async fn resume(
             format!("wizard session '{id}' is already active"),
         ));
     }
-    let pending = list_pending(state.layout(), now_unix(), Vec::new()).await?;
+    let now = now_unix();
+    let active_ids = state.wizards.lock().await.active_ids(now);
+    let pending = list_pending(state.layout(), now, active_ids).await?;
     let entry = pending
         .iter()
         .find(|entry| entry.session.id == id)
@@ -128,7 +130,9 @@ pub(crate) async fn discard_pending(
             format!("wizard session '{id}' is active; abort it instead of discarding"),
         ));
     }
-    let pending = list_pending(state.layout(), now_unix(), Vec::new()).await?;
+    let now = now_unix();
+    let active_ids = state.wizards.lock().await.active_ids(now);
+    let pending = list_pending(state.layout(), now, active_ids).await?;
     let entry = pending
         .iter()
         .find(|entry| entry.session.id == id)

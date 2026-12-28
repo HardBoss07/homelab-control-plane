@@ -59,9 +59,11 @@ async fn main() -> Result<()> {
         result = webhook_task => result.context("webhook server stopped")??,
         result = web_task => result.context("web console stopped")??,
         result = web_internal_task => result.context("internal web console stopped")??,
-        _ = tokio::signal::ctrl_c() => {}
+        _ = tokio::signal::ctrl_c() => {
+            homelab_d::mark_shutting_down();
+        }
     }
-
+    homelab_d::mark_shutting_down();
     Ok(())
 }
 

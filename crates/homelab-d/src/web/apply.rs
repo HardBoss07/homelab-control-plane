@@ -48,10 +48,27 @@ pub(super) async fn apply(
     };
     let job_id = started.id;
     let state_for_job = Arc::clone(&state);
+    let cleanup_state = Arc::clone(&state);
     let spawn_job_id = job_id.clone();
+    let cleanup_job_id = job_id.clone();
     let no_start = body.no_start;
     tokio::spawn(async move {
-        run::execute(state_for_job, spawn_job_id, actor, manifest, names, no_start).await;
+        let execution = tokio::spawn(run::execute(
+            state_for_job,
+            spawn_job_id,
+            actor,
+            manifest,
+            names,
+            no_start,
+        ));
+        if let Err(error) = execution.await {
+            let detail = format!("apply task terminated unexpectedly: {error}");
+            tracing::error!(job_id = %cleanup_job_id, %error, "apply task panicked");
+            cleanup_state
+                .apply_jobs
+                .fail(&cleanup_job_id, detail.clone(), detail, None)
+                .await;
+        }
     });
     let events_url = format!("/api/apply/jobs/{job_id}/events");
     Ok((

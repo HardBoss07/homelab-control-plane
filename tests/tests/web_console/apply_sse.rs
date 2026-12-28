@@ -82,7 +82,10 @@ async fn web_apply_sse_sets_anti_buffering_headers() -> Result<()> {
         header_str(&headers, "cache-control"),
         "no-cache, no-transform"
     );
-    assert_eq!(header_str(&headers, "connection"), "keep-alive");
+    assert!(
+        headers.get("connection").is_none(),
+        "HTTP/2 forbids the Connection header on SSE responses"
+    );
     assert_eq!(header_str(&headers, "x-accel-buffering"), "no");
     Ok(())
 }

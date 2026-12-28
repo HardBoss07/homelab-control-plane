@@ -64,9 +64,11 @@ pub(super) async fn execute(
 }
 
 fn append_journal(state: &WebState, detail: &str, actor: &str) {
-    if let Err(error) = state.context.audit().append(
-        &AuditEvent::new(AuditKind::Apply, None, detail).with_actor(actor),
-    ) {
+    if let Err(error) = state
+        .context
+        .audit()
+        .append(&AuditEvent::new(AuditKind::Apply, None, detail).with_actor(actor))
+    {
         tracing::error!(%error, "failed to record apply event");
     }
 }
@@ -126,8 +128,16 @@ async fn run_apply(
         }
     }
 
-    let warnings = finalize_ingress(state, &layout, manifest, names).await?;
-    let health = if no_start {
+    let all_failed = !names.is_empty() && failures.len() == names.len();
+    let (warnings, ingress_finalized) = if all_failed {
+        (Vec::new(), false)
+    } else {
+        (
+            finalize_ingress(state, &layout, manifest, names).await?,
+            true,
+        )
+    };
+    let health = if no_start || all_failed {
         HealthSummary::skipped()
     } else {
         collect_health_summary(names).await
@@ -143,7 +153,7 @@ async fn run_apply(
         "warnings": warnings,
         "health": health,
         "no_start": no_start,
-        "ingress_finalized": true,
+        "ingress_finalized": ingress_finalized,
         "actor": actor,
         "complete": failures.is_empty(),
     }))

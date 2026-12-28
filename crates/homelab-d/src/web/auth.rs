@@ -51,7 +51,7 @@ pub(super) async fn login(State(state): State<Arc<WebState>>, request: Request) 
         .await
     {
         AuthDecision::TooManyRequests => {
-            audit_auth(&state, &actor, "login failed: rate limited");
+            tracing::warn!(%actor, "login failed: rate limited");
             ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too many failed login attempts; retry later",
@@ -62,7 +62,7 @@ pub(super) async fn login(State(state): State<Arc<WebState>>, request: Request) 
             // Pace every failure so brute force stays slow even when the
             // persisted state file is missing.
             tokio::time::sleep(Duration::from_millis(AUTH_FAILURE_DELAY_MS)).await;
-            audit_auth(&state, &actor, "login failed: missing or invalid API token");
+            tracing::warn!(%actor, "login failed: missing or invalid API token");
             ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid API token").into_response()
         }
         AuthDecision::Allowed => {

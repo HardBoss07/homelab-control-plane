@@ -33,7 +33,7 @@ mod wizard;
 
 pub(crate) use api_error::ApiError;
 pub use health::loopback_router as health_router;
-pub use request_log::log_http_requests;
+pub use request_log::{log_http_requests, mark_shutting_down};
 pub use router::build as router;
 pub use structured::structured_errors;
 

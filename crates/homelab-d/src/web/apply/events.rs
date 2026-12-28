@@ -12,8 +12,8 @@ use axum::response::{IntoResponse, Response};
 use futures_util::stream;
 use tokio::sync::broadcast::error::RecvError;
 
-use super::jobs::ApplyJobEvent;
 use super::super::{ApiError, WebState};
+use super::jobs::ApplyJobEvent;
 
 /// SSE heartbeat interval so tunnel intermediaries keep the stream open.
 const SSE_PING_SECS: u64 = 15;
@@ -24,7 +24,8 @@ pub(crate) async fn job_events(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let last_event_id = parse_last_event_id(&headers);
-    let Some((snapshot, replay, receiver)) = state.apply_jobs.subscribe(&job_id, last_event_id).await
+    let Some((snapshot, replay, receiver)) =
+        state.apply_jobs.subscribe(&job_id, last_event_id).await
     else {
         return Err(ApiError::not_found(format!(
             "apply job '{job_id}' is not tracked"
@@ -36,23 +37,40 @@ pub(crate) async fn job_events(
         receiver,
         replay,
         done,
+        last_id: last_event_id.unwrap_or(0),
     };
-    let stream = stream::unfold(initial, |mut current| async move {
-        loop {
-            if current.done {
-                return None;
-            }
-            if let Some(event) = current.replay.pop_front() {
-                current.done = event.status.is_terminal();
-                return Some((Ok::<Event, Infallible>(sse_event(&event)), current));
-            }
-            match current.receiver.recv().await {
-                Ok(event) => {
+    let stream = stream::unfold(initial, move |mut current| {
+        let state = Arc::clone(&state);
+        let job_id = job_id.clone();
+        async move {
+            loop {
+                if current.done {
+                    return None;
+                }
+                if let Some(event) = current.replay.pop_front() {
+                    current.last_id = event.id;
                     current.done = event.status.is_terminal();
                     return Some((Ok::<Event, Infallible>(sse_event(&event)), current));
                 }
-                Err(RecvError::Lagged(_)) => continue,
-                Err(RecvError::Closed) => return None,
+                match current.receiver.recv().await {
+                    Ok(event) => {
+                        current.last_id = event.id;
+                        current.done = event.status.is_terminal();
+                        return Some((Ok::<Event, Infallible>(sse_event(&event)), current));
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        let (snapshot, replay, receiver) = state
+                            .apply_jobs
+                            .subscribe(&job_id, Some(current.last_id))
+                            .await?;
+                        current.receiver = receiver;
+                        current.replay = replay.into();
+                        if current.replay.is_empty() && snapshot.status.is_terminal() {
+                            return None;
+                        }
+                    }
+                    Err(RecvError::Closed) => return None,
+                }
             }
         }
     });
@@ -71,7 +89,6 @@ pub(crate) async fn job_events(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-cache, no-transform"),
     );
-    response_headers.insert(header::CONNECTION, HeaderValue::from_static("keep-alive"));
     response_headers.insert(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
@@ -83,6 +100,7 @@ struct StreamState {
     receiver: tokio::sync::broadcast::Receiver<ApplyJobEvent>,
     replay: VecDeque<ApplyJobEvent>,
     done: bool,
+    last_id: u64,
 }
 
 fn sse_event(event: &ApplyJobEvent) -> Event {

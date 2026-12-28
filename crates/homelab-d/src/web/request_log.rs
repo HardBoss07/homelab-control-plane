@@ -2,12 +2,27 @@
 //!
 //! Logs never include request headers, bodies, query strings, or secrets.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use axum::extract::{MatchedPath, Request};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
+
+static SERVER_SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// Marks in-flight requests as cancelled by server shutdown rather than by a
+/// disconnected client. Called by the daemon after its run loop exits.
+pub fn mark_shutting_down() {
+    SERVER_SHUTTING_DOWN.store(true, Ordering::Release);
+}
+
+/// Returns true once server shutdown has been signalled.
+#[must_use]
+pub fn is_shutting_down() -> bool {
+    SERVER_SHUTTING_DOWN.load(Ordering::Acquire)
+}
 
 /// Logs non-2xx API responses and requests cancelled before completion.
 pub async fn log_http_requests(request: Request, next: Next) -> Response {
@@ -64,33 +79,36 @@ impl Drop for AbortGuard {
             return;
         }
         let duration_ms = elapsed_ms(self.started);
-        if self.path == "/api/apply" {
-            tracing::warn!(
-                method = %self.method,
-                path = %self.path,
-                duration_ms,
-                error_category = %"client_aborted",
-                "apply request aborted by client"
-            );
+        let shutting_down = is_shutting_down();
+        let category = if shutting_down {
+            "server_shutdown"
         } else {
-            tracing::warn!(
-                method = %self.method,
-                path = %self.path,
-                duration_ms,
-                error_category = %"client_aborted",
-                "http request aborted by client"
-            );
-        }
+            "client_aborted"
+        };
+        let message = if shutting_down {
+            "request cancelled by server shutdown"
+        } else if self.path == "/api/apply" {
+            "apply request aborted by client"
+        } else {
+            "http request aborted by client"
+        };
+        tracing::warn!(
+            method = %self.method,
+            path = %self.path,
+            duration_ms,
+            error_category = %category,
+            "{message}"
+        );
     }
 }
 
-/// Returns the matched route template when available, otherwise the raw path.
-/// Both forms exclude the query string.
+/// Returns the matched route template when available, otherwise a static
+/// placeholder so unmatched paths cannot leak tokens into the log.
 fn request_path(request: &Request) -> String {
     if let Some(matched) = request.extensions().get::<MatchedPath>() {
         return matched.as_str().to_owned();
     }
-    request.uri().path().to_owned()
+    "<unmatched>".to_owned()
 }
 
 fn elapsed_ms(started: Instant) -> u64 {
@@ -98,7 +116,8 @@ fn elapsed_ms(started: Instant) -> u64 {
 }
 
 fn error_category(status: StatusCode) -> &'static str {
-    match status.as_u16() {
+    let code = status.as_u16();
+    match code {
         300..=399 => "redirect",
         400 => "bad_request",
         401 => "unauthorized",
@@ -109,7 +128,7 @@ fn error_category(status: StatusCode) -> &'static str {
         413 => "payload_too_large",
         415 => "unsupported_media_type",
         429 => "rate_limited",
-        400..=499 => "client_error",
+        _ if (400..=499).contains(&code) => "client_error",
         500..=599 => "server_error",
         _ => "non_success",
     }
