@@ -80,7 +80,21 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
         }
         SourceType::Image => {
             let stack_name = prompt.text("Stack name (for example nextcloud)", None)?;
-            let location = prompt.text("Container image (for example nginx:latest)", None)?;
+            let location = loop {
+                let candidate = prompt.text("Container image (for example nginx:latest)", None)?;
+                let image = candidate.trim().to_owned();
+                if image.is_empty() {
+                    prompt.message(
+                        "The container image cannot be empty; enter an image reference.",
+                    )?;
+                    continue;
+                }
+                if !prompt.is_interactive()
+                    || prompt.confirm(&format!("Are you sure you want to use {image}?"))?
+                {
+                    break image;
+                }
+            };
             (stack_name, location)
         }
     };

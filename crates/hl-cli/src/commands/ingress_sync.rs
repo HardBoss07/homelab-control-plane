@@ -120,7 +120,9 @@ fn report(summary: &IngressSyncSummary, prompt: &mut dyn Prompt) -> Result<()> {
     }
     if summary.cloudflared_config_changed {
         prompt.message(
-            "Rewrote the local cloudflared config.yml; restarting the cloudflared container applies it.",
+            "Rewrote the local cloudflared config.yml. Remote tunnel DNS and Access \
+             changes apply immediately; `hl-cli apply` recreates the cloudflared \
+             container to pick up the local file.",
         )?;
     }
     Ok(())
