@@ -110,11 +110,29 @@ pub fn prune_expired_transactions_except(
             source,
         })?;
         let path = entry.path();
-        if !is_journal(&path) {
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !metadata.file_type().is_file() || !is_journal(&path) {
             continue;
         }
-        let Ok(session) = resume_transaction(&path) else {
-            continue;
+        let session = match resume_transaction(&path) {
+            Ok(session) => session,
+            Err(_) => {
+                let _ = harden_file(&path, 0o600);
+                let modified = fs::metadata(&path)
+                    .and_then(|metadata| metadata.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_secs());
+                if modified
+                    .is_none_or(|mtime| now.saturating_sub(mtime) >= WIZARD_TRANSACTION_TTL_SECS)
+                {
+                    discard_transaction(&path)?;
+                    removed.push(path);
+                }
+                continue;
+            }
         };
         if active_ids.contains(&session.id) {
             continue;
@@ -147,22 +165,42 @@ pub fn delete_session_journal(layout: &PathLayout, session: &WizardSession) -> W
 
 fn harden_transactions_dir(layout: &PathLayout) -> WizardResult<()> {
     let dir = layout.transactions_dir();
-    if !dir.exists() {
-        if let Some(parent) = dir.parent() {
-            fs::create_dir_all(parent).map_err(|source| WizardError::Io {
-                path: parent.to_path_buf(),
-                source,
-            })?;
-        }
-        fs::DirBuilder::new()
-            .mode(TRANSACTIONS_DIR_MODE)
-            .create(&dir)
-            .map_err(|source| WizardError::Io {
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent).map_err(|source| WizardError::Io {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+    match fs::DirBuilder::new()
+        .mode(TRANSACTIONS_DIR_MODE)
+        .create(&dir)
+    {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(source) => {
+            return Err(WizardError::Io {
                 path: dir.clone(),
                 source,
-            })?;
+            });
+        }
     }
-    harden_file(&dir, TRANSACTIONS_DIR_MODE)
+    harden_file(&dir, TRANSACTIONS_DIR_MODE)?;
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !is_journal(&path) {
+                continue;
+            }
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !metadata.file_type().is_file() {
+                continue;
+            }
+            harden_file(&path, 0o600)?;
+        }
+    }
+    Ok(())
 }
 
 fn harden_file(path: &Path, mode: u32) -> WizardResult<()> {
