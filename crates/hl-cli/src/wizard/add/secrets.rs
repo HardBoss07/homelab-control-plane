@@ -139,13 +139,12 @@ fn prompt_generated_secret(
     loop {
         let password = generate_preset_password();
         prompt.message(&format!(
-            "This is your {} ({}). Make sure to save it somewhere safe.\nValue: {}",
+            "This is your {} ({}). It is stored encrypted in the vault and is never printed.\nValue: [generated, stored encrypted]",
             spec.label,
             spec.env_key,
-            password.as_str()
         ))?;
         if prompt.confirm_default(
-            "Confirm you saved this password (Yes = saved, No = regenerate or enter manually)",
+            "Use this generated password (Yes = accept, No = regenerate or enter manually)",
             true,
         )? {
             return Ok(Some(password));

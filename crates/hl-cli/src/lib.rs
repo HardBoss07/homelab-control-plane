@@ -24,7 +24,10 @@ use crate::prompts::Prompt;
 pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     match cli.command {
         CliCommand::Init => commands::init::run(&layout, prompt).await,
-        CliCommand::Add => commands::add::run(&layout, prompt).await,
+        CliCommand::Add { allow_root } => {
+            commands::add::ensure_not_root(prompt, allow_root, hl_core::host::process_is_root)?;
+            commands::add::run(&layout, prompt).await
+        }
         CliCommand::Resume {
             allow_external_restic,
         } => commands::session::resume(&layout, prompt, allow_external_restic).await,

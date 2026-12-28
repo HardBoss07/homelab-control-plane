@@ -194,6 +194,7 @@ async fn init_admin_credentials_honors_external_restic_override() -> Result<()> 
         Reply::Confirm(true),
         Reply::Text("/mnt/usb/backups".into()),
         Reply::Password("restic-pass".into()),
+        Reply::Password("restic-pass".into()),
     ]);
     let event = hl_cli::wizard::init::next_event(
         WizardStep::AdminCredentials,
@@ -209,6 +210,60 @@ async fn init_admin_credentials_honors_external_restic_override() -> Result<()> 
         } => assert_eq!(restic_repository.as_deref(), Some("/mnt/usb/backups")),
         other => anyhow::bail!("unexpected event: {other:?}"),
     }
+    Ok(())
+}
+
+#[test]
+fn confirm_restic_password_rejects_mismatched_pairs() -> Result<()> {
+    let mut prompt = ScriptedPrompt::new(vec![
+        Reply::Password("first".into()),
+        Reply::Password("second".into()),
+        Reply::Password("third".into()),
+        Reply::Password("fourth".into()),
+        Reply::Password("fifth".into()),
+        Reply::Password("sixth".into()),
+    ]);
+    let error = hl_cli::commands::init::confirm_restic_password(&mut prompt)
+        .expect_err("three mismatched pairs must fail");
+    assert!(error.to_string().contains("three times"));
+    assert!(prompt.messages().contains("do not match"));
+    Ok(())
+}
+
+#[test]
+fn confirm_restic_password_rejects_empty_then_accepts_match() -> Result<()> {
+    let mut prompt = ScriptedPrompt::new(vec![
+        Reply::Password(String::new()),
+        Reply::Password("ignored".into()),
+        Reply::Password("good-pass".into()),
+        Reply::Password("good-pass".into()),
+    ]);
+    let password = hl_cli::commands::init::confirm_restic_password(&mut prompt)?;
+    assert_eq!(password.as_str(), "good-pass");
+    assert!(prompt.messages().contains("empty"));
+    Ok(())
+}
+
+#[test]
+fn restic_repo_command_passes_password_via_environment() -> Result<()> {
+    let command = hl_cli::commands::init::restic_repo_command(
+        "/srv/homelab/backups/restic",
+        "top-secret",
+        false,
+    )?;
+    assert_eq!(command.program, "restic");
+    assert_eq!(command.args, vec!["init".to_owned()]);
+    assert_eq!(
+        command.env_value("RESTIC_REPOSITORY"),
+        Some("/srv/homelab/backups/restic")
+    );
+    assert_eq!(command.env_value("RESTIC_PASSWORD"), Some("top-secret"));
+    assert!(
+        !command.args.iter().any(|arg| arg.contains("top-secret")),
+        "the password must never appear in arguments"
+    );
+    let verify = hl_cli::commands::init::restic_repo_command("/repo", "pw", true)?;
+    assert_eq!(verify.args, vec!["snapshots".to_owned()]);
     Ok(())
 }
 

@@ -8,6 +8,35 @@ use crate::prompts::Prompt;
 use crate::util::{new_session_id, now_unix, read_manifest};
 use crate::wizard;
 
+/// Warning shown when `hl-cli add` runs as root. Running as root creates
+/// root-owned directories under the control plane root instead of leaving
+/// them owned by the `homelab` service account.
+pub const ROOT_EUID_WARNING: &str = "Running as root (euid 0) would create root-owned directories \
+     under the control plane root. Re-run as the service account: \
+     sudo -u homelab hl-cli add";
+
+/// Refuses `hl-cli add` when the process runs as root, unless `allow_root` is set.
+///
+/// The euid check is injected so tests exercise both paths without root.
+/// Production wiring passes `hl_core::host::process_is_root`.
+pub fn ensure_not_root(
+    prompt: &mut dyn Prompt,
+    allow_root: bool,
+    euid_is_root: impl Fn() -> bool,
+) -> Result<()> {
+    if !euid_is_root() {
+        return Ok(());
+    }
+    prompt.message(ROOT_EUID_WARNING)?;
+    if allow_root {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "refusing to run as root; re-run with: sudo -u homelab hl-cli add \
+         (or pass --allow-root to override this guard)"
+    )
+}
+
 /// Runs the guided stack onboarding flow and commits the stack to the manifest and vault.
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     read_manifest(layout).context("initialize the node before adding a stack")?;

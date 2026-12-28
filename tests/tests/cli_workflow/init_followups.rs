@@ -7,8 +7,8 @@ use anyhow::Result;
 use hl_cli::commands::init::prompt_restic_repository;
 use hl_cli::commands::session::describe_at;
 use hl_cli::rmem::{
-    RMEM_DROPIN_PATH, RMEM_TARGET_BYTES, below_threshold, dropin_content, manual_commands,
-    parse_rmem_max,
+    QUIC_BUFFER_TARGET_BYTES, RMEM_DROPIN_PATH, RMEM_SYSCTL_KEY, WMEM_SYSCTL_KEY, below_threshold,
+    dropin_content, manual_commands, parse_buffer_value,
 };
 use hl_secrets::VaultIdentity;
 use hl_wizard::{WizardEngine, WizardEvent, WizardSession};
@@ -63,25 +63,30 @@ fn resume_timestamp_is_local_minutes_and_has_no_duplicate_flow_label() {
 }
 
 #[test]
-fn quic_rmem_helpers_match_doctor_threshold() {
-    assert_eq!(RMEM_TARGET_BYTES, 7_340_032);
-    assert!(below_threshold(RMEM_TARGET_BYTES - 1));
-    assert!(!below_threshold(RMEM_TARGET_BYTES));
-    assert_eq!(parse_rmem_max("7340032\n"), Some(7_340_032));
-    assert_eq!(parse_rmem_max("bad"), None);
+fn quic_buffer_helpers_cover_both_knobs() {
+    assert_eq!(QUIC_BUFFER_TARGET_BYTES, 7_340_032);
+    assert!(below_threshold(QUIC_BUFFER_TARGET_BYTES - 1));
+    assert!(!below_threshold(QUIC_BUFFER_TARGET_BYTES));
+    assert_eq!(parse_buffer_value("7340032\n"), Some(7_340_032));
+    assert_eq!(parse_buffer_value("bad"), None);
 
     let dropin = dropin_content();
-    assert_eq!(dropin, "net.core.rmem_max = 7340032\n");
-    let commands = manual_commands();
-    assert!(
-        commands
-            .iter()
-            .any(|command| command.contains("sudo sysctl -w"))
+    assert_eq!(
+        dropin,
+        "net.core.rmem_max = 7340032\nnet.core.wmem_max = 7340032\n"
     );
+    let commands = manual_commands();
+    assert!(commands.iter().any(|command| command
+        == &format!("sudo sysctl -w {RMEM_SYSCTL_KEY}={QUIC_BUFFER_TARGET_BYTES}")));
+    assert!(commands.iter().any(|command| command
+        == &format!("sudo sysctl -w {WMEM_SYSCTL_KEY}={QUIC_BUFFER_TARGET_BYTES}")));
     assert!(
         commands
             .iter()
-            .any(|command| command.contains(RMEM_DROPIN_PATH))
+            .any(|command| command.contains(RMEM_DROPIN_PATH)
+                && command.contains(RMEM_SYSCTL_KEY)
+                && command.contains(WMEM_SYSCTL_KEY)),
+        "the drop-in command must persist both keys: {commands:?}"
     );
 }
 

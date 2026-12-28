@@ -44,9 +44,15 @@ fn database_example(preset: &Preset) -> Option<String> {
     })?;
     let name = &preset.name;
     match engine {
-        DatabaseEngine::Postgres => Some(format!("pg_dump -U {name} {name}")),
-        DatabaseEngine::Mariadb => Some(format!("mariadb-dump -u {name} {name}")),
-        DatabaseEngine::Mysql => Some(format!("mysqldump -u {name} {name}")),
+        DatabaseEngine::Postgres => Some(format!(
+            "PGPASSWORD=\"$POSTGRES_PASSWORD\" pg_dump -U {name} {name}"
+        )),
+        DatabaseEngine::Mariadb => Some(format!(
+            "MYSQL_PWD=\"$MYSQL_PASSWORD\" mariadb-dump -u {name} {name}"
+        )),
+        DatabaseEngine::Mysql => Some(format!(
+            "MYSQL_PWD=\"$MYSQL_PASSWORD\" mysqldump -u {name} {name}"
+        )),
         DatabaseEngine::Redis => None,
     }
 }

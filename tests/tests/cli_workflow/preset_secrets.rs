@@ -7,12 +7,11 @@ use hl_inspect::SAFE_PASSWORD_ALPHABET;
 
 use super::common::{Reply, ScriptedPrompt, initialized};
 
-fn generated_values(messages: &str) -> Vec<String> {
+fn redaction_markers(messages: &str) -> usize {
     messages
         .lines()
-        .filter_map(|line| line.strip_prefix("Value: "))
-        .map(str::to_owned)
-        .collect()
+        .filter(|line| *line == "Value: [generated, stored encrypted]")
+        .count()
 }
 
 #[tokio::test]
@@ -59,26 +58,19 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
     let messages = prompt.messages();
     assert!(messages.contains("Available vendored presets:"));
     assert!(
-        messages.contains(
-            "This is your MariaDB root password (MYSQL_ROOT_PASSWORD). Make sure to save it somewhere safe."
-        ),
-        "generated note must be shown once with label and env key"
+        messages.contains("This is your MariaDB root password (MYSQL_ROOT_PASSWORD)."),
+        "generated note must show label and env key"
     );
+    assert!(messages.contains("This is your Nextcloud admin password (NEXTCLOUD_ADMIN_PASSWORD)."));
     assert!(
-        messages.contains(
-            "This is your Nextcloud admin password (NEXTCLOUD_ADMIN_PASSWORD). Make sure to save it somewhere safe."
-        )
+        !messages.contains("Make sure to save it somewhere safe"),
+        "generated values must not promise a visible one-time save"
     );
-    let values = generated_values(&messages);
-    assert_eq!(values.len(), 4, "first secret was regenerated once");
-    assert_ne!(values[0], values[1]);
-    for value in &values {
-        assert_eq!(value.len(), hl_inspect::GENERATED_PASSWORD_LENGTH);
-        assert!(
-            value.chars().all(|ch| SAFE_PASSWORD_ALPHABET.contains(ch)),
-            "generated value contains unsafe character: {value}"
-        );
-    }
+    assert_eq!(
+        redaction_markers(&messages),
+        4,
+        "every generated value must print the redaction marker (first secret was regenerated once)"
+    );
 
     let manifest_text = std::fs::read_to_string(layout.manifest_path())?;
     let manifest = Manifest::from_toml_str(&manifest_text)?;
@@ -92,27 +84,31 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
             "NEXTCLOUD_ADMIN_USER".to_owned()
         ]
     );
-    for value in &values {
+
+    let identity = hl_cli::identity::load_identity(layout)?;
+    let vault = hl_secrets::load_vault(layout, &identity)?;
+    for key in [
+        "MYSQL_ROOT_PASSWORD",
+        "MYSQL_PASSWORD",
+        "NEXTCLOUD_ADMIN_PASSWORD",
+    ] {
+        let value = vault
+            .stack_secret("cloud", key)
+            .expect("generated secret must be stored in the vault");
+        assert_eq!(value.len(), hl_inspect::GENERATED_PASSWORD_LENGTH);
+        assert!(
+            value.chars().all(|ch| SAFE_PASSWORD_ALPHABET.contains(ch)),
+            "generated secret {key} contains unsafe characters"
+        );
+        assert!(
+            !messages.contains(value),
+            "generated secret {key} must never be echoed in CLI output"
+        );
         assert!(
             !manifest_text.contains(value),
             "secret values must never be stored in homelab.toml"
         );
     }
-
-    let identity = hl_cli::identity::load_identity(layout)?;
-    let vault = hl_secrets::load_vault(layout, &identity)?;
-    assert_eq!(
-        vault.stack_secret("cloud", "MYSQL_ROOT_PASSWORD"),
-        Some(values[1].as_str())
-    );
-    assert_eq!(
-        vault.stack_secret("cloud", "MYSQL_PASSWORD"),
-        Some(values[2].as_str())
-    );
-    assert_eq!(
-        vault.stack_secret("cloud", "NEXTCLOUD_ADMIN_PASSWORD"),
-        Some(values[3].as_str())
-    );
     assert_eq!(
         vault.stack_secret("cloud", "NEXTCLOUD_ADMIN_USER"),
         Some("admin")

@@ -3,11 +3,15 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Result, bail};
-use hl_core::PathLayout;
+use hl_backup::{BackupCredentials, CommandRunner, CommandSpec, SystemRunner, restic_base};
 use hl_core::validation::{
     ResticRootIssue, validate_restic_repository, validate_restic_root_under,
 };
+use hl_core::{PathLayout, handoff_tree, shell_quote};
+use zeroize::Zeroizing;
 
+use crate::firewall::local_path;
+use crate::host_checks::is_root;
 use crate::prompts::Prompt;
 
 /// Classifies a saved Restic repository before a resumed transaction continues.
@@ -150,6 +154,76 @@ pub fn prompt_restic_repository(
             return Ok(repository);
         }
     }
+}
+
+/// Prompts for the Restic password twice and rejects empty or mismatched entries.
+pub fn confirm_restic_password(prompt: &mut dyn Prompt) -> Result<Zeroizing<String>> {
+    for _ in 0..3 {
+        let password = prompt.password("Restic repository password (input hidden)")?;
+        let confirmation = prompt.password("Confirm Restic repository password (input hidden)")?;
+        if password.is_empty() {
+            prompt.message("The Restic password is empty; enter a non-empty password.")?;
+            continue;
+        }
+        if password.as_str() != confirmation.as_str() {
+            prompt.message("The two entries do not match; enter the password twice again.")?;
+            continue;
+        }
+        return Ok(password);
+    }
+    bail!("Restic password confirmation failed three times; re-run `hl-cli init` to continue")
+}
+
+/// Builds the restic command; the password reaches restic via the child environment only.
+pub fn restic_repo_command(
+    repository: &str,
+    password: &str,
+    initialized: bool,
+) -> Result<CommandSpec> {
+    let credentials = BackupCredentials::new(repository, password)?;
+    Ok(restic_base(&credentials).arg(if initialized { "snapshots" } else { "init" }))
+}
+
+/// Initializes or verifies the Restic repository so the wizard never journals a bad password.
+pub fn init_restic_repo(
+    prompt: &mut dyn Prompt,
+    repository: &str,
+    password: &Zeroizing<String>,
+) -> Result<()> {
+    let local = local_path(repository);
+    let initialized = local
+        .as_deref()
+        .map(|path| Path::new(path).join("config").is_file())
+        .unwrap_or(false);
+    let command = restic_repo_command(repository, password.as_str(), initialized)?;
+    let subcommand = if initialized { "snapshots" } else { "init" };
+    if !is_root() {
+        prompt.message(
+            "Automated Restic setup requires root. Run the repository setup in a second \
+             terminal; restic asks for the password, so it never appears on the command \
+             line:",
+        )?;
+        prompt.message(&format!(
+            "sudo RESTIC_REPOSITORY={} restic {subcommand}",
+            shell_quote(repository)
+        ))?;
+        return Ok(());
+    }
+    let output = SystemRunner.run(&command)?;
+    if !output.is_success() {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        bail!("restic {subcommand} failed for repository '{repository}': {detail}");
+    }
+    if let Some(path) = local.as_deref() {
+        handoff_tree(Path::new(path))?;
+    }
+    let outcome = if initialized {
+        "verified"
+    } else {
+        "initialized"
+    };
+    prompt.message(&format!("Restic repository {outcome} for '{repository}'."))?;
+    Ok(())
 }
 
 fn suggested_restic_path(repository: &str, expected: &Path) -> PathBuf {

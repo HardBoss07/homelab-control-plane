@@ -105,9 +105,20 @@ async fn add_preset_stack_writes_route_volume_and_compose() -> Result<()> {
         layout.stack_data_dir("media").join("cache").is_dir(),
         "apply must create stack volume directories before Compose starts"
     );
-    let env_file = layout.runtime_env_dir().join("media.env");
+    let media_env_dir = layout.stack_env_dir("media");
     assert!(
-        env_file.is_file(),
+        media_env_dir.is_dir(),
+        "zero-secret stack must still get a per-service env directory"
+    );
+    let env_entries: Vec<_> = std::fs::read_dir(&media_env_dir)?.collect();
+    assert!(
+        env_entries
+            .iter()
+            .any(|entry| entry.as_ref().ok().is_some_and(|entry| entry
+                .path()
+                .extension()
+                .and_then(|ext| ext.to_str())
+                == Some("env"))),
         "zero-secret stack must still get a .env file"
     );
     assert!(layout.traefik_dynamic_path().is_file());

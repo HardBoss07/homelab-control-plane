@@ -2,6 +2,8 @@
 
 #[path = "cli_workflow/activation.rs"]
 mod activation;
+#[path = "cli_workflow/add_root_guard.rs"]
+mod add_root_guard;
 #[path = "cli_workflow/backup_hook.rs"]
 mod backup_hook;
 #[path = "cli_workflow/common.rs"]

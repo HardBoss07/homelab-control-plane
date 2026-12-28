@@ -21,7 +21,7 @@ pub async fn next_event(
         WizardStep::HostPrerequisites => {
             let verified = verify_prerequisites(prompt)?;
             crate::firewall::offer_rules(prompt)?;
-            crate::rmem::offer_rmem_max(prompt)?;
+            crate::rmem::offer_buffer_tuning(prompt)?;
             WizardEvent::HostPrerequisitesVerified { verified }
         }
         WizardStep::MasterKeyBackup => {
@@ -132,7 +132,8 @@ pub async fn next_event(
                 });
             }
             crate::firewall::prepare_restic(prompt, &repository)?;
-            let password = prompt.password("Restic repository password (input hidden)")?;
+            let password = crate::commands::init::confirm_restic_password(prompt)?;
+            crate::commands::init::init_restic_repo(prompt, &repository, &password)?;
             secrets.insert("RESTIC_PASSWORD".to_owned(), password.to_string());
             return Ok(WizardEvent::AdminCredentials {
                 secrets,

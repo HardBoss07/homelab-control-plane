@@ -24,7 +24,7 @@ async fn apply_no_start_unlinks_scoped_env_after_render() -> Result<()> {
         "apply must still render the Compose file"
     );
     assert!(
-        !layout.runtime_env_dir().join("media.env").exists(),
+        !layout.stack_env_dir("media").exists(),
         "apply --no-start must unlink the scoped .env before returning"
     );
     Ok(())
@@ -56,11 +56,11 @@ async fn render_runtime_error_unlinks_partially_materialized_envs() -> Result<()
         "an invalid secret key must fail rendering after earlier stacks"
     );
     assert!(
-        !layout.runtime_env_dir().join("media.env").exists(),
+        !layout.stack_env_dir("media").exists(),
         "a failed render must unlink earlier materialized stack .env files"
     );
     assert!(
-        !layout.runtime_env_dir().join("zz_bad.env").exists(),
+        !layout.stack_env_dir("zz_bad").exists(),
         "the failing stack must not leave a scoped .env"
     );
     Ok(())
@@ -105,7 +105,7 @@ async fn rollback_restart_unlinks_scoped_env_when_compose_fails() -> Result<()> 
     );
     let err = outcome.expect_err("a placeholder digest cannot pass a compose restart on any host");
     assert!(
-        !layout.runtime_env_dir().join("media.env").exists(),
+        !layout.stack_env_dir("media").exists(),
         "StackEnvGuard must unlink the scoped .env when the compose restart fails: {err}"
     );
     Ok(())

@@ -39,18 +39,23 @@ fn add_preset_backup_hook_uses_editable_db_default() -> Result<()> {
         ..AddStackData::default()
     };
 
-    let mut accept = ScriptedPrompt::new(vec![Reply::Text("pg_dump -U immich immich".into())]);
+    let mut accept = ScriptedPrompt::new(vec![Reply::Text(
+        "PGPASSWORD=\"$POSTGRES_PASSWORD\" pg_dump -U immich immich".into(),
+    )]);
     let event =
         hl_cli::wizard::add::next_event(WizardStep::BackupHook, &immich, layout, &mut accept)?;
     match event {
         WizardEvent::BackupHookSelected { hook } => {
-            assert_eq!(hook.as_deref(), Some("pg_dump -U immich immich"));
+            assert_eq!(
+                hook.as_deref(),
+                Some("PGPASSWORD=\"$POSTGRES_PASSWORD\" pg_dump -U immich immich")
+            );
         }
         other => anyhow::bail!("unexpected event: {other:?}"),
     }
     assert_eq!(
         accept.default_for("Database dump pre-hook"),
-        Some("pg_dump -U immich immich".to_owned())
+        Some("PGPASSWORD=\"$POSTGRES_PASSWORD\" pg_dump -U immich immich".to_owned())
     );
     assert!(accept.messages().contains("Enter accepts the default"));
 
@@ -82,11 +87,12 @@ fn add_preset_backup_hook_uses_editable_db_default() -> Result<()> {
         WizardEvent::BackupHookSelected { hook } => assert!(hook.is_none()),
         other => anyhow::bail!("unexpected event: {other:?}"),
     }
-    assert!(
-        mariadb
-            .default_for("Database dump pre-hook")
-            .is_some_and(|default| default.contains("mariadb-dump"))
-    );
+    let nextcloud_default = mariadb
+        .default_for("Database dump pre-hook")
+        .expect("nextcloud default hook");
+    assert!(nextcloud_default.contains("mariadb-dump"));
+    assert!(nextcloud_default.contains("MYSQL_PWD=\"$MYSQL_PASSWORD\""));
+    assert!(!nextcloud_default.contains("-p\"$MYSQL_PASSWORD\""));
     assert!(mariadb.messages().contains("not a database dump command"));
     Ok(())
 }

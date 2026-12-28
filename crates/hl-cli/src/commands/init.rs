@@ -13,7 +13,10 @@ use crate::service_activation;
 use crate::util::{new_session_id, now_unix, read_manifest};
 use crate::wizard;
 
-pub use restic::{preflight_restic_root, preflight_saved_restic, prompt_restic_repository};
+pub use restic::{
+    confirm_restic_password, init_restic_repo, preflight_restic_root, preflight_saved_restic,
+    prompt_restic_repository, restic_repo_command,
+};
 
 /// Runs the guided node initialization flow and commits the manifest and vault.
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
