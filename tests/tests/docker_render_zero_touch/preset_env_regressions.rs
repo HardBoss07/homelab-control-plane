@@ -75,10 +75,7 @@ fn standalone_preset_renders_companion_images_and_networks() -> Result<()> {
     let document: Value = serde_yaml_ng::from_str(&artifact.yaml)?;
     let services = &document["services"];
 
-    assert_eq!(
-        services["nextcloud"]["image"].as_str(),
-        Some("nextcloud")
-    );
+    assert_eq!(services["nextcloud"]["image"].as_str(), Some("nextcloud"));
     assert_eq!(
         services["nextcloud_db"]["image"].as_str(),
         Some("mariadb:11")

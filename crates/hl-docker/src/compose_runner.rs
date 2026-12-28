@@ -3,9 +3,7 @@ use std::path::PathBuf;
 use hl_core::PathLayout;
 
 use crate::error::{DockerError, DockerResult};
-use crate::render::yaml::{
-    override_file_path, source_compose_file, standalone_file_path,
-};
+use crate::render::yaml::{override_file_path, source_compose_file, standalone_file_path};
 
 /// Docker Compose lifecycle action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

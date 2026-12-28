@@ -109,6 +109,30 @@ fn env_changed(
             return Ok(true);
         }
     }
+    if let Ok(dir_entries) = std::fs::read_dir(layout.stack_env_dir(name)) {
+        for entry in dir_entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_file() {
+                continue;
+            }
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("env") {
+                continue;
+            }
+            let Some(service) = path
+                .file_name()
+                .and_then(|file_name| file_name.to_str())
+                .and_then(|file_name| file_name.strip_suffix(".env"))
+            else {
+                continue;
+            };
+            if !plan.contains_key(service) {
+                return Ok(true);
+            }
+        }
+    }
     Ok(false)
 }
 

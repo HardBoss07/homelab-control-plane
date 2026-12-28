@@ -97,16 +97,8 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
     let alpine_image = resolved
         .get(INIT_PERMS_IMAGE_KEY)
         .cloned()
-        .unwrap_or_else(|| {
-            fallback_reference(&ImagePolicy::new("alpine", ImageTrack::major(3)))
-        });
-    add_init_services(
-        layout,
-        stack_name,
-        stack,
-        &alpine_image,
-        &mut services,
-    );
+        .unwrap_or_else(|| fallback_reference(&ImagePolicy::new("alpine", ImageTrack::major(3))));
+    add_init_services(layout, stack_name, stack, &alpine_image, &mut services);
     for (name, service) in services.iter_mut() {
         if name.starts_with("init-perms-")
             && let Value::Object(body) = service
@@ -122,7 +114,7 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
         "services": Value::Object(services),
         "networks": json!({
             (proxy_network_name): { "external": true },
-            (internal_network.as_str()): {},
+            (internal_network.as_str()): { "internal": true },
         }),
     })
 }
@@ -143,21 +135,26 @@ fn service_image(
     service: &str,
     resolved: &BTreeMap<String, String>,
 ) -> Option<String> {
-    if let Some(image) = resolved.get(service) {
-        return Some(image.clone());
-    }
     if stack.source_type != SourceType::Preset {
-        return image_reference(stack);
+        if let Some(image) = image_reference(stack) {
+            return Some(image);
+        }
+        return resolved.get(service).cloned();
     }
-    let Some(preset) = preset else {
-        return stack.image.clone();
-    };
-    if preset.service_name() == service
-        && let Some(image) = stack.image.clone()
-    {
-        return Some(image);
+    if let Some(preset) = preset {
+        let default = fallback_service_image(preset, service);
+        if preset.service_name() == service
+            && let Some(image) = stack.image.clone()
+            && Some(&image) != default.as_ref()
+        {
+            return Some(image);
+        }
+        return resolved.get(service).cloned().or(default);
     }
-    fallback_service_image(preset, service)
+    stack
+        .image
+        .clone()
+        .or_else(|| resolved.get(service).cloned())
 }
 
 fn service_body(
@@ -181,7 +178,10 @@ fn service_body(
         }
     }
 
-    body.insert("env_file".to_owned(), service_env_file(layout, stack_name, service));
+    body.insert(
+        "env_file".to_owned(),
+        service_env_file(layout, stack_name, service),
+    );
     body.insert("restart".to_owned(), json!("unless-stopped"));
 
     let volumes = service_volumes(layout, stack_name, stack, service);
