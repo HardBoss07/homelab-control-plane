@@ -88,7 +88,7 @@ async fn reconciles_tunnel_dns_orphans_and_access_policies() -> Result<()> {
     assert!(
         calls
             .iter()
-            .any(|call| call == "access:control.example.com/webhooks")
+            .any(|call| call == "access:control.example.com/webhooks/*")
     );
     Ok(())
 }

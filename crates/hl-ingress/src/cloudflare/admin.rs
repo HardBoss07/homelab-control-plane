@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use hl_core::Manifest;
 
 use super::{AccessPolicy, DnsRecord, MANAGED_ACCESS_APP_PREFIX, TunnelRule};
+use crate::traefik::ADMIN_WEBHOOK_PATH;
 
 /// Appends the admin tunnel rule, DNS record, and Access policies.
 ///
@@ -28,7 +29,7 @@ pub(super) fn push_admin_ingress(
     }
     access.push(AccessPolicy {
         name: format!("{MANAGED_ACCESS_APP_PREFIX}admin-webhooks"),
-        domain: format!("{admin_host}/webhooks"),
+        domain: format!("{admin_host}{ADMIN_WEBHOOK_PATH}/*"),
         decision: "bypass".into(),
         allowed_emails: Vec::new(),
     });

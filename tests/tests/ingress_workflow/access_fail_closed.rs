@@ -138,7 +138,7 @@ async fn empty_bypass_policy_still_grants_everyone() -> Result<()> {
 
     let policy = AccessPolicy {
         name: "homelab-admin-webhooks".into(),
-        domain: "control.example.com/webhooks".into(),
+        domain: "control.example.com/webhooks/*".into(),
         decision: "bypass".into(),
         allowed_emails: Vec::new(),
     };
