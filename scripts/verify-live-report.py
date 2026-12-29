@@ -19,8 +19,12 @@ except ModuleNotFoundError:  # pragma: no cover - Python older than 3.11
 
 REDACTION_PATTERNS = (
     re.compile(
-        r"(?i)((?:password|passwd|secret|token|api[_-]?key|private[_-]?key)"
-        r"[A-Za-z0-9_]*\s*[:=]\s*)\S+"
+        r"(?i)(?<![/\\])((?:password|passwd|secret|token|api[_-]?key|private[_-]?key)"
+        r"[A-Za-z0-9_]*\s*[:=]\s*)(?!\[|\{)\S+"
+    ),
+    re.compile(
+        r'(?i)("(?:key|[A-Za-z0-9_]*(?:private[_-]?key|password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*)"'
+        r'\s*:\s*")(?:\\.|[^"\\\r\n])*'
     ),
     re.compile(r"(?i)(authorization:\s*[A-Za-z]+\s+)\S+"),
     re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]+"),
