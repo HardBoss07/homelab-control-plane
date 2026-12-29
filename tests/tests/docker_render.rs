@@ -226,6 +226,7 @@ fn override_keeps_companion_database_image_on_multi_service_stack() -> Result<()
     let document = parse(&artifact.yaml)?;
     let web = &document["services"]["web"];
     let db = &document["services"]["db"];
+    assert_eq!(web["image"].as_str(), Some("custom-web:1.0"));
     assert!(
         db.get("image").is_none(),
         "override must not replace the database image"
