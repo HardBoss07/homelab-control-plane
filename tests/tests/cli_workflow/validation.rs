@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use hl_cli::commands::add;
+use homelab_tests::TestEnv;
 
 use super::common::{Reply, ScriptedPrompt, initialized};
 
@@ -74,6 +75,23 @@ async fn add_accepts_masked_custom_secret() -> Result<()> {
         vault.stack_secret("media", "MYSQL_DATABASE"),
         Some("nextcloud-db-password-2026")
     );
+    Ok(())
+}
+
+#[test]
+fn restic_display_redaction_stops_at_quotes_and_whitespace() -> Result<()> {
+    let env = TestEnv::new()?;
+    let mut prompt = ScriptedPrompt::new_non_interactive(Vec::new());
+    let repository = "relative \"s3://user:secret@host\" note @tail";
+    let error =
+        hl_cli::commands::init::preflight_restic_root(env.layout(), &mut prompt, repository, false)
+            .expect_err("relative repository must be rejected");
+    let detail = error.to_string();
+    assert!(
+        detail.contains("relative \"s3://<redacted>@host\" note @tail"),
+        "{detail}"
+    );
+    assert!(!detail.contains("secret"), "{detail}");
     Ok(())
 }
 

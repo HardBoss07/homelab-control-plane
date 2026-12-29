@@ -12,7 +12,11 @@ pub(super) fn redact_repository(repository: &str) -> String {
         let boundary = index + 3;
         output.push_str(&rest[..boundary]);
         let after = &rest[boundary..];
-        let authority_end = after.find(['/', '?', '#']).unwrap_or(after.len());
+        let authority_end = after
+            .find(|character: char| {
+                matches!(character, '/' | '?' | '#' | '"' | '\'') || character.is_ascii_whitespace()
+            })
+            .unwrap_or(after.len());
         let authority = &after[..authority_end];
         if let Some(at) = authority.rfind('@') {
             output.push_str(REDACTED);
