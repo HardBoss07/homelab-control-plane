@@ -51,11 +51,12 @@ pub fn commit_session(
         }
         FlowData::AddStack(data) => {
             apply_stack_secrets(&mut vault, data)?;
+            let name = stack_name(data)?.to_owned();
             let mut existing = load_manifest(layout)?;
             let mut stack = manifest::build_stack_config(data)?;
+            populate_preset_secret_keys(layout, &mut stack, &vault, &name)?;
             let (resolved, stack_warnings) = images::resolve_stack_images(layout, &mut stack)?;
             warnings.extend(stack_warnings);
-            let name = stack_name(data)?.to_owned();
             image_cache = Some((name.clone(), resolved));
             existing.stacks.insert(name, stack);
             (existing, None)
@@ -154,6 +155,37 @@ fn apply_admin_secrets(vault: &mut VaultData, secrets: &SecretValues) {
     for (key, value) in secrets {
         vault.set_admin(key.as_str(), value.as_str());
     }
+}
+
+fn populate_preset_secret_keys(
+    layout: &PathLayout,
+    stack: &mut hl_core::StackConfig,
+    vault: &VaultData,
+    name: &str,
+) -> WizardResult<()> {
+    if stack.source_type != hl_core::SourceType::Preset {
+        return Ok(());
+    }
+    let Some(preset) = stack
+        .preset
+        .as_deref()
+        .map(|preset| hl_inspect::find_preset(&layout.presets_dir(), preset))
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(());
+    };
+    let mut keys: std::collections::BTreeSet<String> = stack.secrets.iter().cloned().collect();
+    if let Some(values) = vault.stack_values(name) {
+        keys.extend(values.keys().cloned());
+    }
+    for spec in &preset.secrets {
+        if spec.required {
+            keys.insert(spec.env_key.clone());
+        }
+    }
+    stack.secrets = keys.into_iter().collect();
+    Ok(())
 }
 
 fn apply_stack_secrets(vault: &mut VaultData, data: &AddStackData) -> WizardResult<()> {
