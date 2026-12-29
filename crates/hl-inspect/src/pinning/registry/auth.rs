@@ -20,7 +20,7 @@ pub(crate) fn parse_bearer_challenge(header: &str) -> Option<BearerChallenge> {
     let mut realm = None;
     let mut service = None;
     let mut scope = None;
-    for parameter in parameters.split(',') {
+    for parameter in split_parameters(parameters) {
         let Some((name, value)) = parameter.trim().split_once('=') else {
             continue;
         };
@@ -42,6 +42,31 @@ pub(crate) fn parse_bearer_challenge(header: &str) -> Option<BearerChallenge> {
     })
 }
 
+fn split_parameters(parameters: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (index, character) in parameters.char_indices() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                quoted = false;
+            }
+        } else if character == '"' {
+            quoted = true;
+        } else if character == ',' {
+            parts.push(&parameters[start..index]);
+            start = index + 1;
+        }
+    }
+    parts.push(&parameters[start..]);
+    parts
+}
+
 /// Builds the anonymous token endpoint request for one challenge.
 pub(crate) fn token_request(challenge: &BearerChallenge) -> HttpRequest {
     let mut url = challenge.realm.clone();
@@ -49,18 +74,45 @@ pub(crate) fn token_request(challenge: &BearerChallenge) -> HttpRequest {
     if let Some(service) = challenge.service.as_deref() {
         url.push(separator);
         url.push_str("service=");
-        url.push_str(service);
+        url.push_str(&encode_query_value(service));
         separator = '&';
     }
     if let Some(scope) = challenge.scope.as_deref() {
         url.push(separator);
         url.push_str("scope=");
-        url.push_str(scope);
+        url.push_str(&encode_query_value(scope));
     }
     HttpRequest {
         url,
         headers: vec![("Accept".to_owned(), "application/json".to_owned())],
     }
+}
+
+fn encode_query_value(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut encoded = String::with_capacity(value.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'%'
+            && index + 2 < bytes.len()
+            && bytes[index + 1].is_ascii_hexdigit()
+            && bytes[index + 2].is_ascii_hexdigit()
+        {
+            encoded.push('%');
+            encoded.push(bytes[index + 1] as char);
+            encoded.push(bytes[index + 2] as char);
+            index += 3;
+            continue;
+        }
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+        index += 1;
+    }
+    encoded
 }
 
 /// Extracts the bearer token from a token endpoint JSON response body.

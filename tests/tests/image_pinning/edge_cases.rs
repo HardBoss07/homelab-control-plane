@@ -49,11 +49,7 @@ fn follows_docker_hub_and_oci_pagination() -> Result<()> {
     let mut transport = MockTransport::default();
     transport.insert(
         "https://hub.docker.com/v2/repositories/library/demo/tags?page_size=100&ordering=last_updated",
-        Ok(HttpResponse {
-            status: 200,
-            headers: BTreeMap::new(),
-            body: hub_first,
-        }),
+        Ok(HttpResponse { status: 200, headers: BTreeMap::new(), body: hub_first }),
     );
     transport.insert(
         "https://hub.docker.com/v2/repositories/library/demo/tags?page=2",
@@ -67,7 +63,6 @@ fn follows_docker_hub_and_oci_pagination() -> Result<()> {
     let resolved = resolver.resolve(&ImagePolicy::new("demo", ImageTrack::any()))?;
     assert_eq!(resolved.tag, "1.1.0");
     assert_eq!(resolved.reference, format!("demo:1.1.0@{second}"));
-
     let mut transport = MockTransport::default();
     transport.insert(
         "https://ghcr.io/v2/demo/app/tags/list",
@@ -103,7 +98,6 @@ fn follows_docker_hub_and_oci_pagination() -> Result<()> {
     assert_eq!(resolved.digest.as_deref(), Some(oci_digest.as_str()));
     Ok(())
 }
-
 #[test]
 fn resolves_relative_oci_link_pagination_target() -> Result<()> {
     let mut transport = MockTransport::default();
@@ -141,11 +135,9 @@ fn resolves_relative_oci_link_pagination_target() -> Result<()> {
     assert_eq!(resolved.digest.as_deref(), Some(oci_digest.as_str()));
     Ok(())
 }
-
 struct AuthMock {
     state: Mutex<u8>,
 }
-
 impl RegistryTransport for AuthMock {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
         if request.url == "https://ghcr.io/v2/demo/app/tags/list" {
@@ -159,7 +151,7 @@ impl RegistryTransport for AuthMock {
                     status: 401,
                     headers: header(
                         "WWW-Authenticate",
-                        "Bearer realm=\"https://ghcr.io/token\",service=\"ghcr.io\",scope=\"repository:demo/app:pull\"",
+                        "Bearer realm=\"https://ghcr.io/token\",service=\"ghcr.io,quoted %2F\",scope=\"repository:demo/app:pull\"",
                     ),
                     body: String::new(),
                 });
@@ -175,7 +167,9 @@ impl RegistryTransport for AuthMock {
                 body: r#"{"tags":["1.0.0"]}"#.to_owned(),
             });
         }
-        if request.url == "https://ghcr.io/token?service=ghcr.io&scope=repository:demo/app:pull" {
+        if request.url
+            == "https://ghcr.io/token?service=ghcr.io%2Cquoted%20%2F&scope=repository%3Ademo%2Fapp%3Apull"
+        {
             return Ok(HttpResponse {
                 status: 200,
                 headers: BTreeMap::new(),
@@ -188,7 +182,6 @@ impl RegistryTransport for AuthMock {
         )))
     }
 }
-
 #[test]
 fn exchanges_bearer_token_after_oci_401_challenge() -> Result<()> {
     let transport = AuthMock {
@@ -199,7 +192,6 @@ fn exchanges_bearer_token_after_oci_401_challenge() -> Result<()> {
     assert_eq!(resolved.tag, "1.0.0");
     Ok(())
 }
-
 #[test]
 fn failed_transport_is_not_reported_as_offline() {
     let mut transport = MockTransport::default();
@@ -211,7 +203,6 @@ fn failed_transport_is_not_reported_as_offline() {
     let error = resolver.resolve(&ImagePolicy::new("alpine", ImageTrack::major(3)));
     assert!(matches!(error, Err(ResolveError::Failed { .. })));
 }
-
 #[test]
 fn rejects_invalid_paths_and_accepts_case_insensitive_hosts() -> Result<()> {
     for bad in ["a/../b", "a//b", "/a", "a/"] {
@@ -224,7 +215,6 @@ fn rejects_invalid_paths_and_accepts_case_insensitive_hosts() -> Result<()> {
     assert_eq!(docker.registry, Registry::DockerHub);
     Ok(())
 }
-
 #[test]
 fn validates_sha256_digests_strictly() -> Result<()> {
     let valid = digest('a');
@@ -242,7 +232,6 @@ fn validates_sha256_digests_strictly() -> Result<()> {
     assert!(parse_manifest_digest(&response).is_none());
     Ok(())
 }
-
 #[test]
 fn demotes_build_date_tags_and_filters_dev_prereleases() {
     let track = ImageTrack::any();
