@@ -247,6 +247,26 @@ fn env_assignment_before_docker_is_detected_as_docker() -> Result<()> {
 }
 
 #[test]
+fn command_lookup_flags_are_not_command_position() -> Result<()> {
+    for hook in [
+        "command -v docker; pg_dump -U app app",
+        "command -V docker; pg_dump -U app app",
+    ] {
+        let commands = run_hook(hook)?;
+        assert!(
+            commands.iter().any(|command| command.program == "docker"),
+            "command lookup must not bypass database hook routing: {hook}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn command_p_flag_preserves_docker_command_detection() -> Result<()> {
+    assert_detected_as_command("command -p docker run alpine; pg_dump -U app app")
+}
+
+#[test]
 fn wrapper_prefixes_preserve_docker_command_detection() -> Result<()> {
     for hook in [
         "sudo docker run alpine; pg_dump -U app app",

@@ -104,6 +104,10 @@ impl TokenState {
                     return false;
                 }
                 if token.starts_with('-') {
+                    if wrapper == Wrapper::Command && matches!(token, "-v" | "-V") {
+                        self.at_command = false;
+                        return false;
+                    }
                     if takes_separate_value(wrapper, token) {
                         self.skip_value = true;
                     }
