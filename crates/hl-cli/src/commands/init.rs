@@ -98,6 +98,7 @@ async fn finish(
     }
     // Push the freshly committed manifest-derived ingress to Cloudflare.
     crate::commands::ingress_sync::sync(layout, &manifest, &vault, prompt, false).await?;
+    crate::commands::ingress_sync::ensure_under_attack_exemption(&manifest, &vault, prompt).await?;
 
     prompt.message(&format!(
         "Node initialized. Vault recipient: {}",

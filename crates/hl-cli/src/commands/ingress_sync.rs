@@ -7,11 +7,15 @@
 //! air-gapped runs skip the remote stages without changing command
 //! signatures.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
-use hl_core::{Manifest, PathLayout};
-use hl_ingress::{CloudflareClient, DnsOutcome, IngressSyncSummary};
+use hl_core::{Exposure, Manifest, PathLayout};
+use hl_ingress::{
+    CloudflareClient, DnsOutcome, IngressSyncSummary, RuleOutcome, UAM_BYPASS_RULE_REF,
+    under_attack_host_expression,
+};
 use hl_secrets::VaultData;
 
 use crate::prompts::Prompt;
@@ -25,6 +29,12 @@ static REMOTE_SYNC_DISABLED: AtomicBool = AtomicBool::new(false);
 /// never re-enabled, so parallel test threads never race on it.
 pub fn disable_remote_sync() {
     REMOTE_SYNC_DISABLED.store(true, Ordering::SeqCst);
+}
+
+/// Returns true when remote Cloudflare API calls are disabled for this process.
+#[must_use]
+pub fn remote_sync_disabled() -> bool {
+    REMOTE_SYNC_DISABLED.load(Ordering::SeqCst)
 }
 
 /// Syncs the manifest-derived ingress state to local files and Cloudflare.
@@ -61,6 +71,107 @@ pub async fn sync(
         .context("ingress sync failed")?;
     report(&summary, prompt)?;
     Ok(Some(summary))
+}
+
+/// Detects Cloudflare Under Attack mode and upserts the scoped exemption rule.
+///
+/// The admin hostname is always exempted. Public or Zero Trust stacks are only
+/// exempted when their manifest sets `bypass_under_attack = true`. Missing API
+/// token permissions print manual remediation guidance instead of failing.
+pub async fn ensure_under_attack_exemption(
+    manifest: &Manifest,
+    vault: &VaultData,
+    prompt: &mut dyn Prompt,
+) -> Result<()> {
+    if remote_sync_disabled() {
+        return Ok(());
+    }
+    let ingress = &manifest.ingress;
+    let (Some(token), Some(account), Some(zone)) = (
+        vault.admin_value_case_tolerant(&ingress.cf_api_token_key),
+        vault.admin_value_case_tolerant(&ingress.cf_account_id_key),
+        vault.admin_value_case_tolerant(&ingress.cf_zone_id_key),
+    ) else {
+        return Ok(());
+    };
+    let client = CloudflareClient::new(token, account, zone)
+        .context("failed to build the Cloudflare API client")?;
+    let admin_host = manifest
+        .ingress
+        .admin_hostname(&manifest.node.domain)
+        .trim()
+        .to_ascii_lowercase();
+    let mut exempt = BTreeSet::from([admin_host.clone()]);
+    let mut protected = BTreeSet::new();
+    for stack in manifest.stacks.values() {
+        for route in &stack.routes {
+            if !matches!(route.exposure, Exposure::Public | Exposure::ZeroTrust)
+                || route.subdomain.trim().is_empty()
+            {
+                continue;
+            }
+            let hostname = route
+                .hostname(&manifest.node.domain)
+                .trim()
+                .to_ascii_lowercase();
+            if hostname == admin_host {
+                continue;
+            }
+            if stack.bypass_under_attack {
+                exempt.insert(hostname);
+            } else {
+                protected.insert(hostname);
+            }
+        }
+    }
+    protected.retain(|host| !exempt.contains(host));
+    let hosts: Vec<String> = exempt.iter().cloned().collect();
+    let outcome = client
+        .ensure_under_attack_exception(zone, &hosts)
+        .await
+        .context("failed to check or update Cloudflare Under Attack mode rules")?;
+    match outcome {
+        RuleOutcome::NotUnderAttack => Ok(()),
+        RuleOutcome::Created | RuleOutcome::Updated | RuleOutcome::Unchanged => {
+            let action = match outcome {
+                RuleOutcome::Created => {
+                    format!("Created Configuration Rule \"{UAM_BYPASS_RULE_REF}\"")
+                }
+                RuleOutcome::Updated => {
+                    format!("Updated Configuration Rule \"{UAM_BYPASS_RULE_REF}\"")
+                }
+                _ => format!("Configuration Rule \"{UAM_BYPASS_RULE_REF}\" is already active"),
+            };
+            let mut message = format!(
+                "[warn] Cloudflare \"I'm Under Attack\" mode is enabled on zone {}.\n       {action}\n       setting security_level=essentially_off for:",
+                manifest.node.domain
+            );
+            for host in &hosts {
+                message.push_str(&format!("\n         - {host}"));
+            }
+            if protected.is_empty() {
+                message.push_str(
+                    "\n       Public and Zero Trust stacks remain behind Under Attack mode unless opted in:\n         (none)",
+                );
+            } else {
+                message.push_str(
+                    "\n       Public and Zero Trust stacks remain behind Under Attack mode unless opted in:",
+                );
+                for host in &protected {
+                    message.push_str(&format!(
+                        "\n         - {host} (add bypass_under_attack = true if API/git clients break)"
+                    ));
+                }
+            }
+            prompt.message(&message)
+        }
+        RuleOutcome::MissingPermissions => {
+            let expression = under_attack_host_expression(&hosts);
+            prompt.message(&format!(
+                "[warn] Could not check/update Cloudflare Under Attack mode rules (missing permission).\n       Add \"Zone Settings: Read\" and \"Config Rules: Edit\" to your Cloudflare API token,\n       or create a Configuration Rule manually:\n         Expression: {expression}\n         Setting:    Security Level -> Essentially Off"
+            ))
+        }
+    }
 }
 
 /// Recreates the cloudflared container after its local config changed.
