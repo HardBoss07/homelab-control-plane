@@ -43,7 +43,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-01 [Critical] Cloudflare Edge Returns HTTP 403 (`cf-mitigated: challenge`) Under Active "I'm Under Attack" Mode
 
-- **Status:** Deferred (manual live action: disable Under Attack mode in Cloudflare Dashboard -> m4tt3o.dev -> Security -> Settings, or deploy the F-10 build and run `sudo hl-cli init`/`sudo hl-cli apply` to upsert the scoped Configuration Rule; verify with `curl -sI https://control.m4tt3o.dev | grep -iE '^(HTTP/|server:|cf-mitigated:|location:)'` and `curl -sI https://forgejo.m4tt3o.dev | grep -iE '^(HTTP/|server:|cf-mitigated:|location:)'`)
+- **Status:** Deferred (manual live action on homelab-test / Cloudflare; Phase A probe on 2026-12-29: `control.m4tt3o.dev` and `forgejo.m4tt3o.dev` still return `HTTP/2 403` with `cf-mitigated: challenge` and `server: cloudflare`)
 - **Evidence:**
   - Operator confirmed that Cloudflare "I'm Under Attack" mode is enabled on the `m4tt3o.dev` zone.
   - `control.m4tt3o.dev` resolves to Cloudflare IPv6 edge addresses (`2606:4700:3035::6815:34c0`, `2606:4700:3037::ac43:cb36`) and returns `HTTP/2 403`, `content-type: text/html; charset=UTF-8`, `content-length: 4866`, `server: cloudflare`, `cf-mitigated: challenge`, and a CSP allowing `https://challenges.cloudflare.com`.
@@ -60,7 +60,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-02 [Critical] Unredacted TLS Private Keys in Diagnostic Output (`acme.json`)
 
-- **Status:** Done (code updated, verified: scripts/verify-live-report.py now redacts JSON `"key"`/`"PrivateKey"` values and avoids over-redacting `secrets = [` or mount paths; py_compile, Python redaction checks, and cargo test -p homelab-tests --test verify_live pass. Manual live actions remain: rotate `acme.json` via `sudo mv /srv/homelab/data/core-ingress/letsencrypt/acme.json /srv/homelab/data/core-ingress/letsencrypt/acme.json.bak && sudo docker restart core-ingress-traefik-1`, verify `stat -c '%a %U:%G'`, remove `/srv/homelab/data/core-ingress/letsencrypt/acme.json.bak` after verifying the rotated certificates so leaked private keys do not remain on disk, and delete `homelab-diag-clean.txt`)
+- **Status:** Done (script fix verified: `scripts/verify-live-report.py` redacts JSON `"key"`/`"PrivateKey"` values and avoids over-redacting `secrets = [` or mount paths; py_compile, Python redaction checks, and `cargo test -p homelab-tests --test verify_live` pass. Remaining live actions on `homelab-test`: operator approved rotating `acme.json` via `sudo mv /srv/homelab/data/core-ingress/letsencrypt/acme.json /srv/homelab/data/core-ingress/letsencrypt/acme.json.bak && sudo docker restart core-ingress-traefik-1`, verifying `stat -c '%a %U:%G'` and changed certificate serial, then deleting `acme.json.bak`; `homelab-diag-clean.txt` was absent from the WSL repo/cwd and still must be checked on `homelab-test` and any shared copies)
 - **Evidence:**
   - In `homelab-diag-clean.txt`, `/srv/homelab/data/core-ingress/letsencrypt/acme.json` has `"PrivateKey": "<REDACTED>"` under `Account`, but all three entries under `Certificates` (`control.m4tt3o.dev`, `cloud.m4tt3o.dev`, `forgejo.m4tt3o.dev`) include unredacted base64-encoded RSA private keys in their `"key"` fields.
   - On disk, permissions are correct (`-rw------- 1 homelab homelab`), so the exposure comes from the diagnostic collection/redaction step.
@@ -75,7 +75,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-03 [High] `forgejo` Declared in Manifest and Ingress but Not Deployed
 
-- **Status:** Deferred (manual live action: run `sudo hl-cli apply` to deploy forgejo, then verify with `sudo hl-cli status` and `docker compose ls`)
+- **Status:** Deferred (operator approved build + `sudo hl-cli apply` on `homelab-test`; pending execution)
 - **Evidence:**
   - `homelab.toml` declares `[stacks.forgejo]` with `auto_deploy = false` and `update.mode = "manual"`, exposed at `forgejo.m4tt3o.dev`.
   - `runtime/traefik/dynamic.yml` routes `forgejo.m4tt3o.dev` to `http://forgejo:3000`.
@@ -100,7 +100,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-05 [Medium] Orphaned Nextcloud Artifacts and Hostname Mismatch in Diagnostics
 
-- **Status:** Deferred (manual live action: inspect artifacts with `sudo ls -la /srv/homelab/data/nextcloud /srv/homelab/runtime/stacks/nextcloud /srv/homelab/runtime/images/nextcloud.toml /srv/homelab/repos/nextcloud.git`; if retired, back up then remove them and delete any leftover `cloud.m4tt3o.dev` DNS CNAME in Cloudflare Dashboard -> m4tt3o.dev -> DNS, otherwise re-add via `sudo hl-cli add` targeting `cloud.m4tt3o.dev`)
+- **Status:** Deferred (operator decision: Nextcloud KEPT - do NOT delete `/srv/homelab/data/nextcloud`, `/srv/homelab/runtime/stacks/nextcloud`, `/srv/homelab/runtime/images/nextcloud.toml`, or `/srv/homelab/repos/nextcloud.git`; inspect on `homelab-test` and re-add targeting `cloud.m4tt3o.dev` with a pinned digest)
 - **Evidence:**
   - Section 3 probed `nextcloud.m4tt3o.dev`, returning `curl: (6) Could not resolve host: nextcloud.m4tt3o.dev`.
   - The actual previously configured Nextcloud hostname was `cloud.m4tt3o.dev` (confirmed in `runtime/stacks/nextcloud/compose.yml` via `NEXTCLOUD_TRUSTED_DOMAINS` and `OVERWRITECLIURL`, in `acme.json`, and in `cloudflared` logs v2 and v3).
@@ -114,7 +114,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-06 [Medium] Unpinned `nextcloud` Image in Runtime Stack Artifacts
 
-- **Status:** Deferred (manual live action: inspected `crates/hl-inspect/src/pinning/registry.rs` Docker Hub tag request, pagination, digest fallback, and pinned-tag parser; no obvious bug found and `cargo test -p homelab-tests --test image_pinning` passes 15/15. Capture live registry/preset output with `curl -fsSL 'https://hub.docker.com/v2/repositories/library/nextcloud/tags?page_size=100&ordering=last_updated' | jq -r '.results[].name' | head -50` and, only if Nextcloud is being redeployed per F-05, re-run `sudo hl-cli add` with the nextcloud preset and inspect pinning warnings plus `cat /srv/homelab/runtime/images/nextcloud.toml`)
+- **Status:** Deferred (Phase A confirmed Docker Hub page 1 returns 100 tags with `page=2` including `35.0.4` and `34.0.7`; `ImageTrack::any()` + `parse_candidate` accept them, and `fallback_reference` emits bare `nextcloud` on resolution/network failure; no code bug found; verify pinned tag+digest when Nextcloud is re-added on `homelab-test`)
 - **Evidence:**
   - `/srv/homelab/runtime/images/nextcloud.toml` contains `nextcloud = "nextcloud"` (no version tag, no `@sha256:` digest).
   - `/srv/homelab/runtime/stacks/nextcloud/compose.yml` uses `image: nextcloud`.
@@ -126,7 +126,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-07 [Low / Medium] Host UID/GID `999` Collision Exposes Nextcloud MariaDB Files to `systemd-journal`
 
-- **Status:** Deferred (manual live action: check with `id homelab && getent group systemd-journal`; remove orphaned Nextcloud data if retired per F-05 or enable Docker userns-remap in `/etc/docker/daemon.json` during a maintenance window)
+- **Status:** Deferred (Nextcloud KEPT - do NOT delete `var-lib-mysql` or blindly `chown` away from 999:999; check `id homelab && getent group systemd-journal` on `homelab-test`; plan `userns-remap` only during a scheduled maintenance window)
 - **Evidence:**
   - `/srv/homelab/data/nextcloud/var-lib-mysql` is owned by `homelab:systemd-journal` with mode `drwxrwxr-x`, and database files (`ibdata1`, `ib_logfile0`, `aria_log.*`, `undo00*`) have mode `-rw-rw----` (`homelab systemd-journal`).
   - `core-ingress/compose.yml` defaults `HOMELAB_UID:-999` and `HOMELAB_GID:-987`, while `nextcloud/compose.yml` runs `chown -R 999:999 /var/lib/mysql` (MariaDB's container `mysql` user/group).
@@ -137,7 +137,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-08 [Low] Cloudflare Access Webhook Bypass Path Specificity (Unverified Live)
 
-- **Status:** Done (code updated, verified: `hl-ingress` admin webhook bypass domain now uses `<admin_host>/webhooks/*`; updated centralized reconcile and access tests; cargo test -p hl-ingress and cargo test -p homelab-tests --test ingress_workflow pass. Manual live check remains: after `sudo hl-cli apply`, confirm Cloudflare Zero Trust -> Access -> Applications `homelab-admin-webhooks` covers `/webhooks/*`, then test an unauthenticated POST to both the bare `https://control.m4tt3o.dev/webhooks` and the subpath `https://control.m4tt3o.dev/webhooks/forgejo` to verify both reach signature validation)
+- **Status:** Done (code fix verified: `hl-ingress` admin webhook bypass domain now uses `<admin_host>/webhooks/*`; updated centralized reconcile and access tests; `cargo test -p hl-ingress` and `cargo test -p homelab-tests --test ingress_workflow` pass. Fresh Phase A probe: `POST /webhooks` and `POST /webhooks/forgejo` both return `403` with no redirect while Under Attack mode is active; re-test both after F-01/F-10 are live on `homelab-test`)
 - **Evidence:**
   - `crates/hl-ingress/src/cloudflare/admin.rs:29-34` generates the `admin-webhooks` Access bypass policy with `domain: format!("{admin_host}/webhooks")` (exact path without trailing `/*`).
   - `runtime/traefik/dynamic.yml` routes webhooks with `PathPrefix('/webhooks')`.
@@ -148,7 +148,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-09 [Low] Residual Infrastructure Hygiene Items
 
-- **Status:** Deferred (manual live action: verify container counts with `docker network inspect homelab_tocco-internal-network homelab_web storable_storable-net traefik-network web --format '{{.Name}}: {{len .Containers}}'`; if all zero run `docker network rm homelab_tocco-internal-network homelab_web storable_storable-net traefik-network web` and optionally `sudo rmdir /srv/homelab/runtime/traefik/letsencrypt`)
+- **Status:** Deferred (operator approved cleanup of zero-container networks and empty `/srv/homelab/runtime/traefik/letsencrypt` on `homelab-test`; pending live container-count check)
 - **Evidence:**
   - Unused Docker networks present alongside `proxy-net`: `homelab_tocco-internal-network`, `homelab_web`, `storable_storable-net`, `traefik-network`, `web`.
   - Empty unused directory `/srv/homelab/runtime/traefik/letsencrypt` exists (actual Traefik ACME mount is `/srv/homelab/data/core-ingress/letsencrypt:/letsencrypt:rw`).
@@ -159,7 +159,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-10 [Enhancement / Medium] Automated Cloudflare Under Attack Mode Detection & Exemption in `hl-cli init`
 
-- **Status:** Done (code updated, verified: added Cloudflare security level/ruleset helpers, manifest bypass_under_attack opt-in, hl-cli init and hl-cli apply warning wiring, and split config_rules / config_rules_permissions tests; cargo test -p hl-ingress and cargo test -p homelab-tests --test ingress_workflow pass (38 passed); live Cloudflare run remains manual)
+- **Status:** Done (code fix verified: added Cloudflare security level/ruleset helpers, manifest `bypass_under_attack` opt-in, `hl-cli init` and `hl-cli apply` warning wiring, and split config_rules / config_rules_permissions tests; `cargo test -p hl-ingress` and `cargo test -p homelab-tests --test ingress_workflow` pass (38 passed). Pending pull/build/install and live `sudo hl-cli apply` on `homelab-test`; automatic rule creation requires Cloudflare API token permissions `Zone Settings: Read` and `Config Rules: Edit`, otherwise it prints the manual fallback)
 - **Context / Requirement:** Even when Cloudflare "I'm Under Attack" mode is intentionally enabled on the zone, `hl-cli init` should automatically create a scoped exemption for the control plane and print a clear message explaining what was exempted and what remains challenged.
 - **Recommended Mechanism (Configuration Rule vs. WAF Skip Rule):**
   - Use a Cloudflare **Configuration Rule** (`http_config_settings` phase, `action: "set_config"`, `action_parameters.security_level: "essentially_off"` or `"off"`).
