@@ -6,8 +6,10 @@ use anyhow::{Result, bail};
 use hl_inspect::builtin_presets;
 use hl_inspect::pinning::{
     CurlTransport, HttpRequest, HttpResponse, ImagePolicy, ImageResolver, ImageTrack,
-    RegistryTransport, ResolveError, TransportError, parse_candidate, resolve_preset,
+    RegistryTransport, ResolveError, TransportError, load_resolved_images, parse_candidate,
+    resolve_preset, resolved_images_path,
 };
+use homelab_tests::TestEnv;
 
 #[derive(Debug, Default)]
 struct MockTransport {
@@ -243,5 +245,27 @@ fn curl_transport_is_reusable_without_network_calls() {
     let _transport = CurlTransport;
 }
 
+#[test]
+fn corrupt_resolved_images_cache_returns_error() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    assert!(
+        load_resolved_images(layout, "missing")?.is_empty(),
+        "absent cache must load as an empty map"
+    );
+    let path = resolved_images_path(layout, "broken");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, "not = [valid toml")?;
+    assert!(
+        load_resolved_images(layout, "broken").is_err(),
+        "corrupt cache must surface an error"
+    );
+    Ok(())
+}
+
 #[path = "image_pinning/edge_cases.rs"]
 mod edge_cases;
+#[path = "image_pinning/online.rs"]
+mod online;

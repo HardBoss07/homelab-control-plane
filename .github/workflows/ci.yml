@@ -18,7 +18,7 @@ env:
 
 jobs:
   verify:
-    name: cargo xtask ci
+    name: cargo xtask ci-offline
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -39,5 +39,24 @@ jobs:
         with:
           tool: cargo-deny@0.22.2
 
-      - name: Run the workspace gate
-        run: cargo xtask ci
+      - name: Run the offline workspace gate
+        run: cargo xtask ci-offline
+
+  online:
+    name: cargo xtask ci-online
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Run live read-only registry resolution checks
+        run: cargo xtask ci-online

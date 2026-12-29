@@ -137,11 +137,15 @@ When building or extending interactive workflows:
 
 ## 5. Verification Gates
 
-Before considering any pull request or task complete, run the workspace CI task:
+Before considering any pull request or task complete, run the offline workspace CI task:
 
 ```bash
-cargo xtask ci
+cargo xtask ci-offline
 ```
+
+`cargo xtask ci` is an alias for `cargo xtask ci-offline`. Both run architecture lint, `cargo deny check`, `rustfmt --check`, `clippy -D warnings`, and the full workspace test suite with `CARGO_NET_OFFLINE=true`. Neither task performs live network calls.
+
+`cargo xtask ci-online` is the only gate that performs network access. It runs the ignored `online_` integration tests in `tests/tests/image_pinning.rs`, which issue read-only HTTPS requests to Docker Hub and GHCR. GitHub Actions runs both `cargo xtask ci-offline` and `cargo xtask ci-online` on pushes, pull requests, and manual `workflow_dispatch`, while local `cargo xtask ci` and `cargo xtask ci-offline` remain strictly offline.
 
 Any change to `hl-backup`, `hl-secrets`, or `hl-core` must pass the deterministic wipe-and-restore integration test without requiring root privileges or live external network access.
 
