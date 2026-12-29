@@ -16,7 +16,8 @@
     "Event stream dropped after " +
     MAX_TRANSIENT_DROPS +
     " reconnect attempts. The apply job continues on the server; " +
-    "check the Event Journal for the outcome.";
+    "check the Event Journal for the outcome. An expired Cloudflare Access " +
+    "session may require reloading the page.";
 
   // The one stream this module owns: { source, resolve } while open.
   let pending = null;

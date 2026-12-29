@@ -66,8 +66,17 @@
           // The hardened session cookie authenticates the stream, so the
           // raw API token never appears in a request header here.
           credentials: "same-origin",
+          redirect: "manual",
           signal: controller.signal,
         });
+        if (response.type === "opaqueredirect") {
+          const failure = new Error("Cloudflare Access session expired.");
+          failure.code = "cloudflare_access_required";
+          failure.title = "Cloudflare Access session expired";
+          failure.remediation =
+            "Reload the page to re-authenticate through Cloudflare Access.";
+          throw failure;
+        }
         if (!response.ok)
           throw new Error(response.status + " " + response.statusText);
         const reader = response.body.getReader();

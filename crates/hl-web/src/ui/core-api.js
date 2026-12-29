@@ -27,15 +27,17 @@
   // remediation) that the banner renderer consumes.
   async function api(path, options) {
     const init = Object.assign(
-      { credentials: "same-origin", headers: {} },
+      { credentials: "same-origin", headers: {}, redirect: "manual" },
       options || {},
     );
+    if (init.redirect === undefined) init.redirect = "manual";
     if (init.passive === true) init.headers[HEADER_PASSIVE] = "1";
     delete init.passive;
     if (init.body && !init.headers[HEADER_CONTENT_TYPE]) {
       init.headers[HEADER_CONTENT_TYPE] = JSON_CONTENT_TYPE;
     }
     const response = await fetch(path, init);
+    if (response.type === "opaqueredirect") throw cloudflareAccessError();
     // Active authenticated responses carry the slid session expiry so the
     // header timestamp tracks the refreshed 30-minute inactivity window.
     const slidExpiry = Number(response.headers.get(HEADER_SESSION_EXPIRES));
@@ -74,6 +76,17 @@
       throw failure;
     }
     return data;
+  }
+
+  function cloudflareAccessError() {
+    const failure = new Error("Cloudflare Access session expired.");
+    failure.code = "cloudflare_access_required";
+    failure.title = "Cloudflare Access session expired";
+    failure.detail = "The request was redirected by Cloudflare Access.";
+    failure.remediation =
+      "Your Cloudflare Access session expired. Reload the page to re-authenticate.";
+    failure.status = 401;
+    return failure;
   }
 
   // Structured fallback for non-JSON bodies. Raw HTML from an upstream
