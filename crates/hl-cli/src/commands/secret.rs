@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use hl_core::PathLayout;
 use hl_secrets::{VaultData, save_vault};
 use hl_wizard::gates::generate_secret;
+use zeroize::Zeroizing;
 
 use super::vault::load_vault_with_identity;
 use crate::cli::SecretCommand;
@@ -17,13 +18,13 @@ enum Scope {
 /// Executes one secret management subcommand.
 pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt, command: &SecretCommand) -> Result<()> {
     match command {
-        SecretCommand::Set => set(layout, prompt),
+        SecretCommand::Set { overwrite } => set(layout, prompt, *overwrite),
         SecretCommand::Rotate => rotate(layout, prompt),
         SecretCommand::List => list(layout, prompt),
     }
 }
 
-fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+fn set(layout: &PathLayout, prompt: &mut dyn Prompt, overwrite: bool) -> Result<()> {
     let identity = load_identity(layout)?;
     let mut vault = load_vault_with_identity(layout, &identity)?;
     let scope = choose_scope(layout, prompt)?;
@@ -38,8 +39,11 @@ fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     if !crate::util::valid_secret_key(key) {
         bail!("secret key '{key}' must match [A-Za-z_][A-Za-z0-9_]*");
     }
-    if key_exists(&vault, &scope, key) {
-        bail!("secret key '{key}' already exists; use `hl-cli secret rotate` to change it");
+    if key_exists(&vault, &scope, key) && !overwrite {
+        bail!(
+            "secret key '{key}' already exists; use `hl-cli secret set --overwrite` \
+             or `hl-cli secret rotate` to change it"
+        );
     }
     let value = prompt.password(&format!("Value for {key} (input hidden)"))?;
     apply(&mut vault, &scope, key, value.as_str());
@@ -64,12 +68,63 @@ fn rotate(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         .get(index)
         .context("selected secret key disappeared")?
         .clone();
-    apply(&mut vault, &scope, &key, &generate_secret(32));
+    let modes = to_owned(&[
+        "Generate random value (recommended)",
+        "Enter value manually",
+    ]);
+    let value = if prompt.select("Rotation method", &modes)? == 0 {
+        rotated_generated(prompt, &key)?
+    } else {
+        Some(prompt_secret_pair(
+            prompt,
+            &format!("New value for {key} (input hidden)"),
+        )?)
+    };
+    let Some(value) = value else {
+        prompt.message(&format!(
+            "Aborted rotation of '{key}'. The vault was not changed."
+        ))?;
+        return Ok(());
+    };
+    apply(&mut vault, &scope, &key, value.as_str());
     save_vault(layout, &identity, &vault)?;
     prompt.message(&format!(
         "Rotated secret key '{key}'. Run `hl-cli apply` to rematerialize .env files."
     ))?;
     Ok(())
+}
+
+/// Generates a fresh value, shows it once, and saves only after explicit confirmation.
+fn rotated_generated(prompt: &mut dyn Prompt, key: &str) -> Result<Option<Zeroizing<String>>> {
+    let generated = Zeroizing::new(generate_secret(32));
+    prompt.message(&format!(
+        "New value for '{key}' (shown once, not stored elsewhere): {}",
+        generated.as_str()
+    ))?;
+    if !prompt.confirm(&format!(
+        "I have saved this value for '{key}' and want to store it now"
+    ))? {
+        return Ok(None);
+    }
+    Ok(Some(generated))
+}
+
+/// Prompts twice without echo until both entries match, up to three attempts.
+fn prompt_secret_pair(prompt: &mut dyn Prompt, label: &str) -> Result<Zeroizing<String>> {
+    for _ in 0..3 {
+        let value = prompt.password(label)?;
+        let confirmation = prompt.password(&format!("Confirm {label}"))?;
+        if value.is_empty() {
+            prompt.message("The secret value is empty; enter a non-empty value.")?;
+            continue;
+        }
+        if value.as_str() != confirmation.as_str() {
+            prompt.message("The two entries do not match; enter the secret twice again.")?;
+            continue;
+        }
+        return Ok(value);
+    }
+    bail!("secret value confirmation failed three times; re-run `hl-cli secret rotate`")
 }
 
 fn list(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {

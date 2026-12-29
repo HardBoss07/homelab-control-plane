@@ -20,7 +20,14 @@ fn admin_secret_set_rejects_missing_totp_code() -> Result<()> {
     let layout = env.layout();
 
     let mut prompt = ScriptedPrompt::new(vec![Reply::Select(0), Reply::Text(String::new())]);
-    assert!(secret::run(layout, &mut prompt, &SecretCommand::Set).is_err());
+    assert!(
+        secret::run(
+            layout,
+            &mut prompt,
+            &SecretCommand::Set { overwrite: false }
+        )
+        .is_err()
+    );
 
     let vault = hl_secrets::load_vault(layout, &identity)?;
     assert!(vault.admin_value("API_TOKEN").is_none());
@@ -38,7 +45,14 @@ fn admin_secret_set_rejects_invalid_totp_code() -> Result<()> {
         Reply::Text("API_TOKEN".into()),
         Reply::Password("first-value".into()),
     ]);
-    assert!(secret::run(layout, &mut prompt, &SecretCommand::Set).is_err());
+    assert!(
+        secret::run(
+            layout,
+            &mut prompt,
+            &SecretCommand::Set { overwrite: false }
+        )
+        .is_err()
+    );
 
     let vault = hl_secrets::load_vault(layout, &identity)?;
     assert!(vault.admin_value("API_TOKEN").is_none());
@@ -57,7 +71,11 @@ fn admin_secret_set_and_list_require_totp_and_never_print_values() -> Result<()>
         Reply::Text("API_TOKEN".into()),
         Reply::Password("first-value".into()),
     ]);
-    secret::run(layout, &mut prompt, &SecretCommand::Set)?;
+    secret::run(
+        layout,
+        &mut prompt,
+        &SecretCommand::Set { overwrite: false },
+    )?;
     let vault = hl_secrets::load_vault(layout, &identity)?;
     let stored = vault.admin_value("API_TOKEN").expect("api token");
     assert_eq!(stored, "first-value");
@@ -82,13 +100,19 @@ fn admin_secret_rotate_requires_totp_and_replaces_value() -> Result<()> {
     assert!(secret::run(layout, &mut invalid, &SecretCommand::Rotate).is_err());
 
     let code = current_totp(&env, &identity)?;
-    let mut prompt =
-        ScriptedPrompt::new(vec![Reply::Select(0), Reply::Text(code), Reply::Select(0)]);
+    let mut prompt = ScriptedPrompt::new(vec![
+        Reply::Select(0),
+        Reply::Text(code),
+        Reply::Select(0),
+        Reply::Select(0),
+        Reply::Confirm(true),
+    ]);
     secret::run(layout, &mut prompt, &SecretCommand::Rotate)?;
 
     let vault = hl_secrets::load_vault(layout, &identity)?;
     let after = vault.admin_value("API_TOKEN").expect("api token");
     assert_ne!(after, "first-value");
+    assert!(prompt.messages().contains("New value for 'API_TOKEN'"));
     Ok(())
 }
 
@@ -119,7 +143,14 @@ fn admin_secret_set_rejects_invalid_key_names() -> Result<()> {
         Reply::Text(code),
         Reply::Text("BAD-KEY".into()),
     ]);
-    assert!(secret::run(layout, &mut prompt, &SecretCommand::Set).is_err());
+    assert!(
+        secret::run(
+            layout,
+            &mut prompt,
+            &SecretCommand::Set { overwrite: false }
+        )
+        .is_err()
+    );
     Ok(())
 }
 

@@ -113,8 +113,8 @@ hl-cli plan [--json] [--detailed-exitcode]          # Preview Traefik, DNS, and 
 hl-cli apply [--no-start]                           # Render runtime configs, .env files, and start stacks
 hl-cli status                                       # Show manifest state, drift status, and container metrics
 hl-cli rollback <stack> [--no-start]                # Revert a stack to its previous Compose snapshot
-hl-cli secret set                                   # Store an admin or stack secret without terminal echo
-hl-cli secret rotate                                # Rotate an existing secret with a new random value
+hl-cli secret set [--overwrite]                     # Store or replace an admin or stack secret without terminal echo
+hl-cli secret rotate                                # Rotate a secret with a random or manual value
 hl-cli secret list                                  # List configured secret key names (never values)
 hl-cli backup                                       # Run pre-hooks, Restic snapshot, staging purge, and prune
 hl-cli export-bundle [--output <FILE>]              # Export a passphrase- and TOTP-protected recovery bundle (default homelab-recovery.age)

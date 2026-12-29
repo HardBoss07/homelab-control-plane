@@ -152,8 +152,12 @@ impl CliCommand {
 #[derive(Debug, Subcommand)]
 pub enum SecretCommand {
     /// Set one secret without echoing it to the terminal.
-    Set,
-    /// Generate and store a new random value for an existing secret key.
+    Set {
+        /// Replace an existing secret key instead of rejecting it.
+        #[arg(long)]
+        overwrite: bool,
+    },
+    /// Generate a new random value or enter a custom value for an existing secret key.
     Rotate,
     /// List secret keys. Values are never printed.
     List,
