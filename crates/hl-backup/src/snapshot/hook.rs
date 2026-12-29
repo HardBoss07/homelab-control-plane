@@ -129,11 +129,11 @@ fn is_database_dump(hook: &str) -> bool {
     let tokens = command_tokens(hook);
     if tokens
         .iter()
-        .any(|token| token.rsplit('/').next().unwrap_or(token) == "docker")
+        .any(|(token, command)| *command && token.rsplit('/').next().unwrap_or(token) == "docker")
     {
         return false;
     }
-    tokens.iter().any(|token| {
+    tokens.iter().any(|(token, _)| {
         let name = token.rsplit('/').next().unwrap_or(token);
         DB_DUMP_TOOLS.contains(&name)
     })
@@ -141,11 +141,12 @@ fn is_database_dump(hook: &str) -> bool {
 
 /// Splits a shell hook into unquoted command words, ignoring comments and
 /// text inside single or double quotes so data strings do not alter routing.
-fn command_tokens(hook: &str) -> Vec<String> {
+fn command_tokens(hook: &str) -> Vec<(String, bool)> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut chars = hook.chars().peekable();
     let mut quote: Option<char> = None;
+    let mut command = true;
     while let Some(character) = chars.next() {
         match quote {
             Some(active) => {
@@ -157,11 +158,11 @@ fn command_tokens(hook: &str) -> Vec<String> {
             }
             None => match character {
                 '\'' | '"' => {
-                    flush_token(&mut tokens, &mut current);
+                    flush_token(&mut tokens, &mut current, &mut command);
                     quote = Some(character);
                 }
                 '#' => {
-                    flush_token(&mut tokens, &mut current);
+                    flush_token(&mut tokens, &mut current, &mut command);
                     while let Some(next) = chars.peek() {
                         if *next == '\n' {
                             break;
@@ -175,23 +176,28 @@ fn command_tokens(hook: &str) -> Vec<String> {
                     }
                 }
                 ';' | '|' | '&' | '(' | ')' | '`' | '\n' => {
-                    flush_token(&mut tokens, &mut current);
+                    flush_token(&mut tokens, &mut current, &mut command);
+                    command = true;
                 }
                 value if value.is_whitespace() => {
-                    flush_token(&mut tokens, &mut current);
+                    flush_token(&mut tokens, &mut current, &mut command);
                 }
                 value => current.push(value),
             },
         }
     }
-    flush_token(&mut tokens, &mut current);
+    flush_token(&mut tokens, &mut current, &mut command);
     tokens
 }
 
-fn flush_token(tokens: &mut Vec<String>, current: &mut String) {
-    if !current.is_empty() {
-        tokens.push(std::mem::take(current));
+fn flush_token(tokens: &mut Vec<(String, bool)>, current: &mut String, command: &mut bool) {
+    if current.is_empty() {
+        return;
     }
+    let token = std::mem::take(current);
+    let assignment = token.contains('=');
+    tokens.push((token, *command && !assignment));
+    *command = *command && assignment;
 }
 
 fn database_hook_command(

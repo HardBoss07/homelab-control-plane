@@ -219,3 +219,24 @@ fn immich_hook_uses_pgpassword_and_runs_in_database_container() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn docker_path_argument_does_not_mask_database_dump_hook() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let hook = "echo /usr/bin/docker; pg_dump -U app app".to_owned();
+    let runner = RecordingRunner::new();
+    let credentials = BackupCredentials::new("file:///tmp/repo", "password")?;
+    run_backup(
+        layout,
+        &preset_manifest("nextcloud", hook),
+        &credentials,
+        &runner,
+    )?;
+    let commands = runner.commands()?;
+    assert!(
+        commands.iter().any(|command| command.program == "docker"),
+        "docker as an argument must not disable database hook routing"
+    );
+    Ok(())
+}
