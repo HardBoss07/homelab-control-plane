@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use hl_core::terminal_config::color_enabled;
 use hl_core::{DEFAULT_LOG_LINES, Manifest, PathLayout};
 use hl_log::{LogFilter, SearchMode, Severity, validate_since};
 
@@ -83,7 +84,7 @@ fn main() -> Result<()> {
         cli.stacks.clone()
     };
 
-    let color = !cli.no_color && std::env::var_os("NO_COLOR").is_none();
+    let color = color_enabled(cli.no_color);
     let output = Mutex::new(BufWriter::new(std::io::stdout()));
     if cli.follow && selected.len() > 1 {
         let commands = selected

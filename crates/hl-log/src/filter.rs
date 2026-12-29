@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use hl_core::terminal_config::{RESET, TIMESTAMP_COLOR, sgr_code, stack_palette};
 use hl_core::{SEVERITY_COLUMN_WIDTH, STACK_COLUMN_WIDTH, fnv1a_64};
 
 use crate::error::{LogError, LogResult};
@@ -129,10 +130,8 @@ impl LogFilter {
 /// Returns a deterministic ANSI color code for a stack name.
 #[must_use]
 pub fn color_code(stack: &str) -> u8 {
-    const PALETTE: [u8; 12] = [31, 32, 33, 34, 35, 36, 91, 92, 93, 94, 95, 96];
     let hash = fnv1a_64(stack.as_bytes());
-    let index = (hash % PALETTE.len() as u64) as usize;
-    PALETTE[index]
+    stack_palette(hash as usize)
 }
 
 /// Width of the container column in formatted log output.
@@ -155,16 +154,17 @@ pub fn format_entry(entry: &LogEntry, color: bool) -> String {
             message = entry.message
         );
     }
+    let ts_sgr = sgr_code(TIMESTAMP_COLOR);
+    let stack_sgr = sgr_code(color_code(&entry.stack));
+    let sev_sgr = sgr_code(entry.severity.color_code());
     format!(
-        "\x1b[90m{timestamp}\x1b[0m \x1b[{color}m{stack:<stack_width$}\x1b[0m \
+        "{ts_sgr}{timestamp}{RESET} {stack_sgr}{stack:<stack_width$}{RESET} \
          {container:<container_width$} \
-         \x1b[{severity_color}m{severity:<severity_width$}\x1b[0m {message}",
-        color = color_code(&entry.stack),
+         {sev_sgr}{severity:<severity_width$}{RESET} {message}",
         stack = entry.stack,
         stack_width = STACK_COLUMN_WIDTH,
         container = container,
         container_width = CONTAINER_COLUMN_WIDTH,
-        severity_color = entry.severity.color_code(),
         severity = entry.severity.label(),
         severity_width = SEVERITY_COLUMN_WIDTH,
         message = entry.message

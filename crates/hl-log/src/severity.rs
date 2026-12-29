@@ -1,3 +1,7 @@
+use hl_core::terminal_config::{
+    SEVERITY_DEBUG, SEVERITY_ERROR, SEVERITY_INFO, SEVERITY_TRACE, SEVERITY_WARN,
+};
+
 /// Ordered log severity. `Trace` is the lowest threshold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
@@ -38,11 +42,11 @@ impl Severity {
     #[must_use]
     pub const fn color_code(self) -> u8 {
         match self {
-            Self::Trace => 90,
-            Self::Debug => 36,
-            Self::Info => 32,
-            Self::Warn => 33,
-            Self::Error => 31,
+            Self::Trace => SEVERITY_TRACE,
+            Self::Debug => SEVERITY_DEBUG,
+            Self::Info => SEVERITY_INFO,
+            Self::Warn => SEVERITY_WARN,
+            Self::Error => SEVERITY_ERROR,
         }
     }
 }
