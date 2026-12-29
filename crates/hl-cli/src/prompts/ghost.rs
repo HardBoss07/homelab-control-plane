@@ -1,5 +1,7 @@
 //! Pure state machine and rendering for ghost-text terminal input.
 
+use hl_core::terminal_config::{PROMPT, Role, paint};
+
 /// Outcome of pressing Enter in a ghost-text prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnterAction {
@@ -148,7 +150,7 @@ impl GhostState {
     /// Renders the prompt line, optionally applying ANSI dim-italic styling.
     #[must_use]
     pub fn render(&self, ansi: bool) -> String {
-        let mut line = format!("? {} {}", self.label, self.buffer);
+        let mut line = format!("{} {} {}", PROMPT, self.label, self.buffer);
         if !self.ghost_visible {
             return line;
         }
@@ -156,9 +158,7 @@ impl GhostState {
             return line;
         };
         if ansi {
-            line.push_str("\x1b[2;3m");
-            line.push_str(ghost);
-            line.push_str("\x1b[0m");
+            line.push_str(&paint(Role::Ghost, ghost, true));
         } else {
             line.push_str(ghost);
         }

@@ -95,7 +95,7 @@ impl Prompt for TerminalPrompt {
     ) -> Result<String> {
         let ghost = default.or(hint);
         let mut state = GhostState::new(label, ghost, default.is_some());
-        if use_ghost_terminal() {
+        if hl_core::terminal_config::ghost_terminal() {
             terminal::run_ghost(&mut state, validator)
         } else {
             terminal::run_plain(&mut state, validator)
@@ -151,13 +151,6 @@ impl Prompt for TerminalPrompt {
         println!("{text}");
         Ok(())
     }
-}
-
-fn use_ghost_terminal() -> bool {
-    std::env::var_os("NO_COLOR").is_none()
-        && std::env::var("TERM").map_or(true, |term| term != "dumb")
-        && std::io::stdin().is_terminal()
-        && std::io::stdout().is_terminal()
 }
 
 fn index_of(options: &[String], choice: &str) -> Result<usize> {
