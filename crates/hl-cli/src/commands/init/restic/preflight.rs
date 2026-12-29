@@ -122,10 +122,7 @@ pub fn prompt_restic_repository(
         default_repository.display()
     ))?;
     loop {
-        let candidate = prompt.prefilled_text(
-            "Restic repository path or URI (clear to disable backups)",
-            &default_text,
-        )?;
+        let candidate = prompt.prefilled_text("Restic repository path or URI", &default_text)?;
         let candidate = candidate.trim();
         if candidate.is_empty() {
             return Ok(String::new());
