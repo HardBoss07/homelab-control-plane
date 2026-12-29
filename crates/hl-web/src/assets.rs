@@ -9,6 +9,8 @@ pub const INDEX_HTML: &str = include_str!("ui/index.html");
 pub const STYLES_CSS: &str = include_str!("ui/styles.css");
 /// Console component stylesheet: tables, toasts, modal, cards, and badges.
 pub const STYLES_COMPONENTS_CSS: &str = include_str!("ui/styles-components.css");
+/// Wizard field controls: inline password actions and volume row editor.
+pub const STYLES_WIZARD_CSS: &str = include_str!("ui/styles-wizard.css");
 /// Console design token stylesheet: the strict dark palette plus the
 /// typography, motion, and geometry tokens. Loads before the base layer.
 pub const STYLES_TOKENS_CSS: &str = include_str!("ui/styles-tokens.css");
@@ -87,6 +89,10 @@ pub const APP_JS: &str = include_str!("ui/app.js");
 /// same safe alphabet and length bounds as the server, drawn from
 /// crypto.getRandomValues(). Loads before WIZARD_FORM_JS.
 pub const WIZARD_PASSWORD_JS: &str = include_str!("ui/wizard-password.js");
+/// Inline password Show/Hide and Copy controls. Loads before WIZARD_FORM_JS.
+pub const WIZARD_FIELD_CONTROLS_JS: &str = include_str!("ui/wizard-field-controls.js");
+/// Structured volume mapping row editor and serializer.
+pub const WIZARD_VOLUMES_JS: &str = include_str!("ui/wizard-volumes.js");
 /// Guided wizard step fields, special-case blocks, and the tunnel selector.
 pub const WIZARD_FORM_JS: &str = include_str!("ui/wizard-form.js");
 /// Special-case step renderers for TOTP, master key, and admin credentials.
@@ -128,6 +134,7 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/styles-tokens.css", CSS, STYLES_TOKENS_CSS),
     entry("/styles.css", CSS, STYLES_CSS),
     entry("/styles-components.css", CSS, STYLES_COMPONENTS_CSS),
+    entry("/styles-wizard.css", CSS, STYLES_WIZARD_CSS),
     entry("/styles-states.css", CSS, STYLES_STATES_CSS),
     entry("/styles-responsive.css", CSS, STYLES_RESPONSIVE_CSS),
     entry("/core-api.js", JS, CORE_API_JS),
@@ -158,6 +165,8 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/auth.js", JS, AUTH_JS),
     entry("/app.js", JS, APP_JS),
     entry("/wizard-password.js", JS, WIZARD_PASSWORD_JS),
+    entry("/wizard-field-controls.js", JS, WIZARD_FIELD_CONTROLS_JS),
+    entry("/wizard-volumes.js", JS, WIZARD_VOLUMES_JS),
     entry("/wizard-form.js", JS, WIZARD_FORM_JS),
     entry("/wizard-special.js", JS, WIZARD_SPECIAL_JS),
     entry("/wizard-source.js", JS, WIZARD_SOURCE_JS),

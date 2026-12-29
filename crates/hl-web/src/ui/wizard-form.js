@@ -1,10 +1,7 @@
-// Guided wizard form half: builds fields, wires tunnel mode selection, and
-// delegates special-case step rendering to the wizard-special module.
-
+// Guided wizard form: builds fields, wires tunnel mode, and delegates step rendering.
 (function () {
   const data = window.hlWizardData;
   const TOTP_CODE_LENGTH = 6;
-
   // Shared mutable wizard state written by wizard-session.js.
   window.hlWizardState = {
     sessionId: null,
@@ -12,6 +9,7 @@
     currentStep: null,
     details: {},
     presetName: null,
+    selectedServices: [],
   };
 
   window.hlWizardForm = function (hl) {
@@ -27,8 +25,7 @@
         : value.step;
       document.getElementById("wizard-step").textContent =
         state.currentStep || "ready to commit";
-      // Clear the fields before any special-case renderer runs, otherwise
-      // replaceChildren() would wipe the output the renderer just appended.
+      // Clear fields before a special renderer appends output, or it is wiped.
       fields.replaceChildren();
       const renderer = window.hlWizardSpecial.renderers[state.currentStep];
       const debug = document.getElementById("wizard-debug");
@@ -38,9 +35,7 @@
         state.currentStep === "master-key-backup" ||
         state.currentStep === "admin-credentials";
       if (secretStep) {
-        // Secret-bearing steps never leave the sanitized output, raw JSON,
-        // or debug panel populated; the renderers build output with
-        // textContent only.
+        // Secret steps keep raw output, JSON, and debug empty; renderers use textContent.
         hl.print("wizard-output", "");
         debugJson.textContent = "";
         debug.classList.add("hidden");
@@ -54,22 +49,19 @@
                 (state.currentStep || "ready") +
                 ". Fill the fields below, then submit the step.",
         );
-        // The raw step payload stays available for debugging, but only
-        // inside the collapsed panel instead of the primary output.
+        // Keep the raw step payload only inside the collapsed debug panel.
         debugJson.textContent = JSON.stringify(value, null, 2);
         debug.classList.remove("hidden");
-        // Additive special renderers, such as the backup-hook preset fill
-        // button, run alongside the normal output and debug payload.
+        // Additive special renderers run alongside normal output and debug.
         if (renderer) renderer(fields, state.details);
       }
       let specs = data.FIELDS[state.currentStep] || [];
-      // Preset sources swap the textarea for dynamic inputs rendered by
-      // the scoped-secrets special renderer, so the textarea spec stays hidden.
-      if (
-        state.currentStep === "scoped-secrets" &&
-        window.hlWizardSource.presetEntry(state.presetName)
-      )
-        specs = [];
+      // Special renderers own their controls, so the raw spec stays hidden.
+      const customFields =
+        (state.currentStep === "scoped-secrets" &&
+          window.hlWizardSource.presetEntry(state.presetName)) ||
+        state.currentStep === "volume-mapping";
+      if (customFields) specs = [];
       if (!specs.length && !state.currentStep) {
         fields.appendChild(
           hl.el(
@@ -225,7 +217,16 @@
         } else if (spec.value) {
           input.value = String(spec.value);
         }
-        wrapper.appendChild(input);
+        if (input.type === "password") {
+          const row = hl.el("div", "password-input-row");
+          const controls =
+            window.hlWizardFieldControls.attachPasswordControls(input, hl);
+          row.appendChild(input);
+          row.appendChild(controls);
+          wrapper.appendChild(row);
+        } else {
+          wrapper.appendChild(input);
+        }
       }
       if (spec.hint) wrapper.appendChild(hl.el("div", "hint", spec.hint));
       return wrapper;

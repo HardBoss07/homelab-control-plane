@@ -90,6 +90,15 @@
     fields.appendChild(fillButton);
   }
 
+  function generateButton(input, hl) {
+    const button = hl.el("button", "secondary", "Generate");
+    button.type = "button";
+    button.addEventListener("click", () => {
+      input.value = window.hlWizardPassword.generate();
+    });
+    return button;
+  }
+
   // Preset sources replace the raw scoped-secrets textarea with one labeled
   // input per preset secret spec: masked secrets, visible settings, required
   // markers, editable defaults, and inline Generate buttons backed by the
@@ -119,16 +128,28 @@
       wrapper.appendChild(input);
       if (spec.description)
         wrapper.appendChild(hl.el("div", "hint", spec.description));
-      if (spec.generatable) {
-        const button = hl.el("button", "", "Generate");
-        button.type = "button";
-        button.addEventListener("click", () => {
-          input.value = window.hlWizardPassword.generate();
-        });
-        wrapper.appendChild(button);
+      if (input.type === "password") {
+        const row = hl.el("div", "password-input-row");
+        const controls =
+          window.hlWizardFieldControls.attachPasswordControls(input, hl);
+        row.appendChild(input);
+        if (spec.generatable)
+          controls.appendChild(generateButton(input, hl));
+        row.appendChild(controls);
+        wrapper.appendChild(row);
+      } else {
+        wrapper.appendChild(input);
+        if (spec.generatable)
+          wrapper.appendChild(generateButton(input, hl));
       }
       fields.appendChild(wrapper);
     }
+  }
+
+  function renderVolumeMapping(fields) {
+    const spec =
+      (window.hlWizardData.FIELDS["volume-mapping"] || [])[0] || {};
+    window.hlWizardVolumes.render(fields, spec);
   }
 
   window.hlWizardSpecial = {
@@ -138,6 +159,7 @@
       "admin-credentials": renderAdminCredentials,
       "backup-hook": renderBackupHook,
       "scoped-secrets": renderScopedSecrets,
+      "volume-mapping": renderVolumeMapping,
     },
   };
 })();
