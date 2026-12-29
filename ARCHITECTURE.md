@@ -225,7 +225,7 @@ Route inspection through `hl-mcp` derives `traefik_entrypoint` from `hl_ingress:
 2. **Traefik File Provider (`/srv/homelab/runtime/traefik/dynamic.yml`):**
 
 - Generates routers, services, load-balancer backend URLs, and security headers (`HSTS`, `X-Content-Type-Options`, `X-Frame-Options`).
-- Attaches `public` and `zero-trust` routers to the `websecure` entrypoint, and `tailscale` routers strictly to the `tailscale` entrypoint.
+- Attaches `public` and `zero-trust` routers to the `websecure` entrypoint, and `tailscale` routers strictly to the `tailscale` entrypoint. The admin hostname routers (`admin-console-router` and `admin-webhooks-router`) also attach only to `websecure`; `tailscale` port `443` (`:8443` inside the container) is reserved strictly for `exposure = "tailscale"` stacks. Operators use the daemon mesh console at `http://<tailscale-ip>:8443` as the administrative fallback.
 - Written atomically via `.tmp` rename so Traefik hot-reloads routing tables in milliseconds without container restarts.
 
 3. **Cloudflared Tunnel Config (`/srv/homelab/runtime/cloudflared/config.yml`):**

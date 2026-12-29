@@ -4,6 +4,11 @@
 //! the provider webhook router and the operator web console router. The
 //! webhook router runs at a higher priority, so `/webhooks/...` requests
 //! reach the webhook backend while every other request reaches the console.
+//!
+//! Both admin routers attach only to the `websecure` entrypoint. The
+//! `tailscale` entrypoint is reserved strictly for stacks with
+//! `exposure = "tailscale"`. Operators on the mesh use the daemon console at
+//! `http://<tailscale-ip>:8443` as the administrative fallback.
 
 use super::{
     ADMIN_CONSOLE_BACKEND, ADMIN_CONSOLE_ROUTER_PRIORITY, ADMIN_CONSOLE_SERVICE,

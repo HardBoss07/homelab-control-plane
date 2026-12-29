@@ -37,6 +37,17 @@ fn admin_console_router_covers_the_whole_host_below_the_webhook_priority() -> Re
     assert!(webhook.priority > console.priority);
     assert!(webhook.rule.contains(hl_ingress::ADMIN_WEBHOOK_PATH));
 
+    // Both admin routers stay on websecure; tailscale is reserved for
+    // exposure = "tailscale" stacks.
+    for router in [console, webhook] {
+        assert_eq!(router.entry_points, vec![WEBSECURE_ENTRYPOINT.to_owned()]);
+        assert!(
+            !router
+                .entry_points
+                .contains(&hl_ingress::TAILSCALE_ENTRYPOINT.to_owned())
+        );
+    }
+
     // /healthz must never be routable from outside the host.
     let yaml = render_dynamic_yaml(&manifest)?;
     assert!(
