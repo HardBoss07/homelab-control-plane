@@ -47,6 +47,7 @@ main {
   width: 100%;
   padding: 24px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
 }
 /* Ultrawide only: center the full-width workspace with a comfortable cap.
@@ -60,6 +61,7 @@ Below this breakpoint the content uses the full viewport width. */
 /* Bento cell contract: every view section is one graphite cell with a
 1px edge, the 18px card radius, and generous gaps between cells. */
 section {
+  min-width: 0;
   background: var(--ds-bg-surface);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-card-radius);

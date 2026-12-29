@@ -40,6 +40,9 @@ pre,
 .data-table th {
   color: var(--ds-text-secondary);
 }
+.data-table td {
+  overflow-wrap: anywhere;
+}
 .stack-actions {
   white-space: nowrap;
 }
@@ -72,6 +75,7 @@ compact while the stroke inherits the button text color. */
   background: var(--ds-bg-surface-alt); border: 1px solid var(--ds-border);
   border-radius: var(--ds-comp-radius); padding: 8px 10px;
   font-size: 12px; transition: var(--ds-transition);
+  overflow-wrap: anywhere;
 }
 .toast-ok { border-color: var(--ds-success); }
 .toast-error { border-color: var(--ds-danger); }
