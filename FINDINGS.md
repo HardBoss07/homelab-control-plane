@@ -43,7 +43,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-01 [Critical] Cloudflare Edge Returns HTTP 403 (`cf-mitigated: challenge`) Under Active "I'm Under Attack" Mode
 
-- **Status:** Deferred (manual live action on homelab-test / Cloudflare; Phase A probe on 2026-12-29: `control.m4tt3o.dev` and `forgejo.m4tt3o.dev` still return `HTTP/2 403` with `cf-mitigated: challenge` and `server: cloudflare`)
+- **Status:** Done (verified live: Under Attack mode disabled on m4tt3o.dev; control.m4tt3o.dev returns 302 to Cloudflare Access, forgejo.m4tt3o.dev returns 200 on GET and is past setup)
 - **Evidence:**
   - Operator confirmed that Cloudflare "I'm Under Attack" mode is enabled on the `m4tt3o.dev` zone.
   - `control.m4tt3o.dev` resolves to Cloudflare IPv6 edge addresses (`2606:4700:3035::6815:34c0`, `2606:4700:3037::ac43:cb36`) and returns `HTTP/2 403`, `content-type: text/html; charset=UTF-8`, `content-length: 4866`, `server: cloudflare`, `cf-mitigated: challenge`, and a CSP allowing `https://challenges.cloudflare.com`.
@@ -60,7 +60,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-02 [Critical] Unredacted TLS Private Keys in Diagnostic Output (`acme.json`)
 
-- **Status:** Done (script fix verified: `scripts/verify-live-report.py` redacts JSON `"key"`/`"PrivateKey"` values and avoids over-redacting `secrets = [` or mount paths; py_compile, Python redaction checks, and `cargo test -p homelab-tests --test verify_live` pass. Remaining live actions on `homelab-test`: operator approved rotating `acme.json` via `sudo mv /srv/homelab/data/core-ingress/letsencrypt/acme.json /srv/homelab/data/core-ingress/letsencrypt/acme.json.bak && sudo docker restart core-ingress-traefik-1`, verifying `stat -c '%a %U:%G'` and changed certificate serial, then deleting `acme.json.bak`; `homelab-diag-clean.txt` was absent from the WSL repo/cwd and still must be checked on `homelab-test` and any shared copies)
+- **Status:** Done (verified live: acme.json rotated with new serial/fingerprint, permissions 600 homelab:homelab, acme.json.bak and /tmp/homelab-diag-clean.txt deleted)
 - **Evidence:**
   - In `homelab-diag-clean.txt`, `/srv/homelab/data/core-ingress/letsencrypt/acme.json` has `"PrivateKey": "<REDACTED>"` under `Account`, but all three entries under `Certificates` (`control.m4tt3o.dev`, `cloud.m4tt3o.dev`, `forgejo.m4tt3o.dev`) include unredacted base64-encoded RSA private keys in their `"key"` fields.
   - On disk, permissions are correct (`-rw------- 1 homelab homelab`), so the exposure comes from the diagnostic collection/redaction step.
@@ -75,7 +75,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-03 [High] `forgejo` Declared in Manifest and Ingress but Not Deployed
 
-- **Status:** Deferred (operator approved build + `sudo hl-cli apply` on `homelab-test`; pending execution)
+- **Status:** Done (verified live: forgejo-forgejo-1 running health=healthy; sudo hl-cli apply exits 0)
 - **Evidence:**
   - `homelab.toml` declares `[stacks.forgejo]` with `auto_deploy = false` and `update.mode = "manual"`, exposed at `forgejo.m4tt3o.dev`.
   - `runtime/traefik/dynamic.yml` routes `forgejo.m4tt3o.dev` to `http://forgejo:3000`.
@@ -137,7 +137,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-08 [Low] Cloudflare Access Webhook Bypass Path Specificity (Unverified Live)
 
-- **Status:** Done (code fix verified: `hl-ingress` admin webhook bypass domain now uses `<admin_host>/webhooks/*`; updated centralized reconcile and access tests; `cargo test -p hl-ingress` and `cargo test -p homelab-tests --test ingress_workflow` pass. Fresh Phase A probe: `POST /webhooks` and `POST /webhooks/forgejo` both return `403` with no redirect while Under Attack mode is active; re-test both after F-01/F-10 are live on `homelab-test`)
+- **Status:** Done (verified live: POST /webhooks returns 404 and POST /webhooks/forgejo returns 401 with no Access redirect or Cloudflare 403)
 - **Evidence:**
   - `crates/hl-ingress/src/cloudflare/admin.rs:29-34` generates the `admin-webhooks` Access bypass policy with `domain: format!("{admin_host}/webhooks")` (exact path without trailing `/*`).
   - `runtime/traefik/dynamic.yml` routes webhooks with `PathPrefix('/webhooks')`.
@@ -148,7 +148,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-09 [Low] Residual Infrastructure Hygiene Items
 
-- **Status:** Deferred (operator approved cleanup of zero-container networks and empty `/srv/homelab/runtime/traefik/letsencrypt` on `homelab-test`; pending live container-count check)
+- **Status:** Done (verified live: all 5 unused Docker networks confirmed absent; stray /srv/homelab/runtime/traefik/letsencrypt removed and not recreated by hl-cli apply)
 - **Evidence:**
   - Unused Docker networks present alongside `proxy-net`: `homelab_tocco-internal-network`, `homelab_web`, `storable_storable-net`, `traefik-network`, `web`.
   - Empty unused directory `/srv/homelab/runtime/traefik/letsencrypt` exists (actual Traefik ACME mount is `/srv/homelab/data/core-ingress/letsencrypt:/letsencrypt:rw`).
@@ -159,7 +159,7 @@ Several additional issues were discovered: unredacted leaf certificate private k
 
 ### F-10 [Enhancement / Medium] Automated Cloudflare Under Attack Mode Detection & Exemption in `hl-cli init`
 
-- **Status:** Done (code fix verified: added Cloudflare security level/ruleset helpers, manifest `bypass_under_attack` opt-in, `hl-cli init` and `hl-cli apply` warning wiring, and split config_rules / config_rules_permissions tests; `cargo test -p hl-ingress` and `cargo test -p homelab-tests --test ingress_workflow` pass (38 passed). Pending pull/build/install and live `sudo hl-cli apply` on `homelab-test`; automatic rule creation requires Cloudflare API token permissions `Zone Settings: Read` and `Config Rules: Edit`, otherwise it prints the manual fallback)
+- **Status:** Done (verified live: non-fatal MissingPermissions fallback verified on hl-cli apply; stale /webhooks Access app pruned, only homelab-admin-console and homelab-admin-webhooks /webhooks/* remain; journalctl clean reconcile)
 - **Context / Requirement:** Even when Cloudflare "I'm Under Attack" mode is intentionally enabled on the zone, `hl-cli init` should automatically create a scoped exemption for the control plane and print a clear message explaining what was exempted and what remains challenged.
 - **Recommended Mechanism (Configuration Rule vs. WAF Skip Rule):**
   - Use a Cloudflare **Configuration Rule** (`http_config_settings` phase, `action: "set_config"`, `action_parameters.security_level: "essentially_off"` or `"off"`).
