@@ -4,11 +4,13 @@
 //! is drift.
 
 use std::collections::BTreeMap;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use anyhow::Result;
 use hl_cli::commands::{apply, plan};
 use hl_core::{
     BuildMode, Exposure, IngressConfig, Manifest, NodeConfig, RouteConfig, SourceType, StackConfig,
+    homelab_uid_gid, process_is_root,
 };
 use hl_secrets::{VaultData, remove_stack_env};
 use homelab_tests::TestEnv;
@@ -116,5 +118,48 @@ async fn plan_stale_secret_env_is_drift() -> Result<()> {
     assert!(stale.stacks[0].env_changed);
     assert!(stale.stacks[0].recreate);
     assert!(stale.changed);
+    Ok(())
+}
+
+#[tokio::test]
+async fn materialized_env_ownership_allows_daemon_plan_reads() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let manifest = manifest();
+    let vault = vault_with_api_key();
+    apply::render_runtime(layout, &manifest, &vault)?;
+
+    let expected_uid = if process_is_root() {
+        homelab_uid_gid()?.0
+    } else {
+        std::fs::metadata(layout.root())?.uid()
+    };
+    for dir in [layout.runtime_env_dir(), layout.stack_env_dir("web_app")] {
+        let meta = std::fs::metadata(&dir)?;
+        assert_eq!(
+            meta.permissions().mode() & 0o777,
+            0o700,
+            "runtime env directory {} must stay 0700",
+            dir.display()
+        );
+        assert_eq!(
+            meta.uid(),
+            expected_uid,
+            "runtime env directory {} must be owned by the service account",
+            dir.display()
+        );
+    }
+    let file = layout.service_env_file("web_app", "web");
+    let meta = std::fs::metadata(&file)?;
+    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        meta.uid(),
+        expected_uid,
+        "materialized env file must be owned by the service account"
+    );
+
+    let report = plan::build(layout, &manifest, &vault).await?;
+    assert!(!report.stacks[0].env_changed);
+    assert!(!report.changed);
     Ok(())
 }

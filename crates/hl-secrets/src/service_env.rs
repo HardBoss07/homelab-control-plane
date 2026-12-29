@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-use hl_core::{PathLayout, RUNTIME_ENV_DIR_MODE, atomic_write_secret};
+use hl_core::{PathLayout, RUNTIME_ENV_DIR_MODE, atomic_write_secret, chown_handoff};
 use zeroize::Zeroizing;
 
 use crate::env_writer::render_env_file;
@@ -112,10 +112,15 @@ fn ensure_stack_env_dir(layout: &PathLayout, stack: &str) -> SecretsResult<()> {
             path: parent.to_path_buf(),
             source,
         })?;
+        chown_handoff(parent).map_err(secrets_io)?;
     }
     ensure_dir(&root)?;
     let dir = layout.stack_env_dir(stack);
     ensure_dir(&dir)?;
+    // Root-invoked apply/init must hand the tmpfs runtime env directory to
+    // the homelab service account, otherwise homelab-d cannot traverse it.
+    chown_handoff(&root).map_err(secrets_io)?;
+    chown_handoff(&dir).map_err(secrets_io)?;
     fs::set_permissions(&root, fs::Permissions::from_mode(RUNTIME_ENV_DIR_MODE))
         .map_err(|source| SecretsError::Io { path: root, source })?;
     fs::set_permissions(&dir, fs::Permissions::from_mode(RUNTIME_ENV_DIR_MODE))
