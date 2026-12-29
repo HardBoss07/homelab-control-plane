@@ -40,8 +40,15 @@ pub(super) fn run_ghost(state: &mut GhostState, validator: Option<Validator>) ->
                 Some(b'[') => {
                     let sequence = read_csi(&mut input)?;
                     if classify_csi(&sequence) == CsiAction::Delete {
-                        state.backspace();
+                        state.dismiss_ghost();
                         draw(state)?;
+                    }
+                }
+                Some(b'O') => {
+                    let mut trailing = [0_u8; 1];
+                    if input.read(&mut trailing)? == 0 {
+                        print!("\r\n");
+                        return Err(cancelled(state.label()));
                     }
                 }
                 Some(_) => {}

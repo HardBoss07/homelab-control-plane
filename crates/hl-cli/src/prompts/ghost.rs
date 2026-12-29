@@ -22,16 +22,12 @@ pub enum CsiAction {
 /// Returns the UTF-8 sequence width for a lead byte, or `None` when invalid.
 #[must_use]
 pub fn utf8_lead_width(byte: u8) -> Option<usize> {
-    if byte < 0x80 {
-        Some(1)
-    } else if byte & 0b1111_1000 == 0b1111_0000 {
-        Some(4)
-    } else if byte & 0b1110_0000 == 0b1100_0000 {
-        Some(2)
-    } else if byte & 0b1111_0000 == 0b1110_0000 {
-        Some(3)
-    } else {
-        None
+    match byte {
+        0x00..=0x7F => Some(1),
+        0xC2..=0xDF => Some(2),
+        0xE0..=0xEF => Some(3),
+        0xF0..=0xF4 => Some(4),
+        _ => None,
     }
 }
 
@@ -58,8 +54,8 @@ pub struct GhostState {
 impl GhostState {
     /// Creates an empty buffer with optional ghost text.
     ///
-    /// When `accept_ghost` is true, an untouched prompt submits the ghost text
-    /// as its default on Enter.
+    /// When `accept_ghost` is true, the first Enter accepts the ghost text
+    /// into the editable buffer and the second Enter submits it.
     #[must_use]
     pub fn new(label: impl Into<String>, ghost: Option<&str>, accept_ghost: bool) -> Self {
         let ghost = ghost
@@ -114,6 +110,11 @@ impl GhostState {
     /// Removes the last character and keeps the ghost text cleared.
     pub fn backspace(&mut self) {
         self.buffer.pop();
+        self.ghost_visible = false;
+    }
+
+    /// Clears visible ghost text without changing the editable buffer.
+    pub fn dismiss_ghost(&mut self) {
         self.ghost_visible = false;
     }
 

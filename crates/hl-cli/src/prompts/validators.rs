@@ -30,7 +30,7 @@ pub fn root_domain(value: &str) -> Result<(), String> {
 
 /// Requires an IPv4 address inside the Tailscale CGNAT range.
 pub fn tailscale_ip(value: &str) -> Result<(), String> {
-    validate_cgnat_ip(value).map_err(|error| error.to_string())
+    validate_cgnat_ip(value.trim()).map_err(|error| error.to_string())
 }
 
 /// Requires a lowercase stack directory name.
@@ -40,7 +40,7 @@ pub fn stack_name(value: &str) -> Result<(), String> {
 
 /// Requires an `https://` Git clone URL without embedded credentials.
 pub fn git_https_url(value: &str) -> Result<(), String> {
-    validate_git_https_url(value).map_err(|error| error.to_string())
+    validate_git_https_url(value.trim()).map_err(|error| error.to_string())
 }
 
 /// Requires a non-empty value after trimming.
@@ -52,7 +52,9 @@ pub fn nonempty(value: &str) -> Result<(), String> {
     }
 }
 
-/// Requires a non-empty single-label subdomain without whitespace.
+/// Requires a non-empty subdomain hostname without whitespace.
+///
+/// Multi-label values containing dots are allowed and used as full hostnames.
 pub fn subdomain(value: &str) -> Result<(), String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {

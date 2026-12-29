@@ -52,6 +52,28 @@ fn utf8_lead_width_classifies_valid_and_invalid_bytes() {
     assert_eq!(utf8_lead_width(0xBF), None);
     assert_eq!(utf8_lead_width(0xF8), None);
     assert_eq!(utf8_lead_width(0xFF), None);
+    assert_eq!(utf8_lead_width(0xC0), None);
+    assert_eq!(utf8_lead_width(0xC1), None);
+    assert_eq!(utf8_lead_width(0xF5), None);
+    assert_eq!(utf8_lead_width(0xF7), None);
+    assert_eq!(utf8_lead_width(0xC2), Some(2));
+    assert_eq!(utf8_lead_width(0xDF), Some(2));
+    assert_eq!(utf8_lead_width(0xF4), Some(4));
+}
+
+#[test]
+fn dismiss_ghost_clears_visibility_without_touching_buffer() {
+    let mut state = GhostState::new("Stack name", Some("nextcloud"), true);
+    state.insert_char('a');
+    state.dismiss_ghost();
+    assert!(!state.ghost_visible());
+    assert_eq!(state.buffer(), "a");
+    let mut state = GhostState::new("UID", Some("33"), true);
+    assert!(state.ghost_visible());
+    state.dismiss_ghost();
+    assert!(!state.ghost_visible());
+    assert!(state.buffer().is_empty());
+    assert_eq!(state.enter(), EnterAction::Submit(String::new()));
 }
 
 #[test]
@@ -78,12 +100,15 @@ fn shared_validators_accept_valid_and_reject_invalid_inputs() {
     assert!(validators::root_domain("example.com").is_ok());
     assert!(validators::root_domain("localhost").is_err());
     assert!(validators::tailscale_ip("100.64.0.10").is_ok());
+    assert!(validators::tailscale_ip(" 100.64.0.10 ").is_ok());
     assert!(validators::tailscale_ip("192.168.1.5").is_err());
     assert!(validators::stack_name("next_cloud-1").is_ok());
     assert!(validators::stack_name("Bad/Name").is_err());
     assert!(validators::git_https_url("https://github.com/acme/app").is_ok());
+    assert!(validators::git_https_url(" https://github.com/acme/app ").is_ok());
     assert!(validators::git_https_url("http://github.com/acme/app").is_err());
     assert!(validators::subdomain("media").is_ok());
+    assert!(validators::subdomain("media.example").is_ok());
     assert!(validators::subdomain("bad host").is_err());
     assert!(validators::port("8080").is_ok());
     assert!(validators::port("0").is_err());
