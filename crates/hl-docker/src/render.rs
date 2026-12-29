@@ -47,21 +47,20 @@ pub fn choose_strategy(
 }
 
 /// Renders the Compose document for a stack without writing it.
-#[must_use]
 pub fn render_compose(
     layout: &PathLayout,
     stack_name: &str,
     stack: &StackConfig,
-) -> (ComposeStrategy, Value) {
+) -> DockerResult<(ComposeStrategy, Value)> {
     match choose_strategy(layout, stack_name, stack) {
-        ComposeStrategy::Override => (
+        ComposeStrategy::Override => Ok((
             ComposeStrategy::Override,
-            override_gen::render_override(layout, stack_name, stack),
-        ),
-        ComposeStrategy::Standalone => (
+            override_gen::render_override(layout, stack_name, stack)?,
+        )),
+        ComposeStrategy::Standalone => Ok((
             ComposeStrategy::Standalone,
-            standalone::render_standalone(layout, stack_name, stack),
-        ),
+            standalone::render_standalone(layout, stack_name, stack)?,
+        )),
     }
 }
 
@@ -71,7 +70,7 @@ pub fn render_compose_yaml(
     stack_name: &str,
     stack: &StackConfig,
 ) -> DockerResult<(ComposeStrategy, String)> {
-    let (strategy, document) = render_compose(layout, stack_name, stack);
+    let (strategy, document) = render_compose(layout, stack_name, stack)?;
     Ok((strategy, serde_yaml_ng::to_string(&document)?))
 }
 

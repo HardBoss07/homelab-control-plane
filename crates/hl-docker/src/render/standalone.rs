@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::error::DockerResult;
 use hl_core::{BuildMode, PathLayout, SourceType, StackConfig};
 use hl_inspect::pinning::{
     INIT_PERMS_IMAGE_KEY, ImagePolicy, ImageTrack, fallback_reference, fallback_service_image,
@@ -21,8 +22,11 @@ use super::yaml::{
 /// Every service joins the per-stack internal network. Routed services also
 /// join the shared proxy network, and app services are gated on healthy
 /// same-stack database companions through `depends_on`.
-#[must_use]
-pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackConfig) -> Value {
+pub fn render_standalone(
+    layout: &PathLayout,
+    stack_name: &str,
+    stack: &StackConfig,
+) -> DockerResult<Value> {
     let routed = routed_services(stack);
     let mut names = referenced_services(stack);
     if names.is_empty() {
@@ -43,7 +47,7 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
     let proxy_network = manifest_proxy_network(layout);
     let proxy_network_name = proxy_network.as_str();
     let internal_network = stack_network_name(stack_name);
-    let resolved = load_resolved_images(layout, stack_name);
+    let resolved = load_resolved_images(layout, stack_name)?;
     let mut services = Map::new();
     let mut databases: Vec<String> = Vec::new();
     let mut gated_databases: Vec<String> = Vec::new();
@@ -110,13 +114,13 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
         }
     }
 
-    json!({
+    Ok(json!({
         "services": Value::Object(services),
         "networks": json!({
             (proxy_network_name): { "external": true },
             (internal_network.as_str()): { "internal": true },
         }),
-    })
+    }))
 }
 
 fn stack_preset(layout: &PathLayout, stack: &StackConfig) -> Option<Preset> {

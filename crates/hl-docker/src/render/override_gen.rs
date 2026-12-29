@@ -1,3 +1,4 @@
+use crate::error::DockerResult;
 use hl_core::{PathLayout, StackConfig};
 use hl_inspect::DatabaseEngine;
 use hl_inspect::pinning::{
@@ -21,8 +22,11 @@ use images::{compose_service_images, explicit_image, service_image, stack_preset
 /// The override never mutates the upstream file. It attaches every rendered
 /// service to the per-stack internal network, attaches routed services to the
 /// shared proxy network, injects the scoped `.env`, and binds host data paths.
-#[must_use]
-pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfig) -> Value {
+pub fn render_override(
+    layout: &PathLayout,
+    stack_name: &str,
+    stack: &StackConfig,
+) -> DockerResult<Value> {
     let routed = routed_services(stack);
     let domain = manifest_domain(layout);
     let proxy_network = manifest_proxy_network(layout);
@@ -126,7 +130,7 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
         }
     }
 
-    let resolved = load_resolved_images(layout, stack_name);
+    let resolved = load_resolved_images(layout, stack_name)?;
     let alpine_image = resolved
         .get(INIT_PERMS_IMAGE_KEY)
         .cloned()
@@ -161,14 +165,14 @@ pub fn render_override(layout: &PathLayout, stack_name: &str, stack: &StackConfi
         );
     }
 
-    json!({
+    Ok(json!({
         "services": Value::Object(services),
         "networks": {
             "default": {},
             (proxy_network_name): { "external": true },
             (internal_network.as_str()): { "internal": true },
         },
-    })
+    }))
 }
 
 fn service_user(stack: &StackConfig, service: &str) -> Option<String> {

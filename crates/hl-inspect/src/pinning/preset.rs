@@ -32,22 +32,20 @@ pub fn resolved_images_path(layout: &PathLayout, stack: &str) -> PathBuf {
         .join(format!("{stack}.toml"))
 }
 
-/// Loads cached resolved images for one stack; missing or invalid files
-/// return an empty map so callers can fall back to policy hints.
-#[must_use]
-pub fn load_resolved_images(layout: &PathLayout, stack: &str) -> BTreeMap<String, String> {
+/// Loads cached resolved images for one stack; a missing cache returns an
+/// empty map while unreadable or corrupt caches surface typed errors.
+pub fn load_resolved_images(
+    layout: &PathLayout,
+    stack: &str,
+) -> InspectResult<BTreeMap<String, String>> {
     let path = resolved_images_path(layout, stack);
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return BTreeMap::new();
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(source) => return Err(InspectError::Io { path, source }),
     };
-    let Ok(map) = toml::from_str::<BTreeMap<String, String>>(&text) else {
-        eprintln!(
-            "image pinning warning: ignoring corrupt resolved image cache {}",
-            path.display()
-        );
-        return BTreeMap::new();
-    };
-    map
+    let map = toml::from_str::<BTreeMap<String, String>>(&text)?;
+    Ok(map)
 }
 
 /// Writes the resolved image cache for one stack atomically.

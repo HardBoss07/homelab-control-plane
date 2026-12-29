@@ -43,6 +43,9 @@ pub enum DockerError {
 
     #[error(transparent)]
     Secrets(#[from] hl_secrets::SecretsError),
+
+    #[error(transparent)]
+    Inspect(#[from] hl_inspect::InspectError),
 }
 
 /// Convenience result alias for `hl-docker`.
