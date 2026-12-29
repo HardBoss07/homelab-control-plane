@@ -1,7 +1,7 @@
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use hl_core::{Manifest, PathLayout, atomic_write_secret};
+use hl_core::{CORE_INGRESS_PROJECT, Manifest, PathLayout, atomic_write_secret};
 use zeroize::Zeroizing;
 
 use crate::error::{BackupError, BackupResult};
@@ -99,10 +99,10 @@ pub fn run_backup(
         stacks_hooked.push(stack.clone());
     }
 
-    let backup = restic_base(credentials)
-        .arg("backup")
-        .arg(path_string(&layout.data_dir()))
-        .arg(path_string(&layout.staging_dir()));
+    let mut backup = restic_base(credentials).arg("backup");
+    for path in backup_paths(layout, manifest) {
+        backup = backup.arg(path_string(&path));
+    }
     run_checked(runner, &backup, "<all>")?;
     verify_snapshot(runner, credentials)?;
 
@@ -114,6 +114,29 @@ pub fn run_backup(
         staging_purged: true,
         pruned,
     })
+}
+
+/// Selects the data roots for an `<all>` backup.
+///
+/// Only data directories for stacks in the current manifest and the platform
+/// core-ingress data directory are included. Leftover directories from stacks
+/// removed from the manifest are not swept into the snapshot.
+fn backup_paths(layout: &PathLayout, manifest: &Manifest) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for stack in manifest.stacks.keys() {
+        let dir = layout.stack_data_dir(stack);
+        if dir.is_dir() {
+            paths.push(dir);
+        }
+    }
+    if !manifest.stacks.contains_key(CORE_INGRESS_PROJECT) {
+        let ingress = layout.stack_data_dir(CORE_INGRESS_PROJECT);
+        if ingress.is_dir() {
+            paths.push(ingress);
+        }
+    }
+    paths.push(layout.staging_dir());
+    paths
 }
 
 /// Builds a restic command with repository and password injected via environment.

@@ -38,8 +38,13 @@ impl CommandRunner for LocalRestic {
             "sh" => Ok(CommandOutput::success(b"dump-test-data".to_vec())),
             "restic" => match command.args.first().map(String::as_str) {
                 Some("backup") => {
-                    copy_dir(Path::new(&command.args[1]), &self.repo.join("data"))?;
-                    copy_dir(Path::new(&command.args[2]), &self.repo.join("staging"))?;
+                    let sources: Vec<&str> = command.args[1..].iter().map(String::as_str).collect();
+                    let root = backup_root(&sources)?;
+                    for source in sources {
+                        let source_path = Path::new(source);
+                        let relative = source_path.strip_prefix(&root).unwrap_or(source_path);
+                        copy_dir(source_path, &self.repo.join("tree").join(relative))?;
+                    }
                     Ok(CommandOutput::success(Vec::new()))
                 }
                 Some("restore") => {
@@ -53,9 +58,7 @@ impl CommandRunner for LocalRestic {
                             program: "restic".into(),
                             detail: "restore command has no --target".into(),
                         })?;
-                    let target = Path::new(target);
-                    copy_dir(&self.repo.join("data"), &target.join("data"))?;
-                    copy_dir(&self.repo.join("staging"), &target.join("staging"))?;
+                    copy_dir(&self.repo.join("tree"), Path::new(target))?;
                     Ok(CommandOutput::success(Vec::new()))
                 }
                 Some("forget") => Ok(CommandOutput::success(Vec::new())),
@@ -167,6 +170,37 @@ pub fn sample_manifest() -> Manifest {
         }),
         stacks,
     }
+}
+
+fn backup_root(sources: &[&str]) -> hl_backup::BackupResult<PathBuf> {
+    let first = sources
+        .first()
+        .ok_or_else(|| hl_backup::BackupError::CommandFailed {
+            stack: "<all>".into(),
+            program: "restic".into(),
+            detail: "backup command has no source paths".into(),
+        })?;
+    let mut current = Some(Path::new(first));
+    while let Some(path) = current {
+        if matches!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("data" | "staging")
+        ) {
+            return path.parent().map(Path::to_path_buf).ok_or_else(|| {
+                hl_backup::BackupError::CommandFailed {
+                    stack: "<all>".into(),
+                    program: "restic".into(),
+                    detail: "backup source has no layout root".into(),
+                }
+            });
+        }
+        current = path.parent();
+    }
+    Err(hl_backup::BackupError::CommandFailed {
+        stack: "<all>".into(),
+        program: "restic".into(),
+        detail: "backup source is outside data or staging".into(),
+    })
 }
 
 fn copy_dir(source: &Path, target: &Path) -> hl_backup::BackupResult<()> {
