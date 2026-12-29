@@ -1,7 +1,7 @@
 use std::fmt;
 
 use async_trait::async_trait;
-use reqwest::{Client, RequestBuilder};
+use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
@@ -38,7 +38,7 @@ impl fmt::Debug for CreatedTunnel {
 /// Cloudflare REST API client authenticated with a scoped API token.
 #[derive(Clone)]
 pub struct CloudflareClient {
-    http: Client,
+    pub(super) http: Client,
     api_token: Zeroizing<String>,
     account_id: String,
     zone_id: String,
@@ -92,18 +92,20 @@ impl CloudflareClient {
         Ok(())
     }
 
-    fn endpoint(&self, suffix: &str) -> String {
+    pub(super) fn endpoint(&self, suffix: &str) -> String {
         format!("{}{}", self.base_url.trim_end_matches('/'), suffix)
     }
 
-    async fn execute(&self, request: RequestBuilder) -> IngressResult<Value> {
+    pub(super) async fn send(&self, request: RequestBuilder) -> IngressResult<(StatusCode, Value)> {
         let response = request.bearer_auth(self.api_token.as_str()).send().await?;
         let status = response.status();
         let value: Value = response.json().await?;
-        let success = value.get("success").and_then(Value::as_bool);
-        if !status.is_success() || success == Some(false) {
-            return Err(IngressError::Provider(error_message(&value)));
-        }
+        Ok((status, value))
+    }
+
+    pub(super) async fn execute(&self, request: RequestBuilder) -> IngressResult<Value> {
+        let (status, value) = self.send(request).await?;
+        check_success(status, &value)?;
         Ok(value)
     }
 }
@@ -210,7 +212,15 @@ impl IngressProvider for CloudflareClient {
     }
 }
 
-fn error_message(value: &Value) -> String {
+pub(super) fn check_success(status: StatusCode, value: &Value) -> IngressResult<()> {
+    let success = value.get("success").and_then(Value::as_bool);
+    if !status.is_success() || success == Some(false) {
+        return Err(IngressError::Provider(error_message(value)));
+    }
+    Ok(())
+}
+
+pub(super) fn error_message(value: &Value) -> String {
     let messages = value
         .get("errors")
         .and_then(Value::as_array)

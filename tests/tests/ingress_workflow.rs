@@ -10,6 +10,12 @@ mod common;
 mod compile;
 #[path = "ingress_workflow/compile_admin.rs"]
 mod compile_admin;
+#[path = "ingress_workflow/config_rules.rs"]
+mod config_rules;
+#[path = "ingress_workflow/config_rules_permissions.rs"]
+mod config_rules_permissions;
+#[path = "ingress_workflow/config_rules_support.rs"]
+mod config_rules_support;
 #[path = "ingress_workflow/plan_error.rs"]
 mod plan_error;
 #[path = "ingress_workflow/reconcile.rs"]

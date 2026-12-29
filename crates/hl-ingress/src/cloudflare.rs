@@ -8,9 +8,15 @@ use crate::error::IngressResult;
 
 mod admin;
 pub mod client;
+mod config_rules;
+pub mod config_rules_types;
 pub mod reconcile;
 pub mod types;
 
+pub use config_rules::under_attack_host_expression;
+pub use config_rules_types::{
+    ConfigurationRule, RuleOutcome, SecurityLevelParameters, UAM_BYPASS_RULE_REF,
+};
 pub use types::{
     AccessApplication, AccessPolicy, DnsRecord, OriginRequestConfig, TunnelConfig,
     TunnelConfiguration, TunnelRule,

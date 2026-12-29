@@ -10,10 +10,11 @@ pub mod sync;
 pub mod traefik;
 
 pub use cloudflare::{
-    AccessApplication, AccessPolicy, CloudflareClient, CloudflareHttpClient, CreatedTunnel,
-    DnsChange, DnsRecord, IngressProvider, MANAGED_ACCESS_APP_PREFIX, TunnelConfiguration,
-    TunnelRule, TunnelSummary, credentials_from_connector_token, plan_dns_changes, plan_ingress,
-    reconcile,
+    AccessApplication, AccessPolicy, CloudflareClient, CloudflareHttpClient, ConfigurationRule,
+    CreatedTunnel, DnsChange, DnsRecord, IngressProvider, MANAGED_ACCESS_APP_PREFIX, RuleOutcome,
+    SecurityLevelParameters, TunnelConfiguration, TunnelRule, TunnelSummary, UAM_BYPASS_RULE_REF,
+    credentials_from_connector_token, plan_dns_changes, plan_ingress, reconcile,
+    under_attack_host_expression,
 };
 pub use error::{IngressError, IngressResult, SyncStage};
 pub use finalize::{finalize_core_ingress, tunnel_id};
