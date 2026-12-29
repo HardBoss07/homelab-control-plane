@@ -209,6 +209,7 @@
       state.currentStep = null;
       state.details = {};
       state.presetName = null;
+      state.selectedServices = [];
       document.getElementById("wizard-fields").replaceChildren();
       form.classList.add("hidden");
       document.getElementById("wizard-id").textContent = "none";

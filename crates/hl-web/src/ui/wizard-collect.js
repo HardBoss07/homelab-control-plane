@@ -21,6 +21,11 @@
           "no typed payload for step " + state.currentStep,
         );
       const body = { step };
+      if (
+        state.currentStep === "volume-mapping" &&
+        window.hlWizardVolumes
+      )
+        window.hlWizardVolumes.sync(fields);
       const specs = data.FIELDS[state.currentStep] || [];
       for (const spec of specs) {
         const nodes = fields.querySelectorAll(
@@ -43,6 +48,8 @@
           body[spec.name] = nodes[0] ? nodes[0].value.trim() : "";
         }
       }
+      if (state.currentStep === "service-selection")
+        state.selectedServices = body.services.slice();
       if (
         state.currentStep === "scoped-secrets" &&
         window.hlWizardSource.presetEntry(state.presetName)
