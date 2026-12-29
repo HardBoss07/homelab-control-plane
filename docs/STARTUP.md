@@ -463,6 +463,23 @@ Follow [docs/OPERATIONS.md](OPERATIONS.md) for binary and unit upgrades, `/healt
 sudo -u homelab hl-cli backup
 ```
 
+An `<all>` backup includes only data directories for stacks currently listed in `homelab.toml`, plus `data/core-ingress` and `staging`. Leftover `data/<stack>` directories from removed stacks stay on disk but are not included until the stack is added back to the manifest.
+
+Container workloads often create files owned by container UIDs such as `www-data` (33) or `999`. The unprivileged `homelab` user cannot read those files with plain discretionary permissions, so `restic` fails instead of silently dropping data. When a stack needs container-owned volumes backed up, grant only `CAP_DAC_READ_SEARCH` to `homelab-d` through a systemd drop-in:
+
+```bash
+sudo install -d -m 0755 /etc/systemd/system/homelab-d.service.d
+sudo tee /etc/systemd/system/homelab-d.service.d/restic-read.conf >/dev/null <<'EOF'
+[Service]
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart homelab-d
+```
+
+Do not use `--ignore-inode` or other options that skip unreadable files. A backup that exits zero while omitting unreadable files hides data loss. The daemon must still read its own runtime env directory; if a previous root invocation left `/run/homelab-d/env` owned by root, run `sudo chown -R homelab:homelab /run/homelab-d/env` or run `sudo hl-cli apply` with the current binary to repair it.
+
 2. Export an offline recovery bundle (`config/` and encrypted `secrets/`, including `cloudflared/credentials.json`):
 
 ```bash
