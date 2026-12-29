@@ -29,6 +29,7 @@
       const autoCheckbox = document.getElementById("log-auto");
       const intervalSelect = document.getElementById("log-interval");
       let snapshotSeq = 0;
+      let retryButton = null;
 
       // The controller owns the poll timer and invalidates stale snapshots.
       const auto = window.hlLogsPanelAuto(
@@ -78,7 +79,6 @@
       // dropdown, so any API failure replaces the placeholder text with an
       // unavailable notice, a one-line error summary from the parsed failure,
       // and a retry button. Hidden by default, shown only on failure.
-      let retryButton = null;
       function wireRetryButton() {
         retryButton = document.createElement("button");
         retryButton.type = "button";
