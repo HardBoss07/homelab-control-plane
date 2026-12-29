@@ -4,6 +4,15 @@ use anyhow::{Context, Result};
 use inquire::{Confirm, InquireError, MultiSelect, Password, Select, Text};
 use zeroize::Zeroizing;
 
+pub mod ghost;
+mod terminal;
+pub mod validators;
+
+use ghost::GhostState;
+
+/// Validates a raw text answer before it is returned to the caller.
+pub type Validator = fn(&str) -> Result<(), String>;
+
 /// Terminal-independent prompt surface so commands can be tested with scripted answers.
 pub trait Prompt {
     /// Returns false when prompts cannot read from an interactive terminal.
@@ -11,8 +20,30 @@ pub trait Prompt {
         true
     }
 
-    /// Asks for free text, optionally with a default accepted on empty input.
+    /// Asks for free text, optionally with a default shown as ghost text.
     fn text(&mut self, label: &str, default: Option<&str>) -> Result<String>;
+
+    /// Asks for free text with an optional ghost hint or default and a
+    /// validator. Invalid input is rejected before the value is returned.
+    fn text_input(
+        &mut self,
+        label: &str,
+        default: Option<&str>,
+        hint: Option<&str>,
+        validator: Option<Validator>,
+    ) -> Result<String> {
+        let _ = hint;
+        loop {
+            let value = self.text(label, default)?;
+            let Some(check) = validator else {
+                return Ok(value);
+            };
+            match check(&value) {
+                Ok(()) => return Ok(value),
+                Err(message) => self.message(&message)?,
+            }
+        }
+    }
 
     /// Asks for free text pre-filled with an editable initial value.
     ///
@@ -52,13 +83,23 @@ impl Prompt for TerminalPrompt {
     }
 
     fn text(&mut self, label: &str, default: Option<&str>) -> Result<String> {
-        let mut prompt = Text::new(label);
-        if let Some(default) = default {
-            prompt = prompt.with_default(default);
+        self.text_input(label, default, None, None)
+    }
+
+    fn text_input(
+        &mut self,
+        label: &str,
+        default: Option<&str>,
+        hint: Option<&str>,
+        validator: Option<Validator>,
+    ) -> Result<String> {
+        let ghost = default.or(hint);
+        let mut state = GhostState::new(label, ghost, default.is_some());
+        if use_ghost_terminal() {
+            terminal::run_ghost(&mut state, validator)
+        } else {
+            terminal::run_plain(&mut state, validator)
         }
-        prompt
-            .prompt()
-            .map_err(|error| prompt_error("read", label, error))
     }
 
     fn prefilled_text(&mut self, label: &str, initial: &str) -> Result<String> {
@@ -110,6 +151,13 @@ impl Prompt for TerminalPrompt {
         println!("{text}");
         Ok(())
     }
+}
+
+fn use_ghost_terminal() -> bool {
+    std::env::var_os("NO_COLOR").is_none()
+        && std::env::var("TERM").map_or(true, |term| term != "dumb")
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
 }
 
 fn index_of(options: &[String], choice: &str) -> Result<usize> {
