@@ -5,7 +5,7 @@ use hl_core::DEFAULT_CF_TUNNEL_ID_KEY;
 use hl_ingress::{CloudflareClient, TunnelSummary};
 use hl_wizard::WizardEvent;
 
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 
 use super::cloudflare_prompt_label;
 use super::credentials;
@@ -154,20 +154,13 @@ pub(super) async fn manual_tunnel_flow(prompt: &mut dyn Prompt) -> Result<Wizard
     prompt.message(
         "Create a tunnel at https://one.dash.cloudflare.com/ under Networks, Tunnels, Create a tunnel, Cloudflared.",
     )?;
-    let tunnel_id = loop {
-        let entered = prompt.text(
-            &format!(
-                "{} (UUID)",
-                cloudflare_prompt_label(DEFAULT_CF_TUNNEL_ID_KEY)
-            ),
-            None,
-        )?;
-        let trimmed = entered.trim();
-        if !trimmed.is_empty() {
-            break trimmed.to_owned();
-        }
-        prompt.message("Tunnel ID cannot be empty. Try again.")?;
-    };
+    let entered = prompt.text_input(
+        &cloudflare_prompt_label(DEFAULT_CF_TUNNEL_ID_KEY),
+        None,
+        Some("UUID"),
+        Some(validators::nonempty),
+    )?;
+    let tunnel_id = entered.trim().to_owned();
     let credentials_json =
         credentials::resolve_reused_credentials(prompt, None, None, Some(&tunnel_id)).await?;
     Ok(WizardEvent::TunnelConfigured {

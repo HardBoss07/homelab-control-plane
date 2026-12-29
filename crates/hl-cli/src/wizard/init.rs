@@ -5,9 +5,10 @@ use hl_core::{GITHUB_WEBHOOK_SECRET_KEY, PathLayout, TAILSCALE_CIDR, WEB_API_TOK
 use hl_secrets::TotpSeed;
 use hl_wizard::{NodeInitData, WizardEvent, WizardStep};
 
-use crate::host_checks::{HostStatus, auto_install, is_root, sudo_command};
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 use crate::wizard::TOTP_ACCOUNT;
+
+mod host;
 
 /// Converts the current init step into a wizard event after prompting the user.
 pub async fn next_event(
@@ -19,7 +20,7 @@ pub async fn next_event(
 ) -> Result<WizardEvent> {
     let event = match step {
         WizardStep::HostPrerequisites => {
-            let verified = verify_prerequisites(prompt)?;
+            let verified = host::verify_prerequisites(prompt)?;
             crate::firewall::offer_rules(prompt)?;
             crate::rmem::offer_buffer_tuning(prompt)?;
             WizardEvent::HostPrerequisitesVerified { verified }
@@ -53,15 +54,22 @@ pub async fn next_event(
             WizardEvent::MasterKeyConfirmed { confirmed: true }
         }
         WizardStep::NodeIdentity => WizardEvent::NodeIdentity {
-            name: prompt.text("Node name (for example node-01)", None)?,
+            name: prompt_field(prompt, "Node name", "node-01", validators::node_name)?,
         },
         WizardStep::RootDomain => WizardEvent::RootDomain {
-            domain: prompt.text("Root domain (for example example.com)", None)?,
+            domain: prompt_field(
+                prompt,
+                "Root domain",
+                "example.com",
+                validators::root_domain,
+            )?,
         },
         WizardStep::TailscaleIp => WizardEvent::TailscaleIp {
-            ip: prompt.text(
-                &format!("Tailscale IPv4 ({TAILSCALE_CIDR}, for example 100.64.0.10)"),
-                None,
+            ip: prompt_field(
+                prompt,
+                &format!("Tailscale IPv4 in {TAILSCALE_CIDR}"),
+                "100.64.0.10",
+                validators::tailscale_ip,
             )?,
         },
         WizardStep::CloudflareSetup => {
@@ -83,7 +91,12 @@ pub async fn next_event(
                 anyhow::bail!("TOTP enrollment must be completed before continuing");
             }
             loop {
-                let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
+                let code = prompt_field(
+                    prompt,
+                    "Current 6-digit TOTP code",
+                    "123456",
+                    validators::totp_code,
+                )?;
                 let unix_time = crate::util::now_unix();
                 match seed.verify_code(issuer, TOTP_ACCOUNT, &code, unix_time) {
                     Ok(()) => {
@@ -194,44 +207,11 @@ pub async fn next_event(
     Ok(event)
 }
 
-fn verify_prerequisites(prompt: &mut dyn Prompt) -> Result<bool> {
-    let mut status = HostStatus::probe();
-    if status.all_ready() {
-        prompt.message("Host prerequisites are already satisfied.")?;
-        return Ok(true);
-    }
-    if is_root() {
-        report_missing(prompt, &status, false)?;
-        if prompt.confirm(
-            "Automatically install/update missing prerequisites and configure the homelab user?",
-        )? {
-            auto_install(&status, prompt)?;
-            status = HostStatus::probe();
-        }
-    }
-    while !status.all_ready() {
-        report_missing(prompt, &status, true)?;
-        let options = vec![
-            "Re-check prerequisites now".to_owned(),
-            "Abort setup".to_owned(),
-        ];
-        let choice = prompt.select("Host prerequisites", &options)?;
-        if choice == 1 {
-            anyhow::bail!("host prerequisites must be satisfied before continuing");
-        }
-        status = HostStatus::probe();
-    }
-    Ok(true)
-}
-
-fn report_missing(prompt: &mut dyn Prompt, status: &HostStatus, with_sudo: bool) -> Result<()> {
-    for (label, command) in status.missing() {
-        let command = if with_sudo {
-            sudo_command(&command)
-        } else {
-            command
-        };
-        prompt.message(&format!("[MISSING] {label}: {command}"))?;
-    }
-    Ok(())
+fn prompt_field(
+    prompt: &mut dyn Prompt,
+    label: &str,
+    hint: &str,
+    validator: fn(&str) -> Result<(), String>,
+) -> Result<String> {
+    prompt.text_input(label, None, Some(hint), Some(validator))
 }

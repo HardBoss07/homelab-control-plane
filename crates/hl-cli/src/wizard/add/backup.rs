@@ -68,23 +68,8 @@ fn prompt_backup_hook(
              Enter accepts the default; typing overrides; clearing skips."
         ))?;
     }
-    let label = match (default, example) {
-        (Some(_), _) => {
-            "Database dump pre-hook (Enter accepts the default; typing overrides; clearing skips)"
-                .to_owned()
-        }
-        (None, Some(example)) => {
-            format!(
-                "Database dump pre-hook (type a command, for example {example}; leave blank to skip)"
-            )
-        }
-        (None, None) => "Database dump pre-hook (type a command; leave blank to skip)".to_owned(),
-    };
     loop {
-        let raw = match default {
-            Some(default) => prompt.prefilled_text(&label, default)?,
-            None => prompt.text(&label, None)?,
-        };
+        let raw = prompt.text_input("Database dump pre-hook", default, example, None)?;
         match validate_backup_hook_with_example(&raw, example) {
             Ok(hook) => return Ok(hook),
             Err(error) => prompt.message(&error.to_string())?,

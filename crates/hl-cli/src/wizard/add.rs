@@ -3,7 +3,7 @@ use hl_core::{BuildMode, Exposure, PathLayout, SourceType};
 use hl_inspect::InspectedSource;
 use hl_wizard::{AddStackData, WizardEvent, WizardStep};
 
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 
 mod backup;
 mod secrets;
@@ -26,7 +26,7 @@ pub fn next_event(
         WizardStep::BackupHook => backup::backup_hook_selected(data, layout, prompt),
         WizardStep::DeploymentOptions => {
             let branch = if data.source_type == Some(SourceType::Git) {
-                let raw = prompt.text("Git branch (default main)", Some("main"))?;
+                let raw = prompt.text("Git branch", Some("main"))?;
                 let branch = raw.trim();
                 Some((if branch.is_empty() { "main" } else { branch }).to_owned())
             } else {
@@ -62,33 +62,49 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
                 .get(index)
                 .cloned()
                 .context("selected preset was not in the preset catalog")?;
-            let raw = prompt.prefilled_text("Stack name", &preset)?;
-            let stack_name = if raw.trim().is_empty() {
-                preset.clone()
-            } else {
-                raw.trim().to_owned()
-            };
-            (stack_name, preset)
+            loop {
+                let raw = prompt.prefilled_text("Stack name", &preset)?;
+                let stack_name = if raw.trim().is_empty() {
+                    preset.clone()
+                } else {
+                    raw.trim().to_owned()
+                };
+                match validators::stack_name(&stack_name) {
+                    Ok(()) => break (stack_name, preset),
+                    Err(message) => prompt.message(&message)?,
+                }
+            }
         }
         SourceType::Git => {
-            let stack_name = prompt.text("Stack name (for example nextcloud)", None)?;
-            let location = prompt.text(
-                "Git repository URL (for example https://github.com/acme/app)",
+            let stack_name = prompt.text_input(
+                "Stack name",
                 None,
+                Some("nextcloud"),
+                Some(validators::stack_name),
+            )?;
+            let location = prompt.text_input(
+                "Git repository URL",
+                None,
+                Some("https://github.com/acme/app"),
+                Some(validators::git_https_url),
             )?;
             (stack_name, location)
         }
         SourceType::Image => {
-            let stack_name = prompt.text("Stack name (for example nextcloud)", None)?;
+            let stack_name = prompt.text_input(
+                "Stack name",
+                None,
+                Some("nextcloud"),
+                Some(validators::stack_name),
+            )?;
             let location = loop {
-                let candidate = prompt.text("Container image (for example nginx:latest)", None)?;
+                let candidate = prompt.text_input(
+                    "Container image",
+                    None,
+                    Some("nginx:latest"),
+                    Some(validators::nonempty),
+                )?;
                 let image = candidate.trim().to_owned();
-                if image.is_empty() {
-                    prompt.message(
-                        "The container image cannot be empty; enter an image reference.",
-                    )?;
-                    continue;
-                }
                 if !prompt.is_interactive()
                     || prompt.confirm(&format!("Are you sure you want to use {image}?"))?
                 {
@@ -147,9 +163,11 @@ fn choose_port(inspected: &InspectedSource, prompt: &mut dyn Prompt) -> Result<u
             "No container port was declared. Enter a customizable port (default 8080); \
              it only sets the Traefik backend target, not the container.",
         )?;
-        let raw = prompt.text(
-            "Internal container port (behind Traefik on proxy-net, no host port conflict)",
+        let raw = prompt.text_input(
+            "Internal container port",
             Some("8080"),
+            None,
+            Some(validators::port),
         )?;
         return raw
             .trim()
@@ -192,7 +210,12 @@ fn exposure_selected(prompt: &mut dyn Prompt) -> Result<WizardEvent> {
     let subdomain = if exposure == Exposure::Internal {
         String::new()
     } else {
-        prompt.text("Subdomain without root domain (for example media)", None)?
+        prompt.text_input(
+            "Subdomain without root domain",
+            None,
+            Some("media"),
+            Some(validators::subdomain),
+        )?
     };
     Ok(WizardEvent::ExposureSelected {
         exposure,

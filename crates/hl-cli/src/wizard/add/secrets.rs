@@ -10,7 +10,7 @@ use hl_inspect::{
 use hl_wizard::{AddStackData, WizardEvent};
 use zeroize::Zeroizing;
 
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 use crate::util::parse_custom_secret_key;
 
 pub(super) fn scoped_secrets(
@@ -194,9 +194,11 @@ fn prompt_custom_secret(
     secrets: &mut BTreeMap<String, String>,
 ) -> Result<()> {
     loop {
-        let raw = prompt.text(
-            "Custom secret key (blank cancels, for example API_KEY)",
+        let raw = prompt.text_input(
+            "Custom secret key",
             None,
+            Some("API_KEY"),
+            Some(validators::optional_secret_key),
         )?;
         if raw.trim().is_empty() {
             return Ok(());
