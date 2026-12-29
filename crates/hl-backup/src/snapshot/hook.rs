@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 use hl_core::{PathLayout, SourceType, StackConfig};
 use hl_inspect::{DatabaseEngine, find_preset, parse_compose_file, preset_database_service};
 
+mod tokens;
+
 use super::env_parse;
 use crate::error::{BackupError, BackupResult};
 use crate::runner::CommandSpec;
+use tokens::command_tokens;
 
 const DB_DUMP_TOOLS: [&str; 3] = ["mariadb-dump", "mysqldump", "pg_dump"];
 
@@ -137,67 +140,6 @@ fn is_database_dump(hook: &str) -> bool {
         let name = token.rsplit('/').next().unwrap_or(token);
         DB_DUMP_TOOLS.contains(&name)
     })
-}
-
-/// Splits a shell hook into unquoted command words, ignoring comments and
-/// text inside single or double quotes so data strings do not alter routing.
-fn command_tokens(hook: &str) -> Vec<(String, bool)> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    let mut chars = hook.chars().peekable();
-    let mut quote: Option<char> = None;
-    let mut command = true;
-    while let Some(character) = chars.next() {
-        match quote {
-            Some(active) => {
-                if character == active {
-                    quote = None;
-                } else if character == '\\' && active == '"' {
-                    let _ = chars.next();
-                }
-            }
-            None => match character {
-                '\'' | '"' => {
-                    flush_token(&mut tokens, &mut current, &mut command);
-                    quote = Some(character);
-                }
-                '#' => {
-                    flush_token(&mut tokens, &mut current, &mut command);
-                    while let Some(next) = chars.peek() {
-                        if *next == '\n' {
-                            break;
-                        }
-                        chars.next();
-                    }
-                }
-                '\\' => {
-                    if let Some(next) = chars.next() {
-                        current.push(next);
-                    }
-                }
-                ';' | '|' | '&' | '(' | ')' | '`' | '\n' => {
-                    flush_token(&mut tokens, &mut current, &mut command);
-                    command = true;
-                }
-                value if value.is_whitespace() => {
-                    flush_token(&mut tokens, &mut current, &mut command);
-                }
-                value => current.push(value),
-            },
-        }
-    }
-    flush_token(&mut tokens, &mut current, &mut command);
-    tokens
-}
-
-fn flush_token(tokens: &mut Vec<(String, bool)>, current: &mut String, command: &mut bool) {
-    if current.is_empty() {
-        return;
-    }
-    let token = std::mem::take(current);
-    let assignment = token.contains('=');
-    tokens.push((token, *command && !assignment));
-    *command = *command && assignment;
 }
 
 fn database_hook_command(

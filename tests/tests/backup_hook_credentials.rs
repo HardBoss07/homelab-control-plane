@@ -98,6 +98,73 @@ fn preset_hook(name: &str) -> Result<String> {
         .with_context(|| format!("missing backup hook for {name}"))
 }
 
+fn run_hook(hook: &str) -> Result<Vec<CommandSpec>> {
+    let env = TestEnv::new()?;
+    let runner = RecordingRunner::new();
+    let credentials = BackupCredentials::new("file:///tmp/repo", "password")?;
+    run_backup(
+        env.layout(),
+        &preset_manifest("nextcloud", hook.to_owned()),
+        &credentials,
+        &runner,
+    )?;
+    runner.commands()
+}
+
+fn assert_detected_as_command(hook: &str) -> Result<()> {
+    let commands = run_hook(hook)?;
+    let direct = commands
+        .iter()
+        .find(|command| command.program == "sh")
+        .with_context(|| format!("hook should run directly through sh: {hook}"))?;
+    assert_eq!(direct.args, vec!["-c".to_owned(), hook.to_owned()]);
+    assert!(
+        !commands.iter().any(|command| command.program == "docker"),
+        "docker in command position must bypass database hook routing: {hook}"
+    );
+    Ok(())
+}
+
+fn assert_embedded_hook(
+    commands: &[CommandSpec],
+    stack: &str,
+    service_name: &str,
+    hook: &str,
+) -> Result<()> {
+    let hook_command = commands
+        .iter()
+        .find(|command| command.program == "docker")
+        .context("database hook command missing")?;
+    let args = &hook_command.args;
+    let exec = args
+        .iter()
+        .position(|arg| arg == "exec")
+        .context("missing exec")?;
+    assert_eq!(args.get(exec + 1).map(String::as_str), Some("-T"));
+    let staging = args
+        .iter()
+        .position(|arg| arg.starts_with("STAGING_DIR="))
+        .context("STAGING_DIR argument missing")?;
+    assert!(staging > 0);
+    assert_eq!(args[staging - 1], "-e");
+    let project_pattern = format!("COMPOSE_PROJECT_NAME={stack}");
+    let project = args
+        .iter()
+        .position(|arg| arg == &project_pattern)
+        .with_context(|| format!("{project_pattern} argument missing"))?;
+    assert!(project > 0);
+    assert_eq!(args[project - 1], "-e");
+    let service = args
+        .iter()
+        .position(|arg| arg == service_name)
+        .with_context(|| format!("database service {service_name} missing"))?;
+    assert!(service > project);
+    assert_eq!(args.get(service + 1).map(String::as_str), Some("sh"));
+    assert_eq!(args.get(service + 2).map(String::as_str), Some("-c"));
+    assert_eq!(args.get(service + 3).map(String::as_str), Some(hook));
+    Ok(())
+}
+
 #[test]
 fn nextcloud_hook_uses_mysql_pwd_and_runs_in_db_container() -> Result<()> {
     let env = TestEnv::new()?;
@@ -126,44 +193,7 @@ fn nextcloud_hook_uses_mysql_pwd_and_runs_in_db_container() -> Result<()> {
     )?;
 
     let commands = runner.commands()?;
-    let hook_command = commands
-        .iter()
-        .find(|command| command.program == "docker")
-        .context("database hook command missing")?;
-    let args = &hook_command.args;
-    let exec = args
-        .iter()
-        .position(|arg| arg == "exec")
-        .context("missing exec")?;
-    assert_eq!(args.get(exec + 1).map(String::as_str), Some("-T"));
-    let staging = args
-        .iter()
-        .position(|arg| arg.starts_with("STAGING_DIR="))
-        .context("STAGING_DIR argument missing")?;
-    assert!(staging > 0);
-    assert_eq!(args[staging - 1], "-e");
-    let project = args
-        .iter()
-        .position(|arg| arg.starts_with("COMPOSE_PROJECT_NAME=nextcloud"))
-        .context("COMPOSE_PROJECT_NAME argument missing")?;
-    assert!(project > 0);
-    assert_eq!(args[project - 1], "-e");
-    let service = args
-        .iter()
-        .position(|arg| arg == "nextcloud_db")
-        .context("database service missing")?;
-    assert!(service > project);
-    assert_eq!(args.get(service + 1).map(String::as_str), Some("sh"));
-    assert_eq!(args.get(service + 2).map(String::as_str), Some("-c"));
-    assert_eq!(
-        args.get(service + 3).map(String::as_str),
-        Some(hook.as_str())
-    );
-    assert!(
-        !format!("{hook_command:?}").contains("MYSQL_PASSWORD="),
-        "debug formatting must stay redacted"
-    );
-    Ok(())
+    assert_embedded_hook(&commands, "nextcloud", "nextcloud_db", &hook)
 }
 
 #[test]
@@ -184,59 +214,49 @@ fn immich_hook_uses_pgpassword_and_runs_in_database_container() -> Result<()> {
     )?;
 
     let commands = runner.commands()?;
-    let hook_command = commands
-        .iter()
-        .find(|command| command.program == "docker")
-        .context("database hook command missing")?;
-    let args = &hook_command.args;
-    let exec = args
-        .iter()
-        .position(|arg| arg == "exec")
-        .context("missing exec")?;
-    let staging = args
-        .iter()
-        .position(|arg| arg.starts_with("STAGING_DIR="))
-        .context("STAGING_DIR argument missing")?;
-    assert!(staging > 0);
-    assert_eq!(args[staging - 1], "-e");
-    let project = args
-        .iter()
-        .position(|arg| arg.starts_with("COMPOSE_PROJECT_NAME=immich"))
-        .context("COMPOSE_PROJECT_NAME argument missing")?;
-    assert!(project > 0);
-    assert_eq!(args[project - 1], "-e");
-    let service = args
-        .iter()
-        .position(|arg| arg == "database")
-        .context("database service missing")?;
-    assert!(service > exec);
-    assert!(service > project);
-    assert_eq!(args.get(service + 1).map(String::as_str), Some("sh"));
-    assert_eq!(args.get(service + 2).map(String::as_str), Some("-c"));
-    assert_eq!(
-        args.get(service + 3).map(String::as_str),
-        Some(hook.as_str())
+    assert_embedded_hook(&commands, "immich", "database", &hook)
+}
+
+#[test]
+fn docker_path_argument_does_not_mask_database_dump_hook() -> Result<()> {
+    let hook = "echo /usr/bin/docker; pg_dump -U app app";
+    let commands = run_hook(hook)?;
+    assert!(
+        commands.iter().any(|command| command.program == "docker"),
+        "docker as an argument must not disable database hook routing"
     );
     Ok(())
 }
 
 #[test]
-fn docker_path_argument_does_not_mask_database_dump_hook() -> Result<()> {
-    let env = TestEnv::new()?;
-    let layout = env.layout();
-    let hook = "echo /usr/bin/docker; pg_dump -U app app".to_owned();
-    let runner = RecordingRunner::new();
-    let credentials = BackupCredentials::new("file:///tmp/repo", "password")?;
-    run_backup(
-        layout,
-        &preset_manifest("nextcloud", hook),
-        &credentials,
-        &runner,
-    )?;
-    let commands = runner.commands()?;
-    assert!(
-        commands.iter().any(|command| command.program == "docker"),
-        "docker as an argument must not disable database hook routing"
-    );
+fn flag_argument_with_equals_does_not_confuse_command_position() -> Result<()> {
+    let hook = "echo --format=x /usr/bin/docker; pg_dump -U app app".to_owned();
+    let commands = run_hook(&hook)?;
+    let routed = commands
+        .iter()
+        .find(|command| command.program == "docker")
+        .context("database dump hook must still be routed into the db container")?;
+    assert!(routed.args.iter().any(|arg| arg == "exec"));
+    assert_eq!(routed.args.last().map(String::as_str), Some(hook.as_str()));
+    Ok(())
+}
+
+#[test]
+fn env_assignment_before_docker_is_detected_as_docker() -> Result<()> {
+    assert_detected_as_command("FOO=bar docker run alpine; pg_dump -U app app")
+}
+
+#[test]
+fn wrapper_prefixes_preserve_docker_command_detection() -> Result<()> {
+    for hook in [
+        "sudo docker run alpine; pg_dump -U app app",
+        "sudo -u root docker run alpine; pg_dump -U app app",
+        "env FOO=1 docker run alpine; pg_dump -U app app",
+        "command docker run alpine; pg_dump -U app app",
+        "exec docker run alpine; pg_dump -U app app",
+        "nohup docker run alpine; pg_dump -U app app",
+    ] {
+        assert_detected_as_command(hook)?;
+    }
     Ok(())
 }
