@@ -12,7 +12,7 @@ use crate::pinning::registry::{
 use crate::pinning::transport::{HttpRequest, HttpResponse, RegistryTransport, TransportError};
 
 /// Maximum number of tag-list pages followed for one resolution.
-const MAX_TAG_PAGES: usize = 20;
+const MAX_TAG_PAGES: usize = 3;
 
 /// Explicit resolution failure surfaced to callers.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -68,15 +68,19 @@ impl<'a, T: RegistryTransport> ImageResolver<'a, T> {
             transport: self.transport,
             token: None,
         };
-        let entries = self.fetch_entries(&mut client, &image)?;
+        let (entries, truncated) = self.fetch_entries(&mut client, &image)?;
         let candidates: Vec<TagCandidate> = entries
             .iter()
             .filter_map(|entry| parse_candidate(&entry.name, &policy.track))
             .collect();
         let chosen = highest_candidate(candidates).ok_or_else(|| ResolveError::NoMatchingTag {
             repository: policy.repository.clone(),
-            reason: "all returned tags were rolling, pre-release, variant-mismatched, or off-track"
-                .into(),
+            reason: if truncated {
+                format!("no stable tag matched within the first {MAX_TAG_PAGES} tag pages")
+            } else {
+                "all returned tags were rolling, pre-release, variant-mismatched, or off-track"
+                    .into()
+            },
         })?;
         let mut digest = entries
             .iter()
@@ -99,24 +103,27 @@ impl<'a, T: RegistryTransport> ImageResolver<'a, T> {
         &self,
         client: &mut RegistryClient<'_, T>,
         image: &ImageRef,
-    ) -> Result<Vec<crate::pinning::registry::TagEntry>, ResolveError> {
+    ) -> Result<(Vec<crate::pinning::registry::TagEntry>, bool), ResolveError> {
         let mut request = tags_request(image);
         let mut entries = Vec::new();
-        for _ in 0..MAX_TAG_PAGES {
+        let mut truncated = false;
+        for page_index in 0..MAX_TAG_PAGES {
             let request_url = request.url.clone();
             let response = client.send(&request)?;
             let page = parse_tags(image, &response)
                 .map_err(|error| map_registry_error(&request_url, error))?;
             entries.extend(page);
             let Some(next) = next_page_url(image, &response) else {
+                truncated = false;
                 break;
             };
+            truncated = page_index + 1 == MAX_TAG_PAGES;
             request = HttpRequest {
                 url: next,
                 headers: request.headers,
             };
         }
-        Ok(entries)
+        Ok((entries, truncated))
     }
 
     fn manifest_digest(

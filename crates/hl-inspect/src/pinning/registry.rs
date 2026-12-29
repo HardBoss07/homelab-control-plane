@@ -37,7 +37,7 @@ pub fn tags_request(image: &ImageRef) -> HttpRequest {
                 .host
                 .as_deref()
                 .unwrap_or(registry_host(image.registry));
-            format!("https://{host}/v2/{}/tags/list", image.repository)
+            format!("https://{host}/v2/{}/tags/list?n=1000", image.repository)
         }
         Registry::Unsupported => String::new(),
     };

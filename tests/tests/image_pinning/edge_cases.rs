@@ -65,7 +65,7 @@ fn follows_docker_hub_and_oci_pagination() -> Result<()> {
     assert_eq!(resolved.reference, format!("demo:1.1.0@{second}"));
     let mut transport = MockTransport::default();
     transport.insert(
-        "https://ghcr.io/v2/demo/app/tags/list",
+        "https://ghcr.io/v2/demo/app/tags/list?n=1000",
         Ok(HttpResponse {
             status: 200,
             headers: header(
@@ -102,7 +102,7 @@ fn follows_docker_hub_and_oci_pagination() -> Result<()> {
 fn resolves_relative_oci_link_pagination_target() -> Result<()> {
     let mut transport = MockTransport::default();
     transport.insert(
-        "https://ghcr.io/v2/demo/app/tags/list",
+        "https://ghcr.io/v2/demo/app/tags/list?n=1000",
         Ok(HttpResponse {
             status: 200,
             headers: header(
@@ -140,7 +140,7 @@ struct AuthMock {
 }
 impl RegistryTransport for AuthMock {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
-        if request.url == "https://ghcr.io/v2/demo/app/tags/list" {
+        if request.url == "https://ghcr.io/v2/demo/app/tags/list?n=1000" {
             let mut state = self
                 .state
                 .lock()

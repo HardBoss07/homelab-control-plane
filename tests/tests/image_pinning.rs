@@ -2,14 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail};
-use hl_inspect::builtin_presets;
+use anyhow::Result;
 use hl_inspect::pinning::{
-    CurlTransport, HttpRequest, HttpResponse, ImagePolicy, ImageResolver, ImageTrack,
-    RegistryTransport, ResolveError, TransportError, load_resolved_images, parse_candidate,
-    resolve_preset, resolved_images_path,
+    HttpRequest, HttpResponse, ImagePolicy, ImageResolver, ImageTrack, RegistryTransport,
+    TransportError, parse_candidate,
 };
-use homelab_tests::TestEnv;
 
 #[derive(Debug, Default)]
 struct MockTransport {
@@ -118,7 +115,7 @@ fn namespaced_hub_and_oci_registries_use_official_endpoints() -> Result<()> {
         Ok(json_response(&hub_body)),
     );
     transport.insert(
-        "https://ghcr.io/v2/immich-app/immich-server/tags/list",
+        "https://ghcr.io/v2/immich-app/immich-server/tags/list?n=1000",
         Ok(json_response(
             r#"{"name":"immich-app/immich-server","tags":["release","v1.118.0","v1.119.1"]}"#,
         )),
@@ -135,7 +132,7 @@ fn namespaced_hub_and_oci_registries_use_official_endpoints() -> Result<()> {
         }),
     );
     transport.insert(
-        "https://codeberg.org/v2/forgejo/forgejo/tags/list",
+        "https://codeberg.org/v2/forgejo/forgejo/tags/list?n=1000",
         Ok(json_response(r#"{"tags":["latest","9.0.1"]}"#)),
     );
     let forgejo_digest = digest('d');
@@ -175,97 +172,9 @@ fn namespaced_hub_and_oci_registries_use_official_endpoints() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn offline_and_rate_limited_responses_return_explicit_errors() {
-    let mut transport = MockTransport::default();
-    let url = "https://hub.docker.com/v2/repositories/library/alpine/tags?page_size=100&ordering=last_updated";
-    transport.insert(url, Err(TransportError::Offline("network down".into())));
-    let resolver = ImageResolver::new(&transport);
-    let offline = resolver.resolve(&ImagePolicy::new("alpine", ImageTrack::major(3)));
-    assert!(
-        matches!(
-            &offline,
-            Err(ResolveError::Offline { detail, .. }) if detail.contains("network down")
-        ),
-        "expected offline error, got {offline:?}"
-    );
-    transport.insert(
-        url,
-        Ok(HttpResponse {
-            status: 429,
-            headers: BTreeMap::new(),
-            body: String::new(),
-        }),
-    );
-    let resolver = ImageResolver::new(&transport);
-    let limited = resolver.resolve(&ImagePolicy::new("alpine", ImageTrack::major(3)));
-    assert!(matches!(limited, Err(ResolveError::RateLimited { .. })));
-}
-
-#[test]
-fn preset_resolution_warns_offline_and_uses_policy_hint_only() -> Result<()> {
-    let presets = builtin_presets();
-    for preset in &presets {
-        assert!(
-            !preset.image.contains(":latest"),
-            "preset {} must not hardcode :latest",
-            preset.name
-        );
-    }
-    let nextcloud = presets
-        .iter()
-        .find(|preset| preset.name == "nextcloud")
-        .ok_or_else(|| anyhow::anyhow!("nextcloud preset missing"))?;
-    let transport = MockTransport::default();
-    let resolution = resolve_preset(nextcloud, &transport);
-    assert!(!resolution.warnings.is_empty());
-    assert_eq!(
-        resolution.images.get("nextcloud").map(String::as_str),
-        Some("nextcloud")
-    );
-    assert_eq!(
-        resolution.images.get("nextcloud_db").map(String::as_str),
-        Some("mariadb:11")
-    );
-    if preset_has_digest(&resolution) {
-        bail!("offline fallback must not fabricate digests");
-    }
-    Ok(())
-}
-
-fn preset_has_digest(resolution: &hl_inspect::pinning::PresetResolution) -> bool {
-    resolution
-        .images
-        .values()
-        .any(|reference| reference.contains("@sha256:"))
-}
-
-#[test]
-fn curl_transport_is_reusable_without_network_calls() {
-    let _transport = CurlTransport;
-}
-
-#[test]
-fn corrupt_resolved_images_cache_returns_error() -> Result<()> {
-    let env = TestEnv::new()?;
-    let layout = env.layout();
-    assert!(
-        load_resolved_images(layout, "missing")?.is_empty(),
-        "absent cache must load as an empty map"
-    );
-    let path = resolved_images_path(layout, "broken");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&path, "not = [valid toml")?;
-    assert!(
-        load_resolved_images(layout, "broken").is_err(),
-        "corrupt cache must surface an error"
-    );
-    Ok(())
-}
-
 #[path = "image_pinning/edge_cases.rs"]
 mod edge_cases;
+#[path = "image_pinning/fallback.rs"]
+mod fallback;
 #[path = "image_pinning/online.rs"]
 mod online;
