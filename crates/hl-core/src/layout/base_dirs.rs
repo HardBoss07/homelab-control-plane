@@ -23,7 +23,6 @@ impl PathLayout {
             self.logs_dir(),
             self.runtime_dir(),
             self.traefik_dir(),
-            self.traefik_dir().join("letsencrypt"),
             self.cloudflared_dir(),
             self.cloudflared_secrets_dir(),
             self.acme_dir(),
@@ -66,13 +65,6 @@ impl PathLayout {
                 source,
             }
         })?;
-        let traefik_letsencrypt = self.traefik_dir().join("letsencrypt");
-        fs::set_permissions(&traefik_letsencrypt, fs::Permissions::from_mode(0o755)).map_err(
-            |source| CoreError::Io {
-                path: traefik_letsencrypt,
-                source,
-            },
-        )?;
         fs::set_permissions(
             &transactions,
             fs::Permissions::from_mode(TRANSACTIONS_DIR_MODE),
