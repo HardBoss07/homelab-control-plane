@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 
 use super::CloudflareClient;
-use crate::cloudflare::{ACCESS_SESSION_DURATION, AccessPolicy, CF_PAGE_SIZE};
+use crate::cloudflare::{
+    ACCESS_SESSION_DURATION, AccessPolicy, CF_PAGE_SIZE, MANAGED_ACCESS_APP_PREFIX,
+};
 use crate::error::{IngressError, IngressResult};
 
 impl CloudflareClient {
@@ -25,6 +27,14 @@ impl CloudflareClient {
                 apps.iter()
                     .find(|app| {
                         app.get("domain").and_then(Value::as_str) == Some(policy.domain.as_str())
+                    })
+                    .or_else(|| {
+                        if !policy.name.starts_with(MANAGED_ACCESS_APP_PREFIX) {
+                            return None;
+                        }
+                        apps.iter().find(|app| {
+                            app.get("name").and_then(Value::as_str) == Some(policy.name.as_str())
+                        })
                     })
                     .and_then(|app| app.get("id"))
                     .and_then(Value::as_str)

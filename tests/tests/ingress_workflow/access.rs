@@ -80,20 +80,24 @@ async fn revokes_stale_access_apps_and_narrows_identities() -> Result<()> {
     manifest.ingress.access_emails = vec!["alice@example.com".into()];
     let desired = plan_ingress(&manifest, "tunnel-123");
     let live_name = desired.access[0].name.clone();
-
     let provider = MockProvider {
         existing: desired.dns.clone(),
         live: Some(desired.tunnel.clone()),
         apps: vec![
             AccessApplication {
                 id: "live-app".into(),
-                name: live_name,
+                name: live_name.clone(),
                 domain: "admin.example.com".into(),
             },
             AccessApplication {
                 id: "stale-app".into(),
                 name: "homelab-old_app-0-old.example.com".into(),
                 domain: "old.example.com".into(),
+            },
+            AccessApplication {
+                id: "duplicate-app".into(),
+                name: live_name.clone(),
+                domain: "old-admin.example.com".into(),
             },
             AccessApplication {
                 id: "dashboard-app".into(),
@@ -108,6 +112,12 @@ async fn revokes_stale_access_apps_and_narrows_identities() -> Result<()> {
     reconcile(&provider, &manifest, "tunnel-123").await?;
     let calls = provider.calls();
     assert!(calls.iter().any(|call| call == "delete-access:stale-app"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "delete-access:duplicate-app"),
+        "an obsolete-domain duplicate with a desired name must be deleted: {calls:?}"
+    );
     assert!(!calls.iter().any(|call| call == "delete-access:live-app"));
     assert!(
         !calls
@@ -123,6 +133,82 @@ async fn revokes_stale_access_apps_and_narrows_identities() -> Result<()> {
         .unwrap_or_default();
     assert_eq!(policies.len(), 3);
     assert_eq!(policies[0].allowed_emails, vec!["alice@example.com"]);
+    Ok(())
+}
+
+#[derive(Clone)]
+struct MigrationState {
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+async fn migration_endpoint(
+    State(state): State<MigrationState>,
+    request: axum::extract::Request,
+) -> Json<Value> {
+    let path = request.uri().path().to_owned();
+    let method = request.method().clone();
+    state
+        .calls
+        .lock()
+        .expect("lock migration calls")
+        .push(format!("{method} {path}"));
+    if method == axum::http::Method::GET && path.ends_with("/access/apps") {
+        return Json(json!({
+            "success": true,
+            "result": [{
+                "id": "app-webhooks",
+                "name": "homelab-admin-webhooks",
+                "domain": "control.m4tt3o.dev/webhooks"
+            }]
+        }));
+    }
+    if method == axum::http::Method::PUT && path.ends_with("/access/apps/app-webhooks") {
+        return Json(json!({ "success": true, "result": {} }));
+    }
+    if method == axum::http::Method::GET && path.ends_with("/policies") {
+        return Json(json!({ "success": true, "result": [] }));
+    }
+    Json(json!({ "success": true, "result": {} }))
+}
+
+#[tokio::test]
+async fn domain_migration_updates_managed_app_in_place_via_put() -> Result<()> {
+    let state = MigrationState {
+        calls: Arc::new(Mutex::new(Vec::new())),
+    };
+    let app = Router::new()
+        .fallback(any(migration_endpoint))
+        .with_state(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let client = CloudflareClient::new("token", "account", "zone")?
+        .with_base_url(format!("http://{address}"));
+    let policy = AccessPolicy {
+        name: "homelab-admin-webhooks".into(),
+        domain: "control.m4tt3o.dev/webhooks/*".into(),
+        decision: "bypass".into(),
+        allowed_emails: Vec::new(),
+    };
+    client.put_access_policy(&policy).await?;
+
+    let calls = state.calls.lock().expect("lock migration calls");
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "PUT /accounts/account/access/apps/app-webhooks"),
+        "the migrated app must be updated in place: {calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call == "POST /accounts/account/access/apps"),
+        "the migration must not create a second app: {calls:?}"
+    );
+    drop(calls);
+    server.abort();
     Ok(())
 }
 

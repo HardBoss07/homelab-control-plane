@@ -129,7 +129,10 @@ pub async fn sync_ingress(
         .map_err(|error| sync_error(SyncStage::AccessPolicy, error))?;
     for app in &live_apps {
         let managed = app.name.starts_with(MANAGED_ACCESS_APP_PREFIX);
-        let wanted = desired.access.iter().any(|policy| policy.name == app.name);
+        let wanted = desired
+            .access
+            .iter()
+            .any(|policy| policy.name == app.name && policy.domain == app.domain);
         if managed && !wanted {
             provider
                 .delete_access_application(&app.id)

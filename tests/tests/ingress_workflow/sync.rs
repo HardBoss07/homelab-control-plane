@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use anyhow::{Result, bail};
 use async_trait::async_trait;
 use hl_ingress::{
-    AccessPolicy, DnsOutcome, DnsRecord, IngressError, IngressProvider, SyncStage,
-    TunnelConfiguration, plan_ingress, sync_ingress,
+    AccessApplication, AccessPolicy, DnsOutcome, DnsRecord, IngressError, IngressProvider,
+    SyncStage, TunnelConfiguration, plan_ingress, sync_ingress,
 };
 use homelab_tests::TestEnv;
 
@@ -110,6 +110,49 @@ async fn resync_with_matching_remote_state_is_a_noop() -> Result<()> {
             .any(|call| call.starts_with("create:") || call.starts_with("update:")),
         "matching DNS records must not be touched: {calls:?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_deletes_obsolete_domain_duplicate_access_app() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let manifest = make_manifest();
+    let desired = plan_ingress(&manifest, "tunnel-123");
+    let wanted = desired.access[0].clone();
+    let provider = MockProvider {
+        live: Some(desired.tunnel.clone()),
+        existing: desired.dns.clone(),
+        apps: vec![
+            AccessApplication {
+                id: "keep-app".into(),
+                name: wanted.name.clone(),
+                domain: wanted.domain.clone(),
+            },
+            AccessApplication {
+                id: "obsolete-app".into(),
+                name: wanted.name.clone(),
+                domain: "old-admin.example.com".into(),
+            },
+            AccessApplication {
+                id: "foreign-app".into(),
+                name: "manual-dashboard".into(),
+                domain: wanted.domain.clone(),
+            },
+        ],
+        policies: Mutex::new(Vec::new()),
+        calls: Mutex::new(Vec::new()),
+    };
+
+    sync_ingress(layout, &manifest, "tunnel-123", &provider, true).await?;
+    let calls = provider.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "delete-access:obsolete-app")
+    );
+    assert!(!calls.iter().any(|call| call == "delete-access:keep-app"));
+    assert!(!calls.iter().any(|call| call == "delete-access:foreign-app"));
     Ok(())
 }
 
