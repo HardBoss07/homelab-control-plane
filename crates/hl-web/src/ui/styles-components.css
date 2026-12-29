@@ -41,8 +41,10 @@ pre,
   color: var(--ds-text-secondary);
 }
 .data-table td {
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
+#view-stacks .data-table td:nth-child(3),
+#presets-table .data-table td:nth-child(2) { overflow-wrap: anywhere; }
 .stack-actions {
   white-space: nowrap;
 }
