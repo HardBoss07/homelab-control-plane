@@ -22,6 +22,7 @@ pub use env_writer::{
 pub use error::SecretsError;
 pub use redact::{REDACTED, Redactor};
 pub use scoped::{identity_path, load_identity, with_admin_secret, with_stack_secret, with_vault};
+#[allow(deprecated)]
 pub use service_env::{materialize_stack_env, materialize_stack_service_envs, remove_stack_env};
 pub use totp::{
     TOTP_ACCOUNT, TOTP_ISSUER, TOTP_MAX_ATTEMPTS, TOTP_SEED_BYTES, TotpGuard, TotpSeed,

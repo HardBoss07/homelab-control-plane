@@ -6,7 +6,7 @@ use hl_backup::{
     BackupCredentials, ComposeBootstrapper, StackBootstrapper, boot_stacks, bootstrap_restore,
     materialize_runtime,
 };
-use hl_secrets::{VaultData, materialize_stack_env};
+use hl_secrets::VaultData;
 use homelab_tests::TestEnv;
 
 use crate::fixtures::{AlwaysSuccessRunner, FailOnDbBootstrapper, manifest};
@@ -44,12 +44,13 @@ fn failed_boot_unlinks_every_scoped_env() -> Result<()> {
 }
 
 #[test]
+#[allow(deprecated)]
 fn compose_boot_early_return_unlinks_scoped_env() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
 
     let vault = VaultData::new();
-    let env_path = materialize_stack_env(layout, "db", &vault, &[])?;
+    let env_path = hl_secrets::materialize_stack_env(layout, "db", &vault, &[])?;
     assert!(env_path.is_file(), "the scoped .env must exist before boot");
 
     // An override file without an upstream compose file triggers the early

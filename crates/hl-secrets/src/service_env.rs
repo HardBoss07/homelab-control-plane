@@ -65,12 +65,14 @@ pub fn materialize_stack_service_envs(
 /// explicit plan from `hl_inspect::stack_env_plan`. This wrapper only covers
 /// single-service and preset stacks and keeps direct callers working while
 /// still writing per-service files rather than a shared one.
+#[deprecated(note = "pass hl_inspect::stack_env_plan to materialize_stack_service_envs")]
 pub fn materialize_stack_env(
     layout: &PathLayout,
     stack: &str,
     data: &VaultData,
     keys: &[String],
 ) -> SecretsResult<PathBuf> {
+    #[allow(deprecated)]
     let plan = inferred_plan(layout, stack, keys);
     let mut paths = materialize_stack_service_envs(layout, stack, data, &plan)?;
     paths
@@ -140,6 +142,7 @@ fn ensure_dir(dir: &std::path::Path) -> SecretsResult<()> {
 /// `stack.image` plus manifest routes and volumes. Non-preset multi-service
 /// Compose stacks MUST pass an explicit plan produced by
 /// `hl_inspect::stack_env_plan` to `materialize_stack_service_envs`.
+#[deprecated(note = "pass hl_inspect::stack_env_plan to materialize_stack_service_envs")]
 fn inferred_plan(
     layout: &PathLayout,
     stack: &str,

@@ -1,19 +1,20 @@
 use anyhow::Result;
 use hl_secrets::{
     SecretsError, VaultData, escape_env_value, materialize_cf_dns_token,
-    materialize_cf_dns_token_for_key, materialize_stack_env, render_env_file, unescape_env_value,
+    materialize_cf_dns_token_for_key, render_env_file, unescape_env_value,
 };
 use homelab_tests::TestEnv;
 
 use super::common::sample_vault;
 
 #[test]
+#[allow(deprecated)]
 fn scoped_env_contains_only_selected_stack_keys() -> Result<()> {
     let env = TestEnv::new()?;
     let vault = sample_vault();
     let keys = vec!["DATABASE_URL".to_owned(), "JWT_SECRET".to_owned()];
 
-    let path = materialize_stack_env(env.layout(), "web_app", &vault, &keys)?;
+    let path = hl_secrets::materialize_stack_env(env.layout(), "web_app", &vault, &keys)?;
     assert_eq!(
         path,
         env.layout().service_env_file("web_app", "web_app"),
@@ -44,7 +45,7 @@ fn scoped_env_contains_only_selected_stack_keys() -> Result<()> {
         );
     }
 
-    let other = materialize_stack_env(env.layout(), "other", &vault, &[])?;
+    let other = hl_secrets::materialize_stack_env(env.layout(), "other", &vault, &[])?;
     assert_ne!(path, other, "each stack materializes its own .env file");
 
     hl_secrets::remove_stack_env(env.layout(), "web_app")?;
@@ -57,10 +58,10 @@ fn scoped_env_contains_only_selected_stack_keys() -> Result<()> {
 
     let missing = vec!["MISSING_KEY".to_owned()];
     assert!(matches!(
-        materialize_stack_env(env.layout(), "web_app", &vault, &missing),
+        hl_secrets::materialize_stack_env(env.layout(), "web_app", &vault, &missing),
         Err(SecretsError::MissingKey(_))
     ));
-    assert!(materialize_stack_env(env.layout(), "ghost", &vault, &keys).is_err());
+    assert!(hl_secrets::materialize_stack_env(env.layout(), "ghost", &vault, &keys).is_err());
     Ok(())
 }
 
