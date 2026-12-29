@@ -110,3 +110,5 @@ mod wizard_master_key;
 mod wizard_snapshot;
 #[path = "web_console/wizard_totp.rs"]
 mod wizard_totp;
+#[path = "web_console/wizard_ux.rs"]
+mod wizard_ux;
