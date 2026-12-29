@@ -13,6 +13,7 @@ pub mod ownership;
 pub mod rolling_tail;
 pub mod safe_open;
 pub mod shell;
+pub mod terminal_config;
 pub mod validation;
 
 pub use constants::{
@@ -53,3 +54,10 @@ pub use ownership::{chown_handoff, create_dir_handoff, handoff_owner, handoff_tr
 pub use rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
 pub use safe_open::open_no_follow;
 pub use shell::{restic_prepare_commands, shell_quote};
+pub use terminal_config::{
+    BOX_EMPTY, BOX_FULL, CHECK, CONNECTOR, CROSS, MARK_ADDED, MARK_CHANGED, MARK_REMOVED, MASK,
+    MIN_RAIL_COLUMNS, PROMPT, RESET, RULE, RULE_WIDTH, Role, SEVERITY_DEBUG, SEVERITY_ERROR,
+    SEVERITY_INFO, SEVERITY_TRACE, SEVERITY_WARN, STACK_PALETTE, TIMESTAMP_COLOR, color_enabled,
+    ghost_terminal, paint, rail_enabled, rule, sgr_code, stack_palette, stdout_color_enabled,
+    supports_256_color,
+};
