@@ -105,11 +105,15 @@
     const hl = window.hlCore;
     for (const spec of preset.secrets || []) {
       const wrapper = hl.el("div", "field");
+      const inputId = "wizard-secret-" + spec.env_key;
       const label = hl.el("label", "", spec.label);
+      label.htmlFor = inputId;
       wrapper.appendChild(label);
       if (spec.required) label.appendChild(hl.el("span", "req", "*"));
       const input = hl.el("input");
+      input.id = inputId;
       input.type = spec.masked === false ? "text" : "password";
+      input.autocomplete = spec.masked === false ? "off" : "new-password";
       input.dataset.name = spec.env_key;
       if (spec.default_value) input.value = spec.default_value;
       wrapper.appendChild(input);
