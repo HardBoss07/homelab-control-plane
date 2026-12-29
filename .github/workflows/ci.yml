@@ -59,4 +59,18 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Run live read-only registry resolution checks
-        run: cargo xtask ci-online
+        run: |
+          for attempt in 1 2 3; do
+            echo "Attempt $attempt of 3"
+            if cargo xtask ci-online; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              if [ "$attempt" -eq 1 ]; then
+                sleep 15
+              else
+                sleep 30
+              fi
+            fi
+          done
+          exit 1
