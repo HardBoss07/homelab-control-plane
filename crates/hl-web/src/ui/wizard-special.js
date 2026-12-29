@@ -73,12 +73,24 @@
   // a button that fills the single hook text field. Blank stays the skip
   // path and free text stays the custom-command path, mirroring the CLI's
   // "Use preset hook / Skip (none) / Custom command" choice.
-  function renderBackupHook(fields) {
+  function presetHook() {
     const preset = window.hlWizardSource.presetEntry(
       window.hlWizardState.presetName,
     );
-    const hook = preset && preset.backup_hook;
-    if (!hook) return;
+    return preset && preset.backup_hook ? preset : null;
+  }
+
+  function prefillBackupHook(fields) {
+    const preset = presetHook();
+    if (!preset) return;
+    const input = fields.querySelector('[data-name="hook"]');
+    if (input && !input.value.trim()) input.value = preset.backup_hook;
+  }
+
+  function renderBackupHook(fields) {
+    const preset = presetHook();
+    if (!preset) return;
+    const hook = preset.backup_hook;
     para(fields, "Preset " + preset.name + " recommends this pre-hook:");
     pre(fields, hook);
     const fillButton = window.hlCore.el("button", "", "Use preset hook");
@@ -153,6 +165,7 @@
   }
 
   window.hlWizardSpecial = {
+    prefillBackupHook: prefillBackupHook,
     renderers: {
       "totp-enrollment": renderTotpEnrollment,
       "master-key-backup": renderMasterKeyBackup,

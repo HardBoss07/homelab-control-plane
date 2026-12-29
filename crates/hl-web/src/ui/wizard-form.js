@@ -62,16 +62,11 @@
           window.hlWizardSource.presetEntry(state.presetName)) ||
         state.currentStep === "volume-mapping";
       if (customFields) specs = [];
-      if (!specs.length && !state.currentStep) {
-        fields.appendChild(
-          hl.el(
-            "p",
-            "muted",
-            "Every step is complete. Commit the session to apply it.",
-          ),
-        );
-      }
+      if (!specs.length && !state.currentStep)
+        fields.appendChild(hl.el("p", "muted", "Every step is complete. Commit the session to apply it."));
       for (const spec of specs) fields.appendChild(field(spec));
+      if (state.currentStep === "backup-hook")
+        window.hlWizardSpecial.prefillBackupHook(fields);
       if (state.currentStep === "tunnel-setup") attachTunnelModeSelect();
       if (state.currentStep === "source-selection")
         window.hlWizardSource.attach(hl, fields);
