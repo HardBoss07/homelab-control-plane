@@ -1,5 +1,6 @@
 //! Ratatui rendering of the live dashboard snapshot.
 
+use hl_core::terminal_config::{Role, color_enabled};
 use hl_core::{BYTES_PER_GIB, BYTES_PER_MIB, SEVERITY_COLUMN_WIDTH, STACK_COLUMN_WIDTH};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -8,6 +9,22 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Gauge, Paragraph};
 
 use crate::dashboard::{DashboardSnapshot, Focus, StackStatus};
+
+/// Builds a ratatui style for a semantic role, honoring the NO_COLOR policy.
+/// Colors on map to theme-adaptive named colors; colors off use the default.
+fn role_style(role: Role) -> Style {
+    if !color_enabled(false) {
+        return Style::default();
+    }
+    Style::default().fg(match role.ansi_color() {
+        31 => Color::Red,
+        32 => Color::Green,
+        33 => Color::Yellow,
+        35 => Color::Magenta,
+        36 => Color::Cyan,
+        _ => Color::DarkGray,
+    })
+}
 
 /// Renders every dashboard section into the terminal frame.
 pub fn render_dashboard(frame: &mut Frame, snapshot: &DashboardSnapshot) {
@@ -35,9 +52,9 @@ fn pane_title(base: &str, focused: bool) -> String {
 
 fn status_style(status: StackStatus) -> Style {
     match status {
-        StackStatus::Running => Style::default().fg(Color::Green),
-        StackStatus::Stopped => Style::default().fg(Color::Red),
-        StackStatus::Degraded => Style::default().fg(Color::Yellow),
+        StackStatus::Running => role_style(Role::Ok),
+        StackStatus::Stopped => role_style(Role::Fail),
+        StackStatus::Degraded => role_style(Role::Warn),
     }
 }
 
@@ -76,7 +93,6 @@ fn render_health(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
         area,
     );
 }
-
 fn render_stats(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
     let title = pane_title("CPU / Memory", snapshot.focus == Focus::Stats);
     let block = Block::bordered().title(title);
@@ -92,13 +108,12 @@ fn render_stats(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
     }
     if constraints.is_empty() {
         frame.render_widget(
-            Paragraph::new("no container metrics").style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new("no container metrics").style(role_style(Role::Muted)),
             inner,
         );
         return;
     }
     rows.extend(Layout::vertical(constraints).split(inner).iter().copied());
-
     let mut index = 0;
     for stack in &snapshot.stacks {
         for container in &stack.containers {
@@ -110,7 +125,7 @@ fn render_stats(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
                 (container.memory_bytes as f64 / BYTES_PER_GIB as f64).clamp(0.0, 1.0);
             frame.render_widget(
                 Gauge::default()
-                    .gauge_style(Style::default().fg(Color::Cyan))
+                    .gauge_style(role_style(Role::Info))
                     .ratio(cpu_ratio)
                     .label(format!(
                         "{} CPU {:.1}%",
@@ -120,7 +135,7 @@ fn render_stats(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
             );
             frame.render_widget(
                 Gauge::default()
-                    .gauge_style(Style::default().fg(Color::Magenta))
+                    .gauge_style(role_style(Role::Accent))
                     .ratio(memory_ratio)
                     .label(format!(
                         "{} MEM {}",
@@ -137,7 +152,6 @@ fn render_stats(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
         }
     }
 }
-
 fn render_routes(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
     let mut lines = Vec::new();
     for route in &snapshot.routes {
@@ -204,8 +218,10 @@ fn render_bottom(frame: &mut Frame, area: Rect, snapshot: &DashboardSnapshot) {
     }
     frame.render_widget(Paragraph::new(log_lines).block(block), columns[1]);
 }
-
 fn exposure_style(exposure: &str) -> Style {
+    if !color_enabled(false) {
+        return Style::default().add_modifier(Modifier::BOLD);
+    }
     let color = match exposure {
         "[PUBLIC]" => Color::LightRed,
         "[ZERO-TRUST]" => Color::LightYellow,
@@ -214,19 +230,15 @@ fn exposure_style(exposure: &str) -> Style {
     };
     Style::default().fg(color).add_modifier(Modifier::BOLD)
 }
-
 fn timestamp(value: Option<u64>) -> String {
     value.map_or_else(|| "-".to_owned(), |seconds| seconds.to_string())
 }
-
 fn optional_count<T: std::fmt::Display>(value: Option<T>) -> String {
     value.map_or_else(|| "-".to_owned(), |count| count.to_string())
 }
-
 fn human_bytes(bytes: u64) -> String {
     format!("{:.1} MiB", bytes as f64 / BYTES_PER_MIB as f64)
 }
-
 fn short_digest(digest: &str) -> String {
     let trimmed = digest.trim_start_matches("sha256:");
     let short: String = trimmed.chars().take(10).collect();
