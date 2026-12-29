@@ -1,5 +1,7 @@
 //! Human-readable wipe plan and result rendering.
 
+use hl_core::terminal_config::{RULE_WIDTH, rule};
+
 use crate::prompts::Prompt;
 
 use super::error::WipeError;
@@ -12,7 +14,7 @@ pub fn print_plan(
     plan: &WipePlan,
     options: &WipeOptions,
 ) -> Result<(), WipeError> {
-    prompt.message("=".repeat(75).as_str())?;
+    prompt.message(rule(RULE_WIDTH).as_str())?;
     prompt.message("WARNING: IRREVERSIBLE WIPE")?;
     prompt.message(
         "This removes the control plane configuration, secrets, runtime state, data \
@@ -22,7 +24,7 @@ pub fn print_plan(
         "If you need recovery data, export it first:\n  \
          sudo -u homelab hl-cli export-bundle --output /tmp/homelab-recovery.age",
     )?;
-    prompt.message("=".repeat(75).as_str())?;
+    prompt.message(rule(RULE_WIDTH).as_str())?;
     prompt.message(&format!("Wipe plan for {}", plan.root.display()))?;
     prompt.message(&format!(
         "Confirmation phrase: {}",

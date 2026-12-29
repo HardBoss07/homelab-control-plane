@@ -1,6 +1,7 @@
 //! Read-only execution plan: ingress, Cloudflare DNS, and compose recreations.
 
 use anyhow::Result;
+use hl_core::terminal_config::{MARK_ADDED, MARK_CHANGED, MARK_REMOVED};
 use hl_core::{Manifest, PathLayout};
 use hl_secrets::VaultData;
 use serde::Serialize;
@@ -81,13 +82,13 @@ pub fn render(report: &PlanReport, json: bool) -> Result<String> {
         lines.push("  dynamic.yml does not exist yet".to_owned());
     }
     for key in &report.ingress.routers_added {
-        lines.push(format!("  + router {key}"));
+        lines.push(format!("  {MARK_ADDED} router {key}"));
     }
     for key in &report.ingress.routers_changed {
-        lines.push(format!("  ~ router {key}"));
+        lines.push(format!("  {MARK_CHANGED} router {key}"));
     }
     for key in &report.ingress.routers_removed {
-        lines.push(format!("  - router {key}"));
+        lines.push(format!("  {MARK_REMOVED} router {key}"));
     }
 
     if report.dns.skipped {
@@ -123,7 +124,7 @@ pub fn render(report: &PlanReport, json: bool) -> Result<String> {
                 stack.missing_bind_dirs.len()
             ));
             for dir in &stack.missing_bind_dirs {
-                lines.push(format!("      + {dir}"));
+                lines.push(format!("      {MARK_ADDED} {dir}"));
             }
         }
     }

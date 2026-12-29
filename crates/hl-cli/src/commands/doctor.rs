@@ -7,6 +7,7 @@ pub mod webhook_test;
 
 use anyhow::{Result, bail};
 use hl_core::PathLayout;
+use hl_core::terminal_config::{Role, paint, stdout_color_enabled};
 
 use self::checks::Check;
 
@@ -33,13 +34,14 @@ impl Default for DoctorOptions {
 /// Runs every check, prints the report, and fails when any check fails.
 pub fn run(layout: &PathLayout, options: &DoctorOptions) -> Result<()> {
     let report = collect_checks(layout, options);
+    let color = stdout_color_enabled(false);
     for check in &report {
-        println!(
-            "[{}] {}: {}",
-            check.status.label(),
-            check.name,
-            check.detail
+        let badge = paint(
+            status_role(check.status),
+            &format!("[{}]", check.status.label()),
+            color,
         );
+        println!("{badge} {}: {}", check.name, check.detail);
     }
     if report
         .iter()
@@ -52,11 +54,28 @@ pub fn run(layout: &PathLayout, options: &DoctorOptions) -> Result<()> {
         .filter(|check| check.status == checks::CheckStatus::Warn)
         .count();
     if warnings > 0 {
-        println!("doctor: completed with {warnings} warning(s)");
+        println!(
+            "{}",
+            paint(
+                Role::Warn,
+                &format!("doctor: completed with {warnings} warning(s)"),
+                color
+            )
+        );
     } else {
-        println!("doctor: all checks passed");
+        println!("{}", paint(Role::Ok, "doctor: all checks passed", color));
     }
     Ok(())
+}
+
+/// Maps a check outcome onto its shared semantic color role.
+fn status_role(status: checks::CheckStatus) -> Role {
+    match status {
+        checks::CheckStatus::Pass => Role::Ok,
+        checks::CheckStatus::Warn => Role::Warn,
+        checks::CheckStatus::Fail => Role::Fail,
+        checks::CheckStatus::Skip => Role::Muted,
+    }
 }
 
 /// Collects the full ordered check list.
