@@ -75,10 +75,7 @@ fn standalone_preset_renders_companion_images_and_networks() -> Result<()> {
     let document: Value = serde_yaml_ng::from_str(&artifact.yaml)?;
     let services = &document["services"];
 
-    assert_eq!(
-        services["nextcloud"]["image"].as_str(),
-        Some("nextcloud:latest")
-    );
+    assert_eq!(services["nextcloud"]["image"].as_str(), Some("nextcloud"));
     assert_eq!(
         services["nextcloud_db"]["image"].as_str(),
         Some("mariadb:11")
@@ -87,7 +84,21 @@ fn standalone_preset_renders_companion_images_and_networks() -> Result<()> {
         services["nextcloud"]["networks"][0].as_str(),
         Some("proxy-net")
     );
-    assert!(services["nextcloud_db"].get("networks").is_none());
+    assert_eq!(
+        services["nextcloud"]["networks"][1].as_str(),
+        Some("cloud-internal")
+    );
+    assert_eq!(
+        services["nextcloud_db"]["networks"]
+            .as_sequence()
+            .map(Vec::len),
+        Some(1),
+        "database services must join only the per-stack network"
+    );
+    assert_eq!(
+        services["nextcloud_db"]["networks"][0].as_str(),
+        Some("cloud-internal")
+    );
     let env = &services["nextcloud"]["environment"];
     assert_eq!(env["MYSQL_HOST"].as_str(), Some("nextcloud_db"));
     assert_eq!(env["MYSQL_DATABASE"].as_str(), Some("nextcloud"));

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
-use hl_core::{PathLayout, atomic_write_str};
+use hl_core::{PathLayout, atomic_write_secret};
 use serde::{Deserialize, Serialize};
 
 use crate::clock::now_unix;
@@ -76,6 +76,8 @@ impl DaemonState {
     /// Loads `runtime/state.json`, recovering from a corrupt file when possible.
     pub fn load(layout: &PathLayout) -> StorageResult<Self> {
         let path = layout.state_path();
+        harden_state_file(&path)?;
+        harden_state_file(&backup_path(layout))?;
         match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(state) => Ok(state),
@@ -128,8 +130,8 @@ impl DaemonState {
     pub fn save(&self, layout: &PathLayout) -> StorageResult<()> {
         let mut text = serde_json::to_string_pretty(self)?;
         text.push('\n');
-        atomic_write_str(&layout.state_path(), &text)?;
-        atomic_write_str(&backup_path(layout), &text)?;
+        atomic_write_secret(&layout.state_path(), text.as_bytes())?;
+        atomic_write_secret(&backup_path(layout), text.as_bytes())?;
         Ok(())
     }
 
@@ -230,4 +232,16 @@ impl DaemonState {
 
 fn backup_path(layout: &PathLayout) -> std::path::PathBuf {
     layout.state_path().with_extension("json.bak")
+}
+
+fn harden_state_file(path: &std::path::Path) -> StorageResult<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(StorageError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
 }

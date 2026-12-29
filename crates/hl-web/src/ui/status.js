@@ -61,6 +61,9 @@
       const button = document.getElementById(buttonId);
       hl.withBusy(button, async () => {
         const summary = await summaryFn(hl);
+        // A null summary means the apply stream was torn down by sign
+        // out or page teardown, so nothing renders and no toast fires.
+        if (summary === null) return;
         output.textContent = summary;
         hl.notify("Quick action finished. See the summary below.", true);
       });
@@ -110,10 +113,28 @@
     }
 
     async function applySummary(hl) {
-      const value = await hl.api("/api/apply", {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
+      // The apply runs as an async job: live status lines render into
+      // the shared output while the EventSource follows the job, and
+      // the returned summary lands once the job is terminal.
+      const outcome = await window.hlApplyStream.run(
+        hl,
+        (text) => {
+          output.textContent = text;
+        },
+        {},
+      );
+      if (outcome === null) return null;
+      if (outcome.outcome === "dropped") return outcome.message;
+      if (outcome.outcome === "failed") {
+        const failed = (outcome.result && outcome.result.failed) || [];
+        const parts = ["Apply failed: " + outcome.error + "."];
+        if (failed.length)
+          parts.push(
+            "Failed: " + failed.map((entry) => entry.stack).join(", ") + ".",
+          );
+        return parts.join(" ");
+      }
+      const value = outcome.result;
       const applied = (value.applied || []).length;
       const failed = value.failed || [];
       const parts = ["Apply: " + applied + " stack(s) applied."];

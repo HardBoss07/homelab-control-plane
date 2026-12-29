@@ -13,7 +13,10 @@ use crate::service_activation;
 use crate::util::{new_session_id, now_unix, read_manifest};
 use crate::wizard;
 
-pub use restic::{preflight_restic_root, preflight_saved_restic, prompt_restic_repository};
+pub use restic::{
+    confirm_restic_password, init_restic_repo, preflight_restic_root, preflight_saved_restic,
+    prompt_restic_repository, restic_repo_command,
+};
 
 /// Runs the guided node initialization flow and commits the manifest and vault.
 pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
@@ -36,7 +39,10 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         let identity = ensure_identity(layout, prompt, true)?;
         let mut engine = WizardEngine::resume(layout.clone(), &transaction.path)?;
         wizard::drive(&mut engine, layout, prompt, None, false).await?;
-        engine.commit(&identity)?;
+        let report = engine.commit(&identity)?;
+        for warning in &report.warnings {
+            prompt.message(warning)?;
+        }
         return finish(layout, &identity, prompt).await;
     }
 
@@ -56,7 +62,10 @@ pub async fn run(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let identity = ensure_identity(layout, prompt, false)?;
     let mut engine = WizardEngine::start_init(layout.clone(), new_session_id("init"), now_unix())?;
     wizard::drive(&mut engine, layout, prompt, None, false).await?;
-    engine.commit(&identity)?;
+    let report = engine.commit(&identity)?;
+    for warning in &report.warnings {
+        prompt.message(warning)?;
+    }
     finish(layout, &identity, prompt).await
 }
 

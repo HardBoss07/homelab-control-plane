@@ -1,4 +1,4 @@
-//! Doctor host diagnostics: QUIC receive buffer and hostname DNS checks.
+//! Doctor host diagnostics: QUIC buffer ceilings and hostname DNS checks.
 //!
 //! These tests stay 100% offline. The DNS failure branch uses the RFC 6761
 //! reserved ".invalid" TLD, which can never resolve, so the check still
@@ -7,30 +7,67 @@
 
 use anyhow::Result;
 use hl_cli::commands::doctor::{checks::CheckStatus, host};
+use hl_cli::rmem::QUIC_BUFFER_TARGET_BYTES;
 use hl_core::{
     BuildMode, Exposure, IngressConfig, Manifest, NodeConfig, RouteConfig, SourceType, StackConfig,
 };
 use homelab_tests::TestEnv;
 
 #[test]
-fn quic_rmem_verdict_covers_every_branch() -> Result<()> {
-    let enough = host::quic_rmem_verdict(Some(host::QUIC_RMEM_MAX_BYTES));
-    assert_eq!(enough.status, CheckStatus::Pass);
+fn quic_buffer_verdict_covers_every_branch() -> Result<()> {
+    let target = QUIC_BUFFER_TARGET_BYTES;
 
-    let low = host::quic_rmem_verdict(Some(host::QUIC_RMEM_MAX_BYTES - 1));
-    assert_eq!(
-        low.status,
-        CheckStatus::Warn,
-        "low buffer must warn, never fail"
+    let enough = host::quic_buffer_verdict([Some(target), Some(target)]);
+    assert_eq!(enough.status, CheckStatus::Pass);
+    assert!(
+        enough.detail.contains("net.core.rmem_max") && enough.detail.contains("net.core.wmem_max"),
+        "the passing detail must name both knobs: {}",
+        enough.detail
+    );
+
+    let rmem_only = host::quic_buffer_verdict([Some(target - 1), Some(target)]);
+    assert_eq!(rmem_only.status, CheckStatus::Warn);
+    assert!(
+        rmem_only
+            .detail
+            .contains("sudo sysctl -w net.core.rmem_max="),
+        "the warning must name the exact rmem fix: {}",
+        rmem_only.detail
     );
     assert!(
-        low.detail.contains("sudo sysctl -w net.core.rmem_max="),
-        "the warning must name the exact fix: {}",
-        low.detail
+        !rmem_only.detail.contains("net.core.wmem_max is"),
+        "the healthy wmem must not be reported: {}",
+        rmem_only.detail
     );
 
-    let unknown = host::quic_rmem_verdict(None);
+    let wmem_only = host::quic_buffer_verdict([Some(target), Some(target - 1)]);
+    assert_eq!(wmem_only.status, CheckStatus::Warn);
+    assert!(
+        wmem_only
+            .detail
+            .contains("sudo sysctl -w net.core.wmem_max="),
+        "the warning must name the exact wmem fix: {}",
+        wmem_only.detail
+    );
+    assert!(
+        !wmem_only.detail.contains("net.core.rmem_max is"),
+        "the healthy rmem must not be reported: {}",
+        wmem_only.detail
+    );
+
+    let both_low = host::quic_buffer_verdict([Some(target - 1), Some(target - 1)]);
+    assert_eq!(both_low.status, CheckStatus::Warn);
+    assert!(
+        both_low.detail.contains("net.core.rmem_max is")
+            && both_low.detail.contains("net.core.wmem_max is"),
+        "both knobs must appear in the warning: {}",
+        both_low.detail
+    );
+
+    let unknown = host::quic_buffer_verdict([None, None]);
     assert_eq!(unknown.status, CheckStatus::Warn);
+    assert!(unknown.detail.contains("net.core.rmem_max"));
+    assert!(unknown.detail.contains("net.core.wmem_max"));
     Ok(())
 }
 
@@ -100,5 +137,47 @@ fn dns_check_fails_for_an_unresolvable_hostname() -> Result<()> {
         check.detail
     );
     assert!(check.detail.contains("hl-cli apply"));
+    Ok(())
+}
+
+#[test]
+fn uid_parser_and_collision_verdict_warn_without_failing() -> Result<()> {
+    assert_eq!(host::parse_uid_output(" 951\n"), Some(951));
+    assert_eq!(host::parse_uid_output("not-a-uid"), None);
+    assert_eq!(host::parse_uid_output(""), None);
+
+    for colliding in [33, 999, 1000] {
+        let check = host::service_account_uid_verdict(Some(colliding));
+        assert_eq!(
+            check.status,
+            CheckStatus::Warn,
+            "uid {colliding} must warn during migration, never fail"
+        );
+        assert!(
+            check.detail.contains("userns-remap"),
+            "warning must tell operators not to use Docker userns-remap: {}",
+            check.detail
+        );
+    }
+
+    let safe = host::service_account_uid_verdict(Some(950));
+    assert_eq!(safe.status, CheckStatus::Pass);
+
+    let missing = host::service_account_uid_verdict(None);
+    assert_eq!(missing.status, CheckStatus::Warn);
+    Ok(())
+}
+
+#[test]
+fn uid_check_is_part_of_the_doctor_report() -> Result<()> {
+    let env = TestEnv::new()?;
+    let options = hl_cli::commands::doctor::DoctorOptions::default();
+    let checks = hl_cli::commands::doctor::collect_checks(env.layout(), &options);
+    assert!(
+        checks
+            .iter()
+            .any(|check| check.name == "service account uid"),
+        "doctor report must include the homelab uid collision check"
+    );
     Ok(())
 }

@@ -4,7 +4,7 @@ use anyhow::Result;
 use hl_core::{PathLayout, SourceType, VolumeMapping};
 use hl_wizard::{AddStackData, WizardEvent};
 
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 
 pub(super) fn volume_mapping(
     data: &AddStackData,
@@ -45,17 +45,9 @@ pub(super) fn volume_mapping(
             "Ownership for {service}:{target}: 33 = www-data (web), 999 = mysql \
              (database), 1000 = regular user. {default_note}"
         ))?;
-        let uid = prompt_optional_u32(
-            prompt,
-            &format!("UID for {service}:{target} {}", default_hint(default_uid)),
-            default_uid,
-        )?;
+        let uid = prompt_optional_u32(prompt, &format!("UID for {service}:{target}"), default_uid)?;
         let gid = if uid.is_some() {
-            prompt_optional_u32(
-                prompt,
-                &format!("GID for {service}:{target} {}", default_hint(default_gid)),
-                default_gid,
-            )?
+            prompt_optional_u32(prompt, &format!("GID for {service}:{target}"), default_gid)?
         } else {
             None
         };
@@ -102,33 +94,26 @@ fn volume_defaults(
     }
 }
 
-fn default_hint(default: Option<u32>) -> &'static str {
-    if default.is_some() {
-        "(Enter=default, clear=omit)"
-    } else {
-        "(blank omits)"
-    }
-}
-
 fn prompt_optional_u32(
     prompt: &mut dyn Prompt,
     label: &str,
     default: Option<u32>,
 ) -> Result<Option<u32>> {
     let default_text = default.map(|value| value.to_string());
-    loop {
-        let raw = prompt.text(label, default_text.as_deref())?;
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        match trimmed.parse::<u32>() {
-            Ok(value) => return Ok(Some(value)),
-            Err(_) => {
-                prompt.message("Please enter a valid non-negative integer or leave blank.")?
-            }
-        }
+    let raw = prompt.text_input(
+        label,
+        default_text.as_deref(),
+        None,
+        Some(validators::optional_u32),
+    )?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
     }
+    trimmed
+        .parse::<u32>()
+        .map(Some)
+        .map_err(|error| anyhow::anyhow!("invalid ownership id: {error}"))
 }
 
 fn host_subpath(container_path: &str) -> String {

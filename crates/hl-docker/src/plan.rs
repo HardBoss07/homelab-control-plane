@@ -65,14 +65,12 @@ where
         .collect()
 }
 
-/// Compares the scoped `.env` on disk with the vault-rendered expectation.
+/// Compares service-scoped `.env` files on disk with the vault expectation.
 ///
-/// The scoped `.env` is a deploy-time artifact: apply re-materializes it
-/// from the vault and the guard unlinks it after every compose run. A
-/// missing file is therefore the steady state after a run and never counts
-/// as drift; only a present file whose contents differ is drift. The
-/// unlink also hides vault secret rotation while no stale `.env` remains;
-/// rotation surfaces as drift only once a later apply leaves the file.
+/// Scoped `.env` files are deploy-time artifacts: apply re-materializes them
+/// from the vault and the guard removes the stack directory after every
+/// compose run. Missing files are the steady state and never count as drift;
+/// only a present file whose contents differ is drift.
 fn env_changed(
     layout: &PathLayout,
     name: &str,
@@ -89,9 +87,53 @@ fn env_changed(
                 .map(|value| (key.clone(), value.clone()))
         })
         .collect();
-    let expected = hl_secrets::render_env_file(&entries)?;
-    let target = layout.stack_env_file(name);
-    Ok(read(&target)?.is_some_and(|actual| actual != expected))
+    let keys: Vec<String> = entries.iter().map(|(key, _)| key.clone()).collect();
+    let plan = hl_inspect::stack_env_plan(layout, name, stack, &keys);
+    for (service, service_keys) in &plan {
+        let Some(actual) = read(&layout.service_env_file(name, service))? else {
+            continue;
+        };
+        let selected: Vec<_> = entries
+            .iter()
+            .filter(|(key, _)| service_keys.iter().any(|selected| selected == key))
+            .cloned()
+            .collect();
+        let expected = hl_secrets::render_env_file(&selected)?;
+        if actual != expected {
+            return Ok(true);
+        }
+    }
+    if let Some(actual) = read(&layout.stack_env_file(name))? {
+        let expected = hl_secrets::render_env_file(&entries)?;
+        if actual != expected {
+            return Ok(true);
+        }
+    }
+    if let Ok(dir_entries) = std::fs::read_dir(layout.stack_env_dir(name)) {
+        for entry in dir_entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_file() {
+                continue;
+            }
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("env") {
+                continue;
+            }
+            let Some(service) = path
+                .file_name()
+                .and_then(|file_name| file_name.to_str())
+                .and_then(|file_name| file_name.strip_suffix(".env"))
+            else {
+                continue;
+            };
+            if !plan.contains_key(service) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Reads a runtime file. A missing file is the steady state; other I/O

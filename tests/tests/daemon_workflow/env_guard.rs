@@ -77,7 +77,7 @@ async fn failed_deploy_unlinks_scoped_env() -> Result<()> {
     let outcome = context.deploy_stack("web_app", TriggerSource::Manual).await;
     assert!(outcome.is_err(), "a failed deploy must report an error");
 
-    let env_path = env.layout().runtime_env_dir().join("web_app.env");
+    let env_path = env.layout().stack_env_dir("web_app");
     assert!(
         !env_path.exists(),
         "a failed deploy must unlink the scoped .env via the guard"
@@ -103,7 +103,7 @@ async fn cancelled_deploy_unlinks_scoped_env() -> Result<()> {
         "the deploy future must be cancelled while compose is pending"
     );
 
-    let env_path = env.layout().runtime_env_dir().join("web_app.env");
+    let env_path = env.layout().stack_env_dir("web_app");
     assert!(
         !env_path.exists(),
         "cancellation must unlink the scoped .env via the guard"

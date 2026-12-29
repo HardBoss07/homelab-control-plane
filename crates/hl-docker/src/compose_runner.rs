@@ -3,9 +3,7 @@ use std::path::PathBuf;
 use hl_core::PathLayout;
 
 use crate::error::{DockerError, DockerResult};
-use crate::render::yaml::{
-    env_file_path, override_file_path, source_compose_file, standalone_file_path,
-};
+use crate::render::yaml::{override_file_path, source_compose_file, standalone_file_path};
 
 /// Docker Compose lifecycle action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +101,7 @@ pub fn invocation_for_stack(
     ComposeInvocation {
         project: stack_name.to_owned(),
         files,
-        env_file: Some(env_file_path(layout, stack_name)),
+        env_file: None,
         workdir: layout.runtime_stack_dir(stack_name),
     }
 }

@@ -1,11 +1,14 @@
 //! Append-only size-rotated JSONL event journal for control-plane actions.
 
-use std::fs::OpenOptions;
+use std::fs::{DirBuilder, OpenOptions, Permissions};
 use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use hl_core::{JOURNAL_ARCHIVE_SUFFIX, JOURNAL_MAX_BYTES, PathLayout};
+use hl_core::{JOURNAL_ARCHIVE_SUFFIX, JOURNAL_MAX_BYTES, LOGS_DIR_MODE, PathLayout};
 use serde::{Deserialize, Serialize};
+
+const JOURNAL_FILE_MODE: u32 = 0o600;
 
 use crate::clock::now_unix;
 use crate::error::{StorageError, StorageResult};
@@ -27,6 +30,8 @@ pub enum AuditKind {
     StackLifecycle,
     StackRemoved,
     SecretChanged,
+    Auth,
+    Apply,
 }
 
 /// One newline-delimited JSON audit record.
@@ -108,27 +113,39 @@ impl AuditLogger {
 
     /// Appends one event as a JSON line, rotating at the size cap.
     pub fn append(&self, event: &AuditEvent) -> StorageResult<()> {
-        self.rotate_if_needed()?;
-        if let Some(parent) = self.path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent).map_err(|source| StorageError::Io {
-                path: parent.to_path_buf(),
-                source,
-            })?;
+        let result = self.try_append(event);
+        if let Err(error) = &result {
+            tracing::error!(
+                path = %self.path.display(),
+                %error,
+                "failed to append event journal record"
+            );
         }
+        result
+    }
+
+    fn try_append(&self, event: &AuditEvent) -> StorageResult<()> {
+        self.ensure_journal_dir()?;
+        self.rotate_if_needed()?;
 
         let mut line = serde_json::to_string(event)?;
         line.push('\n');
 
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create(true)
             .append(true)
+            .mode(JOURNAL_FILE_MODE)
             .open(&self.path)
             .map_err(|source| StorageError::Io {
                 path: self.path.clone(),
                 source,
             })?;
+        file.set_permissions(Permissions::from_mode(JOURNAL_FILE_MODE))
+            .map_err(|source| StorageError::Io {
+                path: self.path.clone(),
+                source,
+            })?;
+        let mut file = file;
         file.write_all(line.as_bytes())
             .map_err(|source| StorageError::Io {
                 path: self.path.clone(),
@@ -138,6 +155,29 @@ impl AuditLogger {
             path: self.path.clone(),
             source,
         })?;
+        Ok(())
+    }
+
+    fn ensure_journal_dir(&self) -> StorageResult<()> {
+        let Some(parent) = self.path.parent() else {
+            return Ok(());
+        };
+        if parent.as_os_str().is_empty() {
+            return Ok(());
+        }
+        DirBuilder::new()
+            .recursive(true)
+            .create(parent)
+            .map_err(|source| StorageError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        std::fs::set_permissions(parent, Permissions::from_mode(LOGS_DIR_MODE)).map_err(
+            |source| StorageError::Io {
+                path: parent.to_path_buf(),
+                source,
+            },
+        )?;
         Ok(())
     }
 

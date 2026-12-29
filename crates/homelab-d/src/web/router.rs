@@ -8,8 +8,8 @@ use axum::routing::{get, post};
 
 use super::{
     WebState, apply, auth, backup, doctor, guard::authorize, health, journal, lifecycle, logs,
-    os_updates, plan, presets, restore, rollback, routes, secrets, stacks, status, structured,
-    update, wizard,
+    os_updates, plan, presets, request_log, restore, rollback, routes, secrets, stacks, status,
+    structured, update, wizard,
 };
 
 pub fn build(state: Arc<WebState>) -> Router {
@@ -32,6 +32,7 @@ pub fn build(state: Arc<WebState>) -> Router {
         .route("/api/presets/password", post(presets::generate))
         .route("/api/plan", get(plan::build))
         .route("/api/apply", post(apply::apply))
+        .route("/api/apply/jobs/{job_id}/events", get(apply::job_events))
         .route("/api/doctor", get(doctor::run))
         .route("/api/secrets", get(secrets::list))
         .route("/api/secrets/set", post(secrets::set))
@@ -51,7 +52,8 @@ pub fn build(state: Arc<WebState>) -> Router {
         .route("/api/rollback/{stack}", post(rollback::apply))
         .route("/api/update/{stack}", post(update::apply))
         .layer(middleware::from_fn_with_state(state.clone(), authorize))
-        .layer(middleware::from_fn(structured::structured_errors));
+        .layer(middleware::from_fn(structured::structured_errors))
+        .layer(middleware::from_fn(request_log::log_http_requests));
 
     // Login and logout manage the session cookie itself, so both must run
     // outside the `authorize` guard they are meant to satisfy. The CSRF
@@ -60,7 +62,8 @@ pub fn build(state: Arc<WebState>) -> Router {
     let login = Router::new()
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
-        .layer(middleware::from_fn(structured::structured_errors));
+        .layer(middleware::from_fn(structured::structured_errors))
+        .layer(middleware::from_fn(request_log::log_http_requests));
 
     Router::new()
         .route("/healthz", get(health::handle))

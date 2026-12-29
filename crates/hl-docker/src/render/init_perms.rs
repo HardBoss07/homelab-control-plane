@@ -3,14 +3,17 @@ use std::collections::BTreeMap;
 use hl_core::{PathLayout, StackConfig, VolumeMapping, shell_quote};
 use serde_json::{Map, Value, json};
 
-use super::yaml::host_path;
+use super::yaml::{host_path, merge_depends_on};
 
 /// Adds one `init-perms-<service>` container per service with configured uid/gid
-/// and gates the target service on its successful completion.
+/// and gates the target service on its successful completion. Each generated
+/// script guards the recursive `chown -R` behind a top-level `stat` ownership
+/// check so an already-correct mount is skipped on later startups.
 pub fn add_init_services(
     layout: &PathLayout,
     stack_name: &str,
     stack: &StackConfig,
+    alpine_image: &str,
     services: &mut Map<String, Value>,
 ) {
     let mut grouped: BTreeMap<&str, Vec<&VolumeMapping>> = BTreeMap::new();
@@ -37,11 +40,10 @@ pub fn add_init_services(
             Some(gid) => format!("{uid}:{gid}"),
             None => uid.to_string(),
         };
-        let paths = owned
+        let quoted_paths: Vec<String> = owned
             .iter()
             .map(|volume| shell_quote(&volume.container_path))
-            .collect::<Vec<_>>()
-            .join(" ");
+            .collect();
         let binds = owned
             .iter()
             .map(|volume| {
@@ -52,12 +54,13 @@ pub fn add_init_services(
             })
             .collect::<Vec<_>>();
         let init_name = format!("init-perms-{service}");
-        let script = format!("chown -R {owner} {paths}");
+        let stat_format = if gid.is_some() { "%u:%g" } else { "%u" };
+        let script = render_init_script(&owner, stat_format, &quoted_paths);
 
         services.insert(
             init_name.clone(),
             json!({
-                "image": "alpine:latest",
+                "image": alpine_image,
                 "restart": "no",
                 "user": "0:0",
                 "volumes": binds,
@@ -66,21 +69,22 @@ pub fn add_init_services(
         );
 
         if let Some(Value::Object(target)) = services.get_mut(service) {
-            let depends = target.entry("depends_on").or_insert_with(|| json!({}));
-            let mut merged = match std::mem::take(depends) {
-                Value::Object(map) => map,
-                Value::Array(items) => items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(|dep| (dep.to_owned(), json!({ "condition": "service_started" })))
-                    .collect(),
-                _ => Map::new(),
-            };
-            merged.insert(
-                init_name,
-                json!({ "condition": "service_completed_successfully" }),
-            );
-            *depends = Value::Object(merged);
+            merge_depends_on(target, &init_name, "service_completed_successfully");
         }
     }
+}
+
+/// Renders the guarded init script for one service. Each mount is probed with
+/// a top-level `stat` ownership test and the recursive `chown -R` only runs
+/// for a mount whose current owner does not already match the expected numeric
+/// uid and gid. The top-level mount entry acts as the sentinel for the whole
+/// bind, so a correct mount skips the recursive walk on every later startup.
+fn render_init_script(owner: &str, stat_format: &str, paths: &[String]) -> String {
+    let mut script = String::from("set -e\n");
+    for path in paths {
+        script.push_str(&format!(
+            "if [ \"$(stat -c '{stat_format}' {path})\" != '{owner}' ]; then chown -R {owner} {path}; fi\n"
+        ));
+    }
+    script
 }

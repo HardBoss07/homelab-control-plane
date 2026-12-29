@@ -43,6 +43,11 @@
           body[spec.name] = nodes[0] ? nodes[0].value.trim() : "";
         }
       }
+      if (
+        state.currentStep === "scoped-secrets" &&
+        window.hlWizardSource.presetEntry(state.presetName)
+      )
+        body.secrets = presetSecretValues(hl);
       if (state.currentStep === "master-key-backup") {
         // Two separate gates: the secret key and the public recipient must
         // each be confirmed saved. Both flags stay in the payload.
@@ -105,6 +110,30 @@
         );
       window.hlWizardValidate.validateStep(hl, state.currentStep, body);
       return body;
+    }
+
+    // Preset mode reads one dynamic input per secret spec. Required blanks
+    // fail here with the shared validation error shape; optional blanks stay
+    // out of the payload because the daemon rejects empty values; alias keys
+    // mirror the CLI's insert_value expansion.
+    function presetSecretValues(hl) {
+      const preset = window.hlWizardSource.presetEntry(state.presetName);
+      const values = {};
+      for (const spec of preset.secrets || []) {
+        const node = fields.querySelector('[data-name="' + spec.env_key + '"]');
+        const value = node ? node.value.trim() : "";
+        if (!value) {
+          if (spec.required)
+            throw hl.validationError(
+              spec.env_key,
+              "secret '" + spec.env_key + "' cannot be empty",
+            );
+          continue;
+        }
+        values[spec.env_key] = value;
+        for (const alias of spec.alias_env_keys || []) values[alias] = value;
+      }
+      return values;
     }
 
     function parseLines(text, name) {

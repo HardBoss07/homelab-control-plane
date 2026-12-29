@@ -106,12 +106,19 @@
           method: "POST",
           body: JSON.stringify({ session_id: state.sessionId, step: "back" }),
         });
+        // Moving back re-renders the previous step, so clear any stale
+        // transient error banner along with it.
+        clearStepErrors();
         render(value);
       });
     });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      // A fresh submission on the same step starts from a clean state: any
+      // transient banner or field highlight from the previous attempt goes
+      // away before the new request runs.
+      clearStepErrors();
       if (!state.sessionId) {
         hl.notifyError(
           hl.validationError(
@@ -155,6 +162,10 @@
             );
           throw error;
         }
+        // The step result replaces the old step UI, so a transient error
+        // banner from a failed attempt never survives acceptance or a move
+        // to the next step.
+        clearStepErrors();
         if (value.needs_cloudflare)
           hl.notify(
             "Cloudflare credentials are required and will be verified live.",
@@ -205,5 +216,22 @@
       abortButton.disabled = true;
       commitButton.disabled = true;
     }
+
+    // Transient step errors do not outlive acceptance, navigation, or a
+    // fresh submission. Mirrors the tab-switch cleanup in core-dom.js show():
+    // drop stale error banners and field highlights, scoped to the
+    // onboarding section so no other panel is touched.
+    function clearStepErrors() {
+      const section = document.getElementById("view-onboarding");
+      if (!section) return;
+      for (const node of section.querySelectorAll(".error-banner"))
+        node.remove();
+      for (const node of section.querySelectorAll(".field-error"))
+        node.classList.remove("field-error");
+    }
+
+    // The scoped-secrets renderer clears stale banners when it runs, so the
+    // session module publishes the cleanup on the shared wizard API.
+    window.hlWizardApi.clearStepErrors = clearStepErrors;
   };
 })();

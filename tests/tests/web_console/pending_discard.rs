@@ -49,9 +49,29 @@ async fn pending_discard_clears_an_interrupted_session() -> Result<()> {
         .iter()
         .find(|entry| entry["id"] == id)
         .with_context(|| format!("session '{id}' missing from the pending list"))?;
-    assert_eq!(entry["active"], false, "a crashed session is not active");
+    assert!(
+        entry.get("active").is_none(),
+        "the pending surface must not leak session activity internals"
+    );
+    assert!(
+        entry.get("flow").is_none(),
+        "the pending surface must not leak flow details"
+    );
+    assert!(
+        entry.get("data").is_none(),
+        "the pending surface must never expose journal data values"
+    );
+    let keys: Vec<&str> = entry
+        .as_object()
+        .context("pending entry must be an object")?
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut keys = keys;
+    keys.sort_unstable();
+    assert_eq!(keys, vec!["created_at", "id", "next_step"]);
     assert!(entry["created_at"].as_u64().is_some());
-    assert!(entry["flow"].as_str().is_some());
+    assert!(entry["next_step"].as_u64().is_some());
 
     // Discard removes the journal so the recovery scan stays clean.
     let (status, discarded) = call(

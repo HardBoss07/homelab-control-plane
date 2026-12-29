@@ -15,9 +15,22 @@ pub fn workspace_root() -> Result<PathBuf> {
 
 /// Runs a subprocess in `cwd` and fails if the exit status is non-zero.
 pub fn run_cmd(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
-    let status = Command::new(program)
-        .args(args)
-        .current_dir(cwd)
+    run_cmd_with_offline(cwd, program, args, false)
+}
+
+/// Runs a subprocess with `CARGO_NET_OFFLINE=true` so Cargo never contacts
+/// the network.
+pub fn run_cmd_offline(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
+    run_cmd_with_offline(cwd, program, args, true)
+}
+
+fn run_cmd_with_offline(cwd: &Path, program: &str, args: &[&str], offline: bool) -> Result<()> {
+    let mut command = Command::new(program);
+    command.args(args).current_dir(cwd);
+    if offline {
+        command.env("CARGO_NET_OFFLINE", "true");
+    }
+    let status = command
         .status()
         .with_context(|| format!("failed to spawn `{program}`"))?;
 
@@ -47,11 +60,24 @@ pub fn run_script(cwd: &Path, script: &str, args: &[String]) -> Result<()> {
 
 /// Runs `cargo deny check`, or reports a skip when the subcommand is absent.
 pub fn check_dependencies(root: &Path) -> Result<()> {
+    check_dependencies_with_offline(root, false)
+}
+
+/// Runs the dependency policy check with Cargo networking disabled.
+pub fn check_dependencies_offline(root: &Path) -> Result<()> {
+    check_dependencies_with_offline(root, true)
+}
+
+fn check_dependencies_with_offline(root: &Path, offline: bool) -> Result<()> {
     if !cargo_subcommand_available("deny") {
         eprintln!("cargo-deny is not installed; skipping dependency policy check");
         return Ok(());
     }
-    run_cmd(root, "cargo", &["deny", "check"])
+    if offline {
+        run_cmd_offline(root, "cargo", &["deny", "check"])
+    } else {
+        run_cmd(root, "cargo", &["deny", "check"])
+    }
 }
 
 fn cargo_subcommand_available(subcommand: &str) -> bool {

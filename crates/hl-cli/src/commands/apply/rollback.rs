@@ -79,7 +79,8 @@ pub async fn run_rollback(
         .filter(|key| values.is_some_and(|values| values.contains_key(key.as_str())))
         .cloned()
         .collect();
-    hl_secrets::materialize_stack_env(layout, stack, &vault, &keys)?;
+    let plan = hl_inspect::stack_env_plan(layout, stack, &config, &keys);
+    hl_secrets::materialize_stack_service_envs(layout, stack, &vault, &plan)?;
     let _env_guard = hl_secrets::StackEnvGuard::new(layout.clone(), stack.to_owned());
 
     let engine = DockerEngine::connect_local()?;

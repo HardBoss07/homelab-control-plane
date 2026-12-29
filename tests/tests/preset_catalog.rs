@@ -106,12 +106,9 @@ fn every_builtin_preset_has_a_valid_catalog_entry() -> Result<()> {
     assert_eq!(admin_user.default_value.as_deref(), Some("admin"));
     assert!(!admin_user.masked);
     assert!(!admin_user.generatable);
-    assert!(
-        nextcloud
-            .backup_hook
-            .as_deref()
-            .is_some_and(|hook| hook.contains("mariadb-dump"))
-    );
+    let hook = nextcloud.backup_hook.as_deref().expect("nextcloud hook");
+    assert!(hook.contains("MYSQL_PWD=\"$MYSQL_PASSWORD\" mariadb-dump"));
+    assert!(!hook.contains("-p\"$MYSQL_PASSWORD\""));
     let preset = builtin_presets()
         .into_iter()
         .find(|preset| preset.name == "nextcloud")
@@ -142,7 +139,7 @@ fn every_builtin_preset_has_a_valid_catalog_entry() -> Result<()> {
     );
     assert_eq!(
         immich.backup_hook.as_deref(),
-        Some("pg_dump -U immich immich")
+        Some("PGPASSWORD=\"$POSTGRES_PASSWORD\" pg_dump -U immich immich")
     );
 
     let vaultwarden = catalog

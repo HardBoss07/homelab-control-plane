@@ -27,6 +27,11 @@ and scales the type down again. */
   section {
     padding: 1.25rem;
   }
+  /* The tab strip wraps to a second row instead of scrolling sideways,
+so every nav button fits at tablet widths. */
+  nav.tabs {
+    flex-wrap: wrap;
+  }
 }
 
 @media (max-width: 640px) {

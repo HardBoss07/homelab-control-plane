@@ -106,11 +106,35 @@
       const body = stack ? { stack: stack } : {};
       const noStart = document.getElementById("apply-no-start");
       if (noStart && noStart.checked) body.no_start = true;
-      const value = await hl.api("/api/apply", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-      document.getElementById("apply-output").textContent = formatApply(value);
+      const output = document.getElementById("apply-output");
+      // The apply runs as an async job: live queued and running lines
+      // render while the EventSource follows the job, and the summary
+      // lands once the job reaches a terminal event. A null outcome
+      // means sign out or page teardown tore the stream down.
+      const outcome = await window.hlApplyStream.run(
+        hl,
+        (text) => {
+          output.textContent = text;
+        },
+        body,
+      );
+      if (outcome === null) return;
+      if (outcome.outcome === "failed") {
+        const value = outcome.result;
+        const report = value ? formatApply(value) : null;
+        output.textContent = report
+          ? report + "\nError: " + outcome.error
+          : "Apply failed: " + outcome.error;
+        hl.notify("Apply failed: " + outcome.error + ".", false);
+        return;
+      }
+      if (outcome.outcome === "dropped") {
+        output.textContent = outcome.message;
+        hl.notify(outcome.message, false);
+        return;
+      }
+      const value = outcome.result;
+      output.textContent = formatApply(value);
       const failed = (value.failed || []).length;
       hl.notify(
         failed

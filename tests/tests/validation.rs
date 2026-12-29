@@ -2,9 +2,9 @@
 
 use anyhow::Result;
 use hl_core::validation::{
-    MAX_LABEL_LEN, ResticRootIssue, validate_cgnat_ip, validate_cron, validate_email,
-    validate_git_https_url, validate_hostname, validate_port, validate_restic_root,
-    validate_socket_addr, validate_stack_name, validate_volume_path,
+    MAX_LABEL_LEN, PortClaim, PortScope, ResticRootIssue, validate_cgnat_ip, validate_cron,
+    validate_email, validate_git_https_url, validate_hostname, validate_port, validate_port_claims,
+    validate_restic_root, validate_socket_addr, validate_stack_name, validate_volume_path,
 };
 
 #[test]
@@ -169,5 +169,57 @@ fn cron_https_urls_and_volume_paths_are_strict() -> Result<()> {
     for bad in ["", "../etc", "/srv/data/../../etc", "~/secrets"] {
         assert!(validate_volume_path(bad).is_err(), "{bad} must be rejected");
     }
+    Ok(())
+}
+
+fn claim(owner: &str, scope: PortScope, port: u16) -> PortClaim {
+    PortClaim {
+        owner: owner.to_owned(),
+        scope,
+        port,
+    }
+}
+
+#[test]
+fn internal_ports_may_repeat_but_host_ports_may_not() -> Result<()> {
+    // Shared internal container port 80 behind Traefik on proxy-net is allowed.
+    let shared_internal = vec![
+        claim("nextcloud", PortScope::Internal, 80),
+        claim("jellyfin", PortScope::Internal, 80),
+        claim("immich", PortScope::Internal, 80),
+    ];
+    assert!(
+        validate_port_claims(&shared_internal).is_ok(),
+        "internal port reuse across stacks must pass"
+    );
+
+    // A shared host-published port 8080 is a collision and must fail.
+    let shared_host = vec![
+        claim("nextcloud", PortScope::Host, 8080),
+        claim("jellyfin", PortScope::Host, 8080),
+    ];
+    assert!(
+        validate_port_claims(&shared_host).is_err(),
+        "host port 8080 reuse across stacks must fail"
+    );
+
+    // Distinct host ports with a shared internal port still pass.
+    let mixed = vec![
+        claim("nextcloud", PortScope::Host, 8080),
+        claim("jellyfin", PortScope::Host, 8081),
+        claim("nextcloud", PortScope::Internal, 80),
+        claim("jellyfin", PortScope::Internal, 80),
+    ];
+    assert!(
+        validate_port_claims(&mixed).is_ok(),
+        "unique host ports must pass"
+    );
+
+    // Out-of-range ports are rejected regardless of scope.
+    let bad = vec![claim("nextcloud", PortScope::Internal, 0)];
+    assert!(
+        validate_port_claims(&bad).is_err(),
+        "port 0 must be rejected"
+    );
     Ok(())
 }

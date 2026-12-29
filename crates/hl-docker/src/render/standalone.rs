@@ -1,17 +1,32 @@
+use std::collections::BTreeMap;
+
+use crate::error::DockerResult;
 use hl_core::{BuildMode, PathLayout, SourceType, StackConfig};
-use hl_inspect::Preset;
+use hl_inspect::pinning::{
+    INIT_PERMS_IMAGE_KEY, ImagePolicy, ImageTrack, fallback_reference, fallback_service_image,
+    load_resolved_images,
+};
+use hl_inspect::{DatabaseEngine, Preset};
 use serde_json::{Map, Value, json};
 
+use super::database::engine_healthcheck;
 use super::init_perms::add_init_services;
 use super::preset_env::{apply_preset_env, manifest_domain, manifest_proxy_network};
 use super::yaml::{
-    host_path, proxy_network_mapping, referenced_services, routed_services, service_env_file,
-    service_volumes,
+    host_path, merge_depends_on, referenced_services, routed_services, service_env_file,
+    service_volumes, stack_network_name,
 };
 
 /// Renders a complete `compose.yml` for Dockerfile-only repositories and vendored presets.
-#[must_use]
-pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackConfig) -> Value {
+///
+/// Every service joins the per-stack internal network. Routed services also
+/// join the shared proxy network, and app services are gated on healthy
+/// same-stack database companions through `depends_on`.
+pub fn render_standalone(
+    layout: &PathLayout,
+    stack_name: &str,
+    stack: &StackConfig,
+) -> DockerResult<Value> {
     let routed = routed_services(stack);
     let mut names = referenced_services(stack);
     if names.is_empty() {
@@ -31,14 +46,21 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
     let domain = manifest_domain(layout);
     let proxy_network = manifest_proxy_network(layout);
     let proxy_network_name = proxy_network.as_str();
+    let internal_network = stack_network_name(stack_name);
+    let resolved = load_resolved_images(layout, stack_name)?;
     let mut services = Map::new();
-    for (index, service) in names.iter().enumerate() {
-        let image = service_image(stack, preset.as_ref(), service);
+    let mut databases: Vec<String> = Vec::new();
+    let mut gated_databases: Vec<String> = Vec::new();
+    for service in &names {
+        let image = service_image(stack, preset.as_ref(), service, &resolved);
+        let engine = image.as_deref().and_then(DatabaseEngine::from_image);
         let mut body = service_body(layout, stack_name, stack, service, image);
         apply_preset_env(layout, stack, service, domain.as_deref(), &mut body);
-        if let Some(preset) = preset.as_ref()
-            && let Some((test, start_period)) = preset.healthcheck(service)
-        {
+        let healthcheck = preset
+            .as_ref()
+            .and_then(|preset| preset.healthcheck(service))
+            .or_else(|| engine.and_then(engine_healthcheck));
+        if let Some((test, start_period)) = healthcheck {
             body.insert(
                 "healthcheck".to_owned(),
                 json!({
@@ -50,18 +72,55 @@ pub fn render_standalone(layout: &PathLayout, stack_name: &str, stack: &StackCon
                 }),
             );
         }
-        let companion = is_companion(preset.as_ref(), service);
-        if !companion && (index == 0 || routed_names.contains(service)) {
-            body.insert("networks".to_owned(), json!([proxy_network_name]));
+        let networks: Vec<Value> = if routed_names.contains(service) {
+            vec![json!(proxy_network_name), json!(internal_network)]
+        } else {
+            vec![json!(internal_network)]
+        };
+        body.insert("networks".to_owned(), Value::Array(networks));
+        if engine.is_some() {
+            databases.push(service.clone());
+            if healthcheck.is_some() {
+                gated_databases.push(service.clone());
+            }
         }
         services.insert(service.clone(), Value::Object(body));
     }
-    add_init_services(layout, stack_name, stack, &mut services);
 
-    json!({
+    for service in &names {
+        if databases.contains(service) {
+            continue;
+        }
+        if let Some(Value::Object(body)) = services.get_mut(service.as_str()) {
+            for database in &gated_databases {
+                merge_depends_on(body, database.as_str(), "service_healthy");
+            }
+        }
+    }
+
+    let alpine_image = resolved
+        .get(INIT_PERMS_IMAGE_KEY)
+        .cloned()
+        .unwrap_or_else(|| fallback_reference(&ImagePolicy::new("alpine", ImageTrack::major(3))));
+    add_init_services(layout, stack_name, stack, &alpine_image, &mut services);
+    for (name, service) in services.iter_mut() {
+        if name.starts_with("init-perms-")
+            && let Value::Object(body) = service
+        {
+            body.insert(
+                "networks".to_owned(),
+                Value::Array(vec![json!(internal_network.clone())]),
+            );
+        }
+    }
+
+    Ok(json!({
         "services": Value::Object(services),
-        "networks": proxy_network_mapping(proxy_network_name),
-    })
+        "networks": json!({
+            (proxy_network_name): { "external": true },
+            (internal_network.as_str()): { "internal": true },
+        }),
+    }))
 }
 
 fn stack_preset(layout: &PathLayout, stack: &StackConfig) -> Option<Preset> {
@@ -74,32 +133,32 @@ fn stack_preset(layout: &PathLayout, stack: &StackConfig) -> Option<Preset> {
         .flatten()
 }
 
-fn is_companion(preset: Option<&Preset>, service: &str) -> bool {
-    preset.is_some_and(|preset| {
-        preset.service_name() != service
-            && preset
-                .volumes
-                .iter()
-                .any(|volume| volume.service.as_deref() == Some(service))
-    })
-}
-
-fn service_image(stack: &StackConfig, preset: Option<&Preset>, service: &str) -> Option<String> {
+fn service_image(
+    stack: &StackConfig,
+    preset: Option<&Preset>,
+    service: &str,
+    resolved: &BTreeMap<String, String>,
+) -> Option<String> {
     if stack.source_type != SourceType::Preset {
-        return image_reference(stack);
+        if let Some(image) = image_reference(stack) {
+            return Some(image);
+        }
+        return resolved.get(service).cloned();
     }
-    let companion = preset
-        .filter(|preset| preset.service_name() != service)
-        .and_then(|preset| {
-            preset
-                .volumes
-                .iter()
-                .find(|volume| volume.service.as_deref() == Some(service))
-        })
-        .and_then(|volume| volume.image.clone());
-    companion
-        .or_else(|| stack.image.clone())
-        .or_else(|| preset.map(|preset| preset.image.clone()))
+    if let Some(preset) = preset {
+        let default = fallback_service_image(preset, service);
+        if preset.service_name() == service
+            && let Some(image) = stack.image.clone()
+            && Some(&image) != default.as_ref()
+        {
+            return Some(image);
+        }
+        return resolved.get(service).cloned().or(default);
+    }
+    stack
+        .image
+        .clone()
+        .or_else(|| resolved.get(service).cloned())
 }
 
 fn service_body(
@@ -123,7 +182,10 @@ fn service_body(
         }
     }
 
-    body.insert("env_file".to_owned(), service_env_file(layout, stack_name));
+    body.insert(
+        "env_file".to_owned(),
+        service_env_file(layout, stack_name, service),
+    );
     body.insert("restart".to_owned(), json!("unless-stopped"));
 
     let volumes = service_volumes(layout, stack_name, stack, service);

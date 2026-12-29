@@ -111,7 +111,10 @@ pub async fn resume(
         allow_external_restic,
     )
     .await?;
-    engine.commit(&identity)?;
+    let report = engine.commit(&identity)?;
+    for warning in &report.warnings {
+        prompt.message(warning)?;
+    }
     prompt.message("Resumed session committed.")?;
     Ok(())
 }

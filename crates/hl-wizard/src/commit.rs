@@ -11,7 +11,15 @@ use crate::error::{WizardError, WizardResult};
 use crate::journal::delete_session_journal;
 use crate::session::WizardSession;
 
+mod images;
 mod manifest;
+
+/// Structured outcome returned when a wizard session commits.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommitReport {
+    /// Non-fatal warnings such as explicit image overrides or offline pinning.
+    pub warnings: Vec<String>,
+}
 
 /// Commits a completed session to `vault.age`, `totp.age`, and `homelab.toml`.
 ///
@@ -21,12 +29,14 @@ pub fn commit_session(
     layout: &PathLayout,
     identity: &VaultIdentity,
     session: &WizardSession,
-) -> WizardResult<()> {
+) -> WizardResult<CommitReport> {
     if !session.is_complete() {
         return Err(WizardError::IncompleteSession(session.next_step));
     }
 
     let mut vault = load_or_new_vault(layout, identity)?;
+    let mut image_cache: Option<(String, std::collections::BTreeMap<String, String>)> = None;
+    let mut warnings = Vec::new();
     let (manifest, seed) = match &session.data {
         FlowData::InitNode(data) => {
             apply_admin_secrets(&mut vault, &data.admin_secrets);
@@ -42,8 +52,12 @@ pub fn commit_session(
         FlowData::AddStack(data) => {
             apply_stack_secrets(&mut vault, data)?;
             let mut existing = load_manifest(layout)?;
-            let stack = manifest::build_stack_config(data)?;
-            existing.stacks.insert(stack_name(data)?.to_owned(), stack);
+            let mut stack = manifest::build_stack_config(data)?;
+            let (resolved, stack_warnings) = images::resolve_stack_images(layout, &mut stack)?;
+            warnings.extend(stack_warnings);
+            let name = stack_name(data)?.to_owned();
+            image_cache = Some((name.clone(), resolved));
+            existing.stacks.insert(name, stack);
             (existing, None)
         }
     };
@@ -59,7 +73,41 @@ pub fn commit_session(
     };
 
     layout.ensure_base_dirs()?;
-    if let FlowData::InitNode(data) = &session.data
+    let cached_path = image_cache
+        .as_ref()
+        .map(|(name, _)| hl_inspect::pinning::resolved_images_path(layout, name));
+    let previous_cache = cached_path
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    if let Some((name, resolved)) = &image_cache {
+        hl_inspect::pinning::write_resolved_images(layout, name, resolved)?;
+    }
+    let write_result = write_committed_state(
+        layout,
+        &session.data,
+        &vault_ciphertext,
+        totp_ciphertext.as_deref(),
+        &manifest_toml,
+        session,
+    );
+    if write_result.is_err()
+        && let Some(path) = cached_path.as_deref()
+    {
+        restore_cache(path, previous_cache.as_deref());
+    }
+    write_result?;
+    Ok(CommitReport { warnings })
+}
+
+fn write_committed_state(
+    layout: &PathLayout,
+    data: &FlowData,
+    vault_ciphertext: &[u8],
+    totp_ciphertext: Option<&[u8]>,
+    manifest_toml: &str,
+    session: &WizardSession,
+) -> WizardResult<()> {
+    if let FlowData::InitNode(data) = data
         && let Some(credentials) = data.tunnel_credentials.as_deref()
     {
         atomic_write_secret(
@@ -67,13 +115,24 @@ pub fn commit_session(
             credentials.as_bytes(),
         )?;
     }
-    atomic_write_secret(&layout.vault_path(), &vault_ciphertext)?;
+    atomic_write_secret(&layout.vault_path(), vault_ciphertext)?;
     if let Some(ciphertext) = totp_ciphertext {
-        atomic_write_secret(&layout.totp_path(), &ciphertext)?;
+        atomic_write_secret(&layout.totp_path(), ciphertext)?;
     }
-    atomic_write_str(&layout.manifest_path(), &manifest_toml)?;
+    atomic_write_str(&layout.manifest_path(), manifest_toml)?;
     delete_session_journal(layout, session)?;
     Ok(())
+}
+
+fn restore_cache(path: &std::path::Path, previous: Option<&str>) {
+    match previous {
+        Some(contents) => {
+            let _ = atomic_write_str(path, contents);
+        }
+        None => {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn load_or_new_vault(layout: &PathLayout, identity: &VaultIdentity) -> WizardResult<VaultData> {

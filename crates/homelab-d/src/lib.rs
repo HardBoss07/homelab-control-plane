@@ -26,5 +26,5 @@ pub use scheduler::{
     ReconcileSummary, backup_pass, reconcile_pass, spawn, update_pass, verify_pass,
 };
 pub use state::{DaemonState, DeploymentRecord, MAX_DEPLOYMENTS_PER_STACK, TriggerSource};
-pub use web::{WebState, health_router, router as web_router};
+pub use web::{WebState, health_router, mark_shutting_down, router as web_router};
 pub use webhook::{matching_stacks, router, verify_signature};

@@ -115,6 +115,7 @@ window.hlWizardData.FIELDS = {
     {
       name: "source_type",
       label: "Source type",
+      required: true,
       type: "select",
       options: [
         ["preset", "Vendored preset"],
@@ -135,6 +136,7 @@ window.hlWizardData.FIELDS = {
     {
       name: "build_mode",
       label: "Build mode",
+      required: true,
       type: "select",
       options: ["ghcr", "local", "image"],
       hint: "Preset and image sources are locked to the image build mode.",
@@ -192,6 +194,7 @@ window.hlWizardData.FIELDS = {
     {
       name: "secrets",
       label: "Stack secrets",
+      required: true,
       type: "lines",
       placeholder: "APP_API_KEY=replace-me\nAPP_DB_USER=app",
       hint: "One KEY=value pair per line. Keys must match [A-Za-z_][A-Za-z0-9_]* and values must not be empty. Stored in the age vault, never in the manifest.",

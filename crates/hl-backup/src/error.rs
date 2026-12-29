@@ -21,6 +21,13 @@ pub enum BackupError {
     #[error("backup credentials are missing: {0}")]
     MissingCredential(String),
 
+    #[error("conflicting environment key {key} has different values in {first} and {second}")]
+    DuplicateEnvKey {
+        key: String,
+        first: PathBuf,
+        second: PathBuf,
+    },
+
     #[error("another backup run still holds the lock {path}")]
     BackupBusy { path: PathBuf },
 

@@ -92,8 +92,8 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
         "/usr/local/bin",
         "/etc/systemd/system",
         "homelab-d.service",
-        "/etc/credstore.encrypted/homelab-age.cred",
-        "systemd-creds encrypt --name=age-identity",
+        "hl-cli init runs systemd-creds",
+        "encrypt into the encrypted credential store",
         "sudo hl-cli init",
         "systemctl enable --now homelab-d",
         "secrets",
@@ -108,6 +108,33 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
             "installer must mention {needle}:\n{script}"
         );
     }
+
+    for needle in [
+        "for candidate in $(seq 950 989); do",
+        "getent passwd \"$candidate\"",
+        "getent group \"$candidate\"",
+        "no free UID/GID in 950..989",
+        "HOMELAB_ID=\"$(allocate_id)\"",
+        "groupadd --system --gid \"$HOMELAB_GID\" homelab",
+        "useradd --system --uid \"$HOMELAB_UID\" --gid homelab",
+    ] {
+        assert!(
+            script.contains(needle),
+            "installer must allocate fresh homelab UID/GID safely ({needle}):\n{script}"
+        );
+    }
+    assert!(
+        !script.contains("33 | 999 | 1000 | 1001"),
+        "unreachable container-ID case guard in the 950..989 allocator must be removed"
+    );
+    assert!(
+        !script.contains("usermod -u"),
+        "installer must never mutate an existing homelab UID:\n{script}"
+    );
+    assert!(
+        !script.contains("userns-remap"),
+        "installer must not enable Docker userns-remap:\n{script}"
+    );
 
     assert!(
         script.contains("[ ! -e \"$ACME_FILE\" ] && [ ! -L \"$ACME_FILE\" ]"),

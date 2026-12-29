@@ -39,8 +39,11 @@ impl Preset {
         let primary = self.service_name();
         if service == primary {
             return match self.name.as_str() {
+                // status.php answers 200 even before the instance is installed,
+                // so only report healthy once the JSON says installed:true.
+                // The 120s start period absorbs the first-boot install window.
                 "nextcloud" => Some((
-                    "curl -fsS http://127.0.0.1/status.php >/dev/null || exit 1",
+                    r#"curl -fsS http://127.0.0.1/status.php | grep -q '"installed":true' || exit 1"#,
                     "120s",
                 )),
                 "jellyfin" => Some((

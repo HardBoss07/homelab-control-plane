@@ -32,7 +32,10 @@ pub fn materialize_runtime(
         } else {
             &empty
         };
-        if let Err(error) = hl_secrets::materialize_stack_env(layout, stack_name, vault, keys) {
+        let plan = hl_inspect::stack_env_plan(layout, stack_name, stack, keys);
+        if let Err(error) =
+            hl_secrets::materialize_stack_service_envs(layout, stack_name, vault, &plan)
+        {
             outcome = Err(BackupError::Secrets(error));
             break;
         }

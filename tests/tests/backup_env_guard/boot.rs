@@ -6,7 +6,7 @@ use hl_backup::{
     BackupCredentials, ComposeBootstrapper, StackBootstrapper, boot_stacks, bootstrap_restore,
     materialize_runtime,
 };
-use hl_secrets::{VaultData, materialize_stack_env};
+use hl_secrets::VaultData;
 use homelab_tests::TestEnv;
 
 use crate::fixtures::{AlwaysSuccessRunner, FailOnDbBootstrapper, manifest};
@@ -33,23 +33,24 @@ fn failed_boot_unlinks_every_scoped_env() -> Result<()> {
     assert!(outcome.is_err(), "a failing boot must report an error");
 
     assert!(
-        !layout.runtime_env_dir().join("db.env").exists(),
+        !layout.stack_env_dir("db").exists(),
         "a failed boot must unlink the failing stack .env"
     );
     assert!(
-        !layout.runtime_env_dir().join("app.env").exists(),
+        !layout.stack_env_dir("app").exists(),
         "a failed boot must unlink the never-booted stack .env"
     );
     Ok(())
 }
 
 #[test]
+#[allow(deprecated)]
 fn compose_boot_early_return_unlinks_scoped_env() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
 
     let vault = VaultData::new();
-    let env_path = materialize_stack_env(layout, "db", &vault, &[])?;
+    let env_path = hl_secrets::materialize_stack_env(layout, "db", &vault, &[])?;
     assert!(env_path.is_file(), "the scoped .env must exist before boot");
 
     // An override file without an upstream compose file triggers the early
@@ -88,11 +89,11 @@ fn boot_stacks_partial_failure_unlinks_remaining_envs() -> Result<()> {
     // Materialize both scoped `.env` files before booting.
     materialize_runtime(layout, &manifest, &vault)?;
     assert!(
-        layout.runtime_env_dir().join("db.env").exists(),
+        layout.service_env_file("db", "db").is_file(),
         "db .env must exist before boot"
     );
     assert!(
-        layout.runtime_env_dir().join("app.env").exists(),
+        layout.service_env_file("app", "app").is_file(),
         "app .env must exist before boot"
     );
 
@@ -101,11 +102,11 @@ fn boot_stacks_partial_failure_unlinks_remaining_envs() -> Result<()> {
     assert!(outcome.is_err(), "a failing boot must report an error");
 
     assert!(
-        !layout.runtime_env_dir().join("db.env").exists(),
+        !layout.stack_env_dir("db").exists(),
         "a partial boot must unlink the failing stack .env"
     );
     assert!(
-        !layout.runtime_env_dir().join("app.env").exists(),
+        !layout.stack_env_dir("app").exists(),
         "a partial boot must unlink the never-booted stack .env"
     );
     Ok(())

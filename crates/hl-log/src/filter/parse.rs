@@ -41,12 +41,23 @@ fn split_timestamp(content: &str) -> (Option<String>, &str) {
     (Some(first.to_owned()), rest)
 }
 
+/// Phrases that mark an entry as an error even without a severity label.
+const ERROR_PHRASES: [&str; 3] = ["is not defined", "fatal", "exception"];
+
 fn detect_severity(content: &str) -> Option<Severity> {
-    content.split_whitespace().find_map(|token| {
+    let labelled = content.split_whitespace().find_map(|token| {
         let trimmed = token
             .trim_matches(|c: char| matches!(c, '[' | ']' | '(' | ')' | ':' | ',' | '-' | '|'));
         Severity::parse(trimmed)
-    })
+    });
+    if labelled.is_some() {
+        return labelled;
+    }
+    let lowered = content.to_lowercase();
+    if ERROR_PHRASES.iter().any(|phrase| lowered.contains(phrase)) {
+        return Some(Severity::Error);
+    }
+    None
 }
 
 fn strip_ansi(input: &str) -> String {

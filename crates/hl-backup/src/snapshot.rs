@@ -9,6 +9,7 @@ use crate::lock::{LOCK_WAIT_TIMEOUT, acquire_backup_lock};
 use crate::runner::{CommandRunner, CommandSpec};
 
 mod env_parse;
+mod hook;
 
 /// Restic repository URL and password loaded from the admin vault.
 #[derive(Clone)]
@@ -83,11 +84,7 @@ pub fn run_backup(
             path: staging.clone(),
             source,
         })?;
-        let command = CommandSpec::new("sh")
-            .args(["-c", hook])
-            .env("STAGING_DIR", path_string(&staging))
-            .env("COMPOSE_PROJECT_NAME", stack.clone());
-        let command = with_stack_env(command, layout, stack)?;
+        let command = hook::pre_hook_command(layout, stack, config, hook, &staging)?;
         let output = runner.run(&command)?;
         if !output.is_success() {
             return Err(BackupError::PreHookFailed(stack.clone()));
@@ -186,22 +183,6 @@ pub(crate) fn run_checked(
 
 fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-/// Adds the stack's materialized `.env` values to a pre-hook command and unlinks
-/// the file before the hook runs.
-fn with_stack_env(
-    mut command: CommandSpec,
-    layout: &PathLayout,
-    stack: &str,
-) -> BackupResult<CommandSpec> {
-    let env_path = layout.stack_env_file(stack);
-    let Ok(text) = std::fs::read_to_string(env_path) else {
-        return Ok(command);
-    };
-    command.env.extend(env_parse::parse_env(&text));
-    hl_secrets::remove_stack_env(layout, stack)?;
-    Ok(command)
 }
 
 /// Confirms Restic reports at least one snapshot before staging is purged.

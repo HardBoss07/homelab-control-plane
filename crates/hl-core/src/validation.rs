@@ -6,6 +6,7 @@ mod cidr;
 mod cron;
 mod env_key;
 mod host;
+mod ports;
 mod restic;
 mod restic_root;
 
@@ -16,6 +17,7 @@ pub use host::{
     validate_cgnat_ip, validate_hostname, validate_network_name, validate_port,
     validate_socket_addr, validate_stack_name,
 };
+pub use ports::{PortClaim, PortScope, validate_port_claims};
 pub use restic::validate_restic_repository;
 pub use restic_root::{ResticRootIssue, validate_restic_root, validate_restic_root_under};
 

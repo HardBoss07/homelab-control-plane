@@ -1,5 +1,7 @@
 //! Zero-touch onboarding behavior: volume ownership and preset proxy defaults.
 
+#[path = "docker_render_zero_touch/init_perms_guard.rs"]
+mod init_perms_guard;
 #[path = "docker_render_zero_touch/merge_regressions.rs"]
 mod merge_regressions;
 #[path = "docker_render_zero_touch/preset_env_regressions.rs"]
@@ -91,7 +93,7 @@ fn override_renders_init_perms_services_and_dependencies() -> Result<()> {
 
     assert_eq!(
         services["init-perms-web"]["image"].as_str(),
-        Some("alpine:latest")
+        Some("alpine:3")
     );
     assert_eq!(services["init-perms-web"]["restart"].as_str(), Some("no"));
     assert_eq!(

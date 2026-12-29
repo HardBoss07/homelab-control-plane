@@ -48,11 +48,11 @@ fn partial_materialize_failure_unlinks_completed_envs() -> Result<()> {
     );
 
     assert!(
-        !layout.runtime_env_dir().join("app.env").exists(),
+        !layout.stack_env_dir("app").exists(),
         "a partial materialize must unlink the already completed app .env"
     );
     assert!(
-        !layout.runtime_env_dir().join("db.env").exists(),
+        !layout.stack_env_dir("db").exists(),
         "the failed db .env must not remain"
     );
     Ok(())
@@ -88,11 +88,11 @@ fn materialize_runtime_partial_failure_unlinks_completed_envs() -> Result<()> {
     );
 
     assert!(
-        !layout.runtime_env_dir().join("app.env").exists(),
+        !layout.stack_env_dir("app").exists(),
         "a partial materialize must unlink the already completed app .env"
     );
     assert!(
-        !layout.runtime_env_dir().join("db.env").exists(),
+        !layout.stack_env_dir("db").exists(),
         "the failed db .env must not remain"
     );
     Ok(())

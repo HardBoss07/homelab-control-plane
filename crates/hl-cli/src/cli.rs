@@ -20,7 +20,11 @@ pub enum CliCommand {
     /// Initialize a new node, age vault, and TOTP enrollment.
     Init,
     /// Onboard a stack with the guided multiple-choice wizard.
-    Add,
+    Add {
+        /// Proceed even when the process runs as root (euid 0).
+        #[arg(long)]
+        allow_root: bool,
+    },
     /// Resume an interrupted wizard session.
     Resume {
         /// Allow a Restic repository path outside the managed backup root.

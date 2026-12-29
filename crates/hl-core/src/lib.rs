@@ -36,7 +36,8 @@ pub use fs_atomic::{
 pub use git::{is_object_id, validate_revision};
 pub use host::{homelab_uid_gid, homelab_uid_gid_with, process_is_root, user_uid_gid};
 pub use layout::{
-    ACME_FILE_MODE, DEFAULT_RUNTIME_ENV_DIR, PathLayout, RUNTIME_ENV_DIR_MODE, SECRETS_DIR_MODE,
+    ACME_FILE_MODE, DEFAULT_RUNTIME_ENV_DIR, LOGS_DIR_MODE, PathLayout, RUNTIME_ENV_DIR_MODE,
+    SECRETS_DIR_MODE, TRANSACTIONS_DIR_MODE,
 };
 pub use manifest::Manifest;
 pub use manifest::load_manifest;

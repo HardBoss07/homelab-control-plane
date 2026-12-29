@@ -2,11 +2,48 @@
 // image update, and the TOTP-confirmed removal. Built by the stacks panel
 // factory, which supplies the shared hl surface and the post-removal
 // refresh callback. Every button stays busy-guarded through hl.withBusy.
+// Buttons render as 16px inline SVG icons; the accessible name comes from
+// aria-label and title, so the icon markup itself stays hidden from AT.
 
 window.hlStacksActions = function (hl, refreshStacks) {
-  function actionButton(stack, action) {
-    const button = hl.el("button", action === "stop" ? "danger" : "", action);
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const ICON_PATHS = {
+    start: "M5.5 3.5v9l7-4.5z",
+    stop: "M5.5 4v8M10.5 4v8",
+    restart: "M12.7 5.4A4.7 4.7 0 1 1 8 3.3M8 1.9l1.9 1.4L8 4.7",
+    update: "M8 2v6M5.5 5.5 8 8l2.5-2.5M3.5 12.5h9",
+    remove: "M4.5 4.5l7 7M11.5 4.5l-7 7",
+  };
+
+  // Builds one icon button. The svg is aria-hidden and carries no name of
+  // its own, so aria-label and title announce the action to assistive tech.
+  function iconButton(icon, label, className) {
+    const button = document.createElement("button");
     button.type = "button";
+    button.className = className;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", ICON_PATHS[icon]);
+    svg.appendChild(path);
+    button.appendChild(svg);
+    return button;
+  }
+
+  function actionButton(stack, action) {
+    const button = iconButton(
+      action,
+      action + " " + stack,
+      action === "stop" ? "danger" : "",
+    );
     button.addEventListener("click", () =>
       hl.withBusy(button, async () => {
         const value = await hl.api(
@@ -20,8 +57,7 @@ window.hlStacksActions = function (hl, refreshStacks) {
   }
 
   function updateButton(stack) {
-    const button = hl.el("button", "", "update image");
-    button.type = "button";
+    const button = iconButton("update", "update image for " + stack, "");
     button.addEventListener("click", () =>
       hl.withBusy(button, async () => {
         const values = await hl.confirmDialog({
@@ -45,8 +81,7 @@ window.hlStacksActions = function (hl, refreshStacks) {
   }
 
   function removeButton(stack) {
-    const button = hl.el("button", "danger", "remove");
-    button.type = "button";
+    const button = iconButton("remove", "remove " + stack, "danger");
     button.addEventListener("click", () =>
       hl.withBusy(button, async () => {
         const values = await hl.confirmDialog({

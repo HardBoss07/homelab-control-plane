@@ -2,6 +2,7 @@
 
 mod admin;
 mod backup;
+mod commit;
 mod pending;
 mod step;
 mod tunnel;
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 use super::{ApiError, WebState};
 use crate::clock::now_unix;
 
+pub(super) use commit::commit;
 pub(super) use pending::{discard_pending, pending, resume};
 pub(crate) use step::submit;
 pub(super) use tunnel::tunnel_list;
@@ -69,30 +71,6 @@ pub(super) async fn inspect_session(
         .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
     let value = describe(&state, &id, engine, false).await?;
     Ok(Json(value))
-}
-
-pub(super) async fn commit(
-    State(state): State<Arc<WebState>>,
-    RoutePath(id): RoutePath<String>,
-) -> Result<Json<Value>, ApiError> {
-    let engine = state
-        .wizards
-        .lock()
-        .await
-        .remove(&id)
-        .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?;
-    if engine.session().flow_label() == "init" && !init_identity_available(&state) {
-        engine.discard()?;
-        return Err(init_identity_error());
-    }
-    let identity = hl_secrets::load_identity(state.layout())
-        .map_err(|error| ApiError::from(crate::error::DaemonError::Secrets(error)))?;
-    let vault_guard = state.vault_lock.lock().await;
-    engine.commit(&identity)?;
-    drop(vault_guard);
-    state.totp_seeds.lock().await.remove(&id);
-    state.admin_secrets.lock().await.remove(&id);
-    Ok(Json(json!({ "session_id": id, "committed": true })))
 }
 
 pub(super) async fn abort(
@@ -230,11 +208,11 @@ fn template(step: Option<WizardStep>) -> Value {
     }
 }
 
-fn init_identity_available(state: &WebState) -> bool {
+pub(super) fn init_identity_available(state: &WebState) -> bool {
     hl_secrets::identity_path(state.layout()).is_file()
 }
 
-fn init_identity_error() -> ApiError {
+pub(super) fn init_identity_error() -> ApiError {
     ApiError::bad_request(
         "web init requires the master age identity; run `sudo hl-cli init` on the host, then retry",
     )

@@ -4,8 +4,10 @@ pub mod compose_parser;
 pub mod compose_scanner;
 pub mod dockerfile_parser;
 pub mod env_parser;
+pub mod env_plan;
 pub mod error;
 pub mod model;
+pub mod pinning;
 pub mod presets;
 pub mod source;
 
@@ -22,8 +24,13 @@ pub use env_parser::{
     EnvVariable, EnvVariableClass, apply_env_template, classify_key, find_env_template,
     parse_env_template_file, parse_env_template_str,
 };
+pub use env_plan::{preset_database_service, stack_env_plan, stack_services};
 pub use error::{InspectError, InspectResult};
 pub use model::{ContainerUser, DatabaseEngine, InspectedSource, ServiceInfo, SourceStrategy};
+pub use pinning::{
+    CurlTransport, HttpRequest, HttpResponse, ImagePolicy, ImageRef, ImageResolver, ImageTrack,
+    Registry, RegistryTransport, ResolveError, ResolvedImage, TransportError, resolve_preset,
+};
 pub use presets::{
     GENERATED_PASSWORD_LENGTH, MIN_RECOMMENDED_SECRET_LENGTH, Preset, PresetCatalogEntry,
     PresetEnvTemplate, PresetPath, PresetSecretSpec, PresetVolume, SAFE_PASSWORD_ALPHABET,

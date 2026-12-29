@@ -4,7 +4,7 @@
   const LOGS_INITIAL_TEXT = "No log lines loaded.";
   const LOGS_EMPTY_TEXT = "No matching log lines.";
   const ALL_SERVICES_LABEL = "All services";
-  const SERVICE_REFRESH_QUERY = "/api/logs?lines=0";
+  const SERVICE_UNAVAILABLE_TEXT = "Service list unavailable.";
   const EMPTY_CELL = "-";
 
   window.hlLogsPanel = {
@@ -51,24 +51,13 @@
           !isStreaming()
         )
           auto.start();
-        return refreshServices();
+        // Opening the tab loads one bounded snapshot (the line limit select
+        // defaults to the daemon default of 200 lines). The same response
+        // fills the service dropdown, so no separate lines=0 probe runs.
+        return loadSnapshot(true);
       });
       wirePresetChips();
-
-      // Repopulates the service dropdown from snapshot runtime names.
-      async function refreshServices() {
-        if (!window.hlCore.isAuthenticated()) return;
-        const seq = snapshotSeq,
-          keep = serviceSelect.value;
-        try {
-          const value = await hl.api(SERVICE_REFRESH_QUERY);
-          if (seq === snapshotSeq && window.hlCore.isAuthenticated())
-            fillServices(value.stacks || [], keep);
-        } catch (error) {
-          if (seq === snapshotSeq && window.hlCore.isAuthenticated())
-            hl.notifyError(error);
-        }
-      }
+      wireRetryButton();
 
       function fillServices(names, keep) {
         serviceSelect.replaceChildren();
@@ -83,6 +72,30 @@
           serviceSelect.appendChild(option);
         }
         if (keep && names.includes(keep)) serviceSelect.value = keep;
+      }
+
+      // Distinct failure state: the snapshot response also fills the service
+      // dropdown, so any API failure replaces the placeholder text with an
+      // unavailable notice, a one-line error summary from the parsed failure,
+      // and a retry button. Hidden by default, shown only on failure.
+      let retryButton = null;
+      function wireRetryButton() {
+        retryButton = document.createElement("button");
+        retryButton.type = "button";
+        retryButton.className = "secondary hidden";
+        retryButton.textContent = "Retry";
+        retryButton.setAttribute("aria-label", "Retry log snapshot");
+        resultLine.insertAdjacentElement("afterend", retryButton);
+        retryButton.addEventListener("click", () => {
+          retryButton.classList.add("hidden");
+          loadSnapshot(false);
+        });
+      }
+      function showServiceUnavailable(error) {
+        const summary = error.title || error.message || "Request failed.";
+        output.textContent = SERVICE_UNAVAILABLE_TEXT;
+        resultLine.textContent = SERVICE_UNAVAILABLE_TEXT + " " + summary;
+        retryButton.classList.remove("hidden");
       }
 
       function logQuery() {
@@ -153,10 +166,16 @@
             if (seq !== snapshotSeq || !window.hlCore.isAuthenticated()) return;
             // The daemon reports bad patterns with the invalid_regex code
             // and the pattern field, so the hint mirrors the banner inline.
-            if (error.code === "invalid_regex")
+            if (error.code === "invalid_regex") {
               showPatternError(
                 error.detail || error.title || "Invalid pattern.",
               );
+              return;
+            }
+            // hl.api already routed the response body through the shared
+            // parseErrorBody parser, so the failure carries the safe title
+            // and summary here instead of raw HTML or proxy output.
+            showServiceUnavailable(error);
             throw error;
           }
           if (seq !== snapshotSeq || !window.hlCore.isAuthenticated()) return;
@@ -167,6 +186,7 @@
               " line(s) loaded." +
               (value.truncated ? " Result truncated at the line limit." : "")
             : LOGS_EMPTY_TEXT;
+          retryButton.classList.add("hidden");
           fillServices(value.stacks || [], serviceSelect.value);
           if (!quiet) hl.notify("Log snapshot loaded.", true);
         });
@@ -186,7 +206,12 @@
       // Copies rendered output, with a legacy textarea fallback for HTTP.
       function copyOutput(target) {
         const text = target.textContent;
-        if (!text || text === LOGS_INITIAL_TEXT || text === LOGS_EMPTY_TEXT) {
+        if (
+          !text ||
+          text === LOGS_INITIAL_TEXT ||
+          text === LOGS_EMPTY_TEXT ||
+          text === SERVICE_UNAVAILABLE_TEXT
+        ) {
           hl.notify("Nothing to copy yet.", false);
           return;
         }

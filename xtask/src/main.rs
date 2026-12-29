@@ -24,8 +24,12 @@ enum Task {
         /// Optional test name filter passed to cargo test.
         filter: Option<String>,
     },
-    /// Run all CI checks: arch lint, fmt check, clippy, and tests.
+    /// Run all offline CI checks: arch lint, deny, fmt, clippy, and tests.
     Ci,
+    /// Run the offline CI gate with Cargo networking disabled.
+    CiOffline,
+    /// Run live read-only registry resolution tests against GHCR and Docker Hub.
+    CiOnline,
     /// Run the live post-deploy verification suite.
     VerifyLive {
         /// Arguments passed through to scripts/verify-live.sh.
@@ -49,23 +53,23 @@ fn main() -> Result<()> {
             }
             runner::run_cmd(&root, "cargo", &args)?;
         }
-        Task::Ci => {
-            arch_lint::verify_architecture(&root)?;
-            runner::check_dependencies(&root)?;
-            runner::run_cmd(&root, "cargo", &["fmt", "--all", "--", "--check"])?;
+        Task::Ci | Task::CiOffline => run_offline_ci(&root)?,
+        Task::CiOnline => {
             runner::run_cmd(
                 &root,
                 "cargo",
                 &[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
+                    "test",
+                    "-p",
+                    "homelab-tests",
+                    "--test",
+                    "image_pinning",
+                    "online_",
                     "--",
-                    "-D",
-                    "warnings",
+                    "--ignored",
+                    "--test-threads=1",
                 ],
             )?;
-            runner::run_cmd(&root, "cargo", &["test", "--workspace"])?;
         }
         Task::VerifyLive { args } => {
             runner::run_script(&root, "scripts/verify-live.sh", &args)?;
@@ -73,4 +77,23 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn run_offline_ci(root: &std::path::Path) -> Result<()> {
+    arch_lint::verify_architecture(root)?;
+    runner::check_dependencies_offline(root)?;
+    runner::run_cmd_offline(root, "cargo", &["fmt", "--all", "--", "--check"])?;
+    runner::run_cmd_offline(
+        root,
+        "cargo",
+        &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    runner::run_cmd_offline(root, "cargo", &["test", "--workspace"])
 }

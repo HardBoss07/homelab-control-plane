@@ -8,6 +8,8 @@ pub use crate::severity::Severity;
 
 mod parse;
 pub use parse::parse_log_line;
+mod sort;
+pub use sort::sort_entries;
 
 /// One parsed log line scoped to a stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,15 +135,21 @@ pub fn color_code(stack: &str) -> u8 {
     PALETTE[index]
 }
 
+/// Width of the container column in formatted log output.
+const CONTAINER_COLUMN_WIDTH: usize = 16;
+
 /// Formats one entry as a single terminal line with optional ANSI colors.
 #[must_use]
 pub fn format_entry(entry: &LogEntry, color: bool) -> String {
     let timestamp = entry.timestamp.as_deref().unwrap_or("-");
+    let container = entry.container.as_deref().unwrap_or("-");
     if !color {
         return format!(
-            "{timestamp} {stack:<stack_width$} {severity:<severity_width$} {message}",
+            "{timestamp} {stack:<stack_width$} {container:<container_width$} {severity:<severity_width$} {message}",
             stack = entry.stack,
             stack_width = STACK_COLUMN_WIDTH,
+            container = container,
+            container_width = CONTAINER_COLUMN_WIDTH,
             severity = entry.severity.label(),
             severity_width = SEVERITY_COLUMN_WIDTH,
             message = entry.message
@@ -149,10 +157,13 @@ pub fn format_entry(entry: &LogEntry, color: bool) -> String {
     }
     format!(
         "\x1b[90m{timestamp}\x1b[0m \x1b[{color}m{stack:<stack_width$}\x1b[0m \
+         {container:<container_width$} \
          \x1b[{severity_color}m{severity:<severity_width$}\x1b[0m {message}",
         color = color_code(&entry.stack),
         stack = entry.stack,
         stack_width = STACK_COLUMN_WIDTH,
+        container = container,
+        container_width = CONTAINER_COLUMN_WIDTH,
         severity_color = entry.severity.color_code(),
         severity = entry.severity.label(),
         severity_width = SEVERITY_COLUMN_WIDTH,

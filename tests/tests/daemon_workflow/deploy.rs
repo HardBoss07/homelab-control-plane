@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use anyhow::{Result, anyhow};
-use hl_secrets::{VaultData, materialize_stack_env};
+use hl_secrets::VaultData;
 use homelab_d::{DaemonContext, DaemonError, DaemonResult, TriggerSource};
 use homelab_tests::TestEnv;
 
@@ -39,7 +39,7 @@ async fn deploy_materializes_scoped_env_from_vault_before_deploying() -> Result<
         .ok_or_else(|| anyhow!("deployer did not observe runtime env for web_app"))?;
     assert_eq!(observed, "DATABASE_URL=postgres://user:pass@db/app\n");
 
-    let env_path = env.layout().runtime_env_dir().join("web_app.env");
+    let env_path = env.layout().stack_env_dir("web_app");
     assert!(
         !env_path.exists(),
         "the deploy guard must unlink the scoped .env when deploy_stack returns"
@@ -92,12 +92,13 @@ async fn deploy_uses_manifest_reloaded_from_disk() -> Result<()> {
 }
 
 #[test]
+#[allow(deprecated)]
 fn failed_compose_unlinks_scoped_env_and_keeps_primary_error() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
 
     let vault = VaultData::new();
-    let env_path = materialize_stack_env(layout, "web_app", &vault, &[])?;
+    let env_path = hl_secrets::materialize_stack_env(layout, "web_app", &vault, &[])?;
     assert!(
         env_path.is_file(),
         "the scoped .env must exist before deploy"

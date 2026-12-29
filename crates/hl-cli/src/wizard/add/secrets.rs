@@ -10,7 +10,7 @@ use hl_inspect::{
 use hl_wizard::{AddStackData, WizardEvent};
 use zeroize::Zeroizing;
 
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 use crate::util::parse_custom_secret_key;
 
 pub(super) fn scoped_secrets(
@@ -139,13 +139,12 @@ fn prompt_generated_secret(
     loop {
         let password = generate_preset_password();
         prompt.message(&format!(
-            "This is your {} ({}). Make sure to save it somewhere safe.\nValue: {}",
+            "This is your {} ({}). It is stored encrypted in the vault and is never printed.\nValue: [generated, stored encrypted]",
             spec.label,
             spec.env_key,
-            password.as_str()
         ))?;
         if prompt.confirm_default(
-            "Confirm you saved this password (Yes = saved, No = regenerate or enter manually)",
+            "Use this generated password (Yes = accept, No = regenerate or enter manually)",
             true,
         )? {
             return Ok(Some(password));
@@ -195,9 +194,11 @@ fn prompt_custom_secret(
     secrets: &mut BTreeMap<String, String>,
 ) -> Result<()> {
     loop {
-        let raw = prompt.text(
-            "Custom secret key (blank cancels, for example API_KEY)",
+        let raw = prompt.text_input(
+            "Custom secret key",
             None,
+            Some("API_KEY"),
+            Some(validators::optional_secret_key),
         )?;
         if raw.trim().is_empty() {
             return Ok(());

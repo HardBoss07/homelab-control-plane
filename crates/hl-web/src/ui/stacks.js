@@ -25,6 +25,9 @@
     "secrets",
     "backup hook",
   ];
+  // Columns whose content can grow unbounded: they clip with an ellipsis
+  // instead of stretching the row.
+  const TRUNCATED_COLUMNS = new Set(["secrets", "backup hook"]);
 
   window.hlStacks = function (hl) {
     hl = hl || window.hlCore;
@@ -78,6 +81,19 @@
       box.replaceChildren(hl.el("p", "muted", text));
     }
 
+    // Long secret lists and backup hooks get the truncate class plus a
+    // title attribute carrying the full text, so the cell clips with an
+    // ellipsis instead of stretching the row.
+    function dataCell(columns, index, text) {
+      const display = hl.displayText(text);
+      const cell = hl.el("td", "", display);
+      if (TRUNCATED_COLUMNS.has(columns[index])) {
+        cell.classList.add("truncate");
+        cell.title = display;
+      }
+      return cell;
+    }
+
     function stackRow(stack) {
       const row = hl.el("tr");
       const values = [
@@ -92,8 +108,8 @@
         backupHookText(stack),
         stack.update_mode,
       ];
-      for (const text of values)
-        row.appendChild(hl.el("td", "", hl.displayText(text)));
+      for (const [index, text] of values.entries())
+        row.appendChild(dataCell(STACK_COLUMNS, index, text));
       const actions = hl.el("td", "stack-actions");
       for (const action of ["start", "stop", "restart"])
         actions.appendChild(lifecycle.actionButton(stack.name, action));
@@ -132,8 +148,8 @@
               .join(", "),
             preset.backup_hook,
           ];
-          for (const text of cells)
-            row.appendChild(hl.el("td", "", hl.displayText(text)));
+          for (const [index, text] of cells.entries())
+            row.appendChild(dataCell(PRESET_COLUMNS, index, text));
           body.appendChild(row);
         }
         node.appendChild(body);

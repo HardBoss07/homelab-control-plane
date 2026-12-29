@@ -9,7 +9,7 @@ use hl_secrets::VaultIdentity;
 use zeroize::Zeroizing;
 
 use crate::identity::save_identity;
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 use crate::util::now_unix;
 
 /// Inputs for one bundle-only restore. Files keep secrets off the command line.
@@ -36,7 +36,12 @@ pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt, inputs: &RestoreInputs)
     )?;
     let code = match inputs.totp_file.as_deref() {
         Some(path) => read_trimmed(path)?,
-        None => prompt.text("Current 6-digit TOTP code (for example 123456)", None)?,
+        None => prompt.text_input(
+            "Current 6-digit TOTP code",
+            None,
+            Some("123456"),
+            Some(validators::totp_code),
+        )?,
     };
     let secret_key = read_secret(
         inputs.identity_file.as_deref(),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manifest parsing and debrief rendering for scripts/verify-live.sh.
+"""Internal helper invoked by hl-verify-live for manifest parsing and debrief rendering.
 
 This helper never reads secret files. It parses the public manifest, classifies
 routes, and turns the Bash command trace into a text or JSON debrief report.
@@ -261,12 +261,15 @@ def render_text(report: dict[str, object]) -> str:
 
 def main(argv: list[str]) -> int:
     """Dispatch the parse and report modes."""
-    if len(argv) < 3:
+    if len(argv) < 2:
         print("usage: verify-live-report.py parse <manifest>", file=sys.stderr)
         print("       verify-live-report.py report <checks-dir> <meta-file> [json-file]", file=sys.stderr)
         return 2
     mode = argv[1]
     if mode == "parse":
+        if len(argv) < 3:
+            print("usage: verify-live-report.py parse <manifest>", file=sys.stderr)
+            return 2
         try:
             emit_manifest(Path(argv[2]))
         except (OSError, ValueError) as error:
@@ -274,6 +277,9 @@ def main(argv: list[str]) -> int:
             return 2
         return 0
     if mode == "report":
+        if len(argv) < 4:
+            print("usage: verify-live-report.py report <checks-dir> <meta-file> [json-file]", file=sys.stderr)
+            return 2
         json_path = Path(argv[4]) if len(argv) > 4 and argv[4] else None
         try:
             report = build_report(Path(argv[2]), Path(argv[3]))

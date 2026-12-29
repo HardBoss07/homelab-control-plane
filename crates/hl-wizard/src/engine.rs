@@ -116,7 +116,7 @@ impl WizardEngine {
     }
 
     /// Commits the completed session to the vault and manifest.
-    pub fn commit(&self, identity: &VaultIdentity) -> WizardResult<()> {
+    pub fn commit(&self, identity: &VaultIdentity) -> WizardResult<crate::CommitReport> {
         commit_session(&self.layout, identity, &self.session)
     }
 

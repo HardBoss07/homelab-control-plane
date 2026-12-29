@@ -62,7 +62,14 @@
         // button, run alongside the normal output and debug payload.
         if (renderer) renderer(fields, state.details);
       }
-      const specs = data.FIELDS[state.currentStep] || [];
+      let specs = data.FIELDS[state.currentStep] || [];
+      // Preset sources swap the textarea for dynamic inputs rendered by
+      // the scoped-secrets special renderer, so the textarea spec stays hidden.
+      if (
+        state.currentStep === "scoped-secrets" &&
+        window.hlWizardSource.presetEntry(state.presetName)
+      )
+        specs = [];
       if (!specs.length && !state.currentStep) {
         fields.appendChild(
           hl.el(
@@ -144,13 +151,20 @@
       const wrapper = hl.el("div", "field");
       const label = hl.el("label", "", spec.label);
       wrapper.appendChild(label);
-      if (spec.required) label.appendChild(hl.el("span", "req", "*"));
+      if (spec.required) {
+        // The marker is decoration: aria-hidden keeps screen readers from
+        // reading the asterisk, the control carries required itself.
+        const marker = hl.el("span", "req", "*");
+        marker.setAttribute("aria-hidden", "true");
+        label.appendChild(marker);
+      }
       if (spec.type === "lines") {
         const area = hl.el("textarea");
         area.dataset.name = spec.name;
         area.rows = data.TEXTAREA_ROWS;
         area.maxLength = data.MAX_LINES * data.MAX_LINE_LENGTH;
         if (spec.placeholder) area.placeholder = spec.placeholder;
+        if (spec.required) area.required = true;
         wrapper.appendChild(area);
       } else if (spec.type === "select") {
         const select = hl.el("select");
@@ -163,17 +177,23 @@
           node.value = value;
           select.appendChild(node);
         }
+        if (spec.required) select.required = true;
         wrapper.appendChild(select);
       } else if (spec.type === "checks") {
         const group = hl.el("div", "checks");
         const services =
           (state.details.discovered && state.details.discovered.services) || [];
+        // A selected preset pre-checks every service it declares, so the
+        // forgejo stack checkbox starts checked when its preset is chosen.
+        const preset = window.hlWizardSource.presetEntry(state.presetName);
+        const presetServices = (preset && preset.services) || [];
         for (const service of services) {
           const row = hl.el("label");
           const box = hl.el("input");
           box.type = "checkbox";
           box.dataset.name = spec.name;
           box.value = service.name;
+          if (presetServices.includes(service.name)) box.checked = true;
           row.appendChild(box);
           row.appendChild(document.createTextNode(service.name));
           group.appendChild(row);
@@ -196,10 +216,12 @@
         if (spec.class) input.classList.add(spec.class);
         if (spec.inputMode) input.inputMode = spec.inputMode;
         if (spec.placeholder) input.placeholder = spec.placeholder;
+        if (spec.required) input.required = true;
         if (spec.class === "totp") input.maxLength = TOTP_CODE_LENGTH;
         if (spec.type === "number" && spec.prefill === "first-port") {
           const discovered = firstDiscoveredPort();
           if (discovered) input.value = discovered;
+          input.readOnly = Boolean(state.presetName); // presets lock the port, mirroring hl-cli add
         } else if (spec.value) {
           input.value = String(spec.value);
         }

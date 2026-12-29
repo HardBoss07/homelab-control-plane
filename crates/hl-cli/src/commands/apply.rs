@@ -86,8 +86,9 @@ fn render_runtime_files(
                 stack.secrets.len()
             ));
         }
-        hl_secrets::materialize_stack_env(layout, name, vault, &keys)?;
-        env_files += 1;
+        let plan = hl_inspect::stack_env_plan(layout, name, stack, &keys);
+        let env_paths = hl_secrets::materialize_stack_service_envs(layout, name, vault, &plan)?;
+        env_files += env_paths.len();
         stacks.push(name.clone());
     }
 

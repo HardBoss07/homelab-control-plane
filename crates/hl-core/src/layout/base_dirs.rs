@@ -1,11 +1,12 @@
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
 use crate::error::{CoreError, CoreResult};
 use crate::ownership::handoff_owner;
 
 use super::PathLayout;
-use super::SECRETS_DIR_MODE;
+use super::{LOGS_DIR_MODE, SECRETS_DIR_MODE, TRANSACTIONS_DIR_MODE};
 
 impl PathLayout {
     /// Creates all top-level control plane directories and enforces `0700` on `secrets/`.
@@ -19,8 +20,8 @@ impl PathLayout {
             self.presets_dir(),
             self.sources_dir(),
             self.secrets_dir(),
+            self.logs_dir(),
             self.runtime_dir(),
-            self.transactions_dir(),
             self.traefik_dir(),
             self.traefik_dir().join("letsencrypt"),
             self.cloudflared_dir(),
@@ -31,12 +32,31 @@ impl PathLayout {
             self.staging_dir(),
         ];
 
+        let logs = self.logs_dir();
         for dir in &dirs {
+            if dir == &logs {
+                continue;
+            }
             fs::create_dir_all(dir).map_err(|source| CoreError::Io {
                 path: dir.clone(),
                 source,
             })?;
         }
+        if let Some(parent) = logs.parent() {
+            fs::create_dir_all(parent).map_err(|source| CoreError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+        create_dir_mode(&logs, LOGS_DIR_MODE)?;
+        let transactions = self.transactions_dir();
+        if let Some(parent) = transactions.parent() {
+            fs::create_dir_all(parent).map_err(|source| CoreError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+        create_dir_mode(&transactions, TRANSACTIONS_DIR_MODE)?;
 
         use std::os::unix::fs::PermissionsExt;
         let acme_dir = self.acme_dir();
@@ -53,6 +73,16 @@ impl PathLayout {
                 source,
             },
         )?;
+        fs::set_permissions(
+            &transactions,
+            fs::Permissions::from_mode(TRANSACTIONS_DIR_MODE),
+        )
+        .map_err(|source| CoreError::Io {
+            path: transactions.clone(),
+            source,
+        })?;
+        fs::set_permissions(&logs, fs::Permissions::from_mode(LOGS_DIR_MODE))
+            .map_err(|source| CoreError::Io { path: logs, source })?;
         let secrets = self.secrets_dir();
         let perms = fs::Permissions::from_mode(SECRETS_DIR_MODE);
         fs::set_permissions(&secrets, perms).map_err(|source| CoreError::Io {
@@ -67,7 +97,10 @@ impl PathLayout {
         })?;
 
         if let Some((uid, gid)) = handoff_owner()? {
-            for dir in dirs {
+            for dir in dirs
+                .into_iter()
+                .chain(std::iter::once(transactions.clone()))
+            {
                 chown_inside(&dir, self.root(), uid, gid)?;
             }
             std::os::unix::fs::chown(self.root(), Some(uid), Some(gid)).map_err(|source| {
@@ -79,6 +112,17 @@ impl PathLayout {
         }
 
         Ok(())
+    }
+}
+
+fn create_dir_mode(path: &Path, mode: u32) -> CoreResult<()> {
+    match fs::DirBuilder::new().mode(mode).create(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(source) => Err(CoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
 }
 

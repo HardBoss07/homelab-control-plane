@@ -33,17 +33,16 @@
 
     function row(entry) {
       const rowNode = hl.el("div", "row");
-      // Human-readable summary: flow, the step it stopped at, and when it
-      // started, with the raw session id kept for support lookups.
-      const step = entry.label || entry.next_step || "start";
+      // Redacted summary: only the step counter, start time, and session id
+      // are exposed by the pending endpoint.
+      const step = String(entry.next_step ?? "start");
       const when = hl.relativeTime(entry.created_at);
       const stamp = hl.formatTime(entry.created_at);
       rowNode.appendChild(
         hl.el(
           "span",
           "muted",
-          entry.flow.replace(/-/g, " ") +
-            " flow, stopped at " +
+          "Stopped at step " +
             step +
             (when ? ", started " + when : "") +
             (stamp ? " (" + stamp + ")" : "") +

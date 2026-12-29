@@ -8,7 +8,7 @@ use hl_secrets::{StackEnvGuard, VaultData};
 use super::DaemonContext;
 use crate::error::{DaemonError, DaemonResult};
 
-/// Writes `/run/homelab-d/env/<stack>.env` with the stack's available scoped secrets
+/// Writes `/run/homelab-d/env/<stack>/<service>.env` with each service's scoped secrets
 /// and binds a guard that unlinks the file when the deploy flow ends or is cancelled.
 fn materialize_guarded_secrets(
     layout: &PathLayout,
@@ -25,7 +25,8 @@ fn materialize_guarded_secrets(
         .filter(|key| available.is_some_and(|values| values.contains_key(key.as_str())))
         .cloned()
         .collect();
-    hl_secrets::materialize_stack_env(layout, stack_name, data, &keys)?;
+    let plan = hl_inspect::stack_env_plan(layout, stack_name, stack, &keys);
+    hl_secrets::materialize_stack_service_envs(layout, stack_name, data, &plan)?;
     Ok(StackEnvGuard::new(layout.clone(), stack_name.to_owned()))
 }
 

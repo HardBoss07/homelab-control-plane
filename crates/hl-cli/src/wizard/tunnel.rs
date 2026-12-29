@@ -8,7 +8,7 @@ use hl_core::{
 use hl_ingress::CloudflareClient;
 use hl_wizard::{NodeInitData, WizardEvent};
 
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 
 mod credentials;
 mod flows;
@@ -37,8 +37,18 @@ pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<Stri
     )?;
     loop {
         let token = prompt.password(&cloudflare_prompt_label(DEFAULT_CF_API_TOKEN_KEY))?;
-        let account = prompt.text(&cloudflare_prompt_label(DEFAULT_CF_ACCOUNT_ID_KEY), None)?;
-        let zone = prompt.text(&cloudflare_prompt_label(DEFAULT_CF_ZONE_ID_KEY), None)?;
+        let account = prompt.text_input(
+            &cloudflare_prompt_label(DEFAULT_CF_ACCOUNT_ID_KEY),
+            None,
+            None,
+            Some(validators::nonempty),
+        )?;
+        let zone = prompt.text_input(
+            &cloudflare_prompt_label(DEFAULT_CF_ZONE_ID_KEY),
+            None,
+            None,
+            Some(validators::nonempty),
+        )?;
         let client = CloudflareClient::new(token.as_str(), &account, &zone)?;
         match client.verify_zone().await {
             Ok(()) => {

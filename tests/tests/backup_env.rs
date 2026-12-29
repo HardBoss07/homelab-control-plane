@@ -11,7 +11,7 @@ use hl_backup::{
 use hl_core::{
     BuildMode, IngressConfig, Manifest, NodeConfig, SourceType, StackBackupConfig, StackConfig,
 };
-use hl_secrets::{VaultData, materialize_stack_env};
+use hl_secrets::VaultData;
 use homelab_tests::TestEnv;
 
 struct RecordingRunner {
@@ -224,13 +224,14 @@ impl CommandRunner for FailingComposeRunner {
 }
 
 #[test]
+#[allow(deprecated)]
 fn failed_compose_boot_unlinks_scoped_env() -> Result<()> {
     let env = TestEnv::new()?;
     let layout = env.layout();
     let manifest = manifest();
 
     let vault = VaultData::new();
-    let env_path = materialize_stack_env(layout, "db", &vault, &[])?;
+    let env_path = hl_secrets::materialize_stack_env(layout, "db", &vault, &[])?;
     assert!(env_path.is_file(), "the scoped .env must exist before boot");
 
     let bootstrapper = ComposeBootstrapper::new(layout, &manifest, &FailingComposeRunner);

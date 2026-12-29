@@ -2,6 +2,8 @@
 
 use hl_core::Exposure;
 
+use crate::pinning::ImageTrack;
+
 use super::{Preset, PresetEnvTemplate, PresetVolume};
 
 mod env;
@@ -14,7 +16,8 @@ pub fn builtin_presets() -> Vec<Preset> {
         Preset {
             name: "nextcloud".into(),
             description: Some("Self-hosted file sync and collaboration platform".into()),
-            image: "nextcloud:latest".into(),
+            image: "nextcloud".into(),
+            image_track: Some(ImageTrack::any()),
             service: None,
             ports: vec![80],
             volumes: vec![
@@ -23,20 +26,24 @@ pub fn builtin_presets() -> Vec<Preset> {
                     "nextcloud_db",
                     "db",
                     "/var/lib/mysql",
-                    Some("mariadb:11"),
+                    Some("mariadb"),
+                    Some(ImageTrack::major(11)),
                     999,
                     999,
                 ),
             ],
             env_templates: nextcloud_env_templates(),
-            backup_hook: Some("mariadb-dump -u nextcloud -p\"$MYSQL_PASSWORD\" nextcloud".into()),
+            backup_hook: Some(
+                "MYSQL_PWD=\"$MYSQL_PASSWORD\" mariadb-dump -u nextcloud nextcloud".into(),
+            ),
             recommended_exposure: Some(Exposure::Public),
             secrets: secrets::nextcloud_secrets(),
         },
         Preset {
             name: "jellyfin".into(),
             description: Some("Media server for movies, shows, and music".into()),
-            image: "jellyfin/jellyfin:latest".into(),
+            image: "jellyfin/jellyfin".into(),
+            image_track: Some(ImageTrack::any()),
             service: None,
             ports: vec![8096],
             volumes: vec![
@@ -51,7 +58,8 @@ pub fn builtin_presets() -> Vec<Preset> {
         Preset {
             name: "vaultwarden".into(),
             description: Some("Lightweight Bitwarden-compatible password vault".into()),
-            image: "vaultwarden/server:latest".into(),
+            image: "vaultwarden/server".into(),
+            image_track: Some(ImageTrack::any()),
             service: None,
             ports: vec![80],
             volumes: vec![volume("data", "/data", 0, 0)],
@@ -63,7 +71,8 @@ pub fn builtin_presets() -> Vec<Preset> {
         Preset {
             name: "portainer".into(),
             description: Some("Container management interface".into()),
-            image: "portainer/portainer-ce:latest".into(),
+            image: "portainer/portainer-ce".into(),
+            image_track: Some(ImageTrack::any()),
             service: None,
             ports: vec![9443],
             volumes: vec![volume("data", "/data", 0, 0)],
@@ -75,7 +84,8 @@ pub fn builtin_presets() -> Vec<Preset> {
         Preset {
             name: "immich".into(),
             description: Some("Photo and video backup platform".into()),
-            image: "ghcr.io/immich-app/immich-server:release".into(),
+            image: "ghcr.io/immich-app/immich-server".into(),
+            image_track: Some(ImageTrack::any()),
             service: None,
             ports: vec![2283],
             volumes: vec![
@@ -84,21 +94,31 @@ pub fn builtin_presets() -> Vec<Preset> {
                     "database",
                     "postgres",
                     "/var/lib/postgresql/data",
-                    Some("postgres:16-alpine"),
+                    Some("postgres"),
+                    Some(ImageTrack::major(16).with_variant("alpine")),
                     999,
                     999,
                 ),
-                service_volume("redis", "redis", "/data", Some("redis:7-alpine"), 999, 999),
+                service_volume(
+                    "redis",
+                    "redis",
+                    "/data",
+                    Some("redis"),
+                    Some(ImageTrack::major(7).with_variant("alpine")),
+                    999,
+                    999,
+                ),
             ],
             env_templates: Vec::new(),
-            backup_hook: Some("pg_dump -U immich immich".into()),
+            backup_hook: Some("PGPASSWORD=\"$POSTGRES_PASSWORD\" pg_dump -U immich immich".into()),
             recommended_exposure: Some(Exposure::Tailscale),
             secrets: secrets::immich_secrets(),
         },
         Preset {
             name: "forgejo".into(),
             description: Some("Lightweight self-hosted Git service".into()),
-            image: "codeberg.org/forgejo/forgejo:latest".into(),
+            image: "codeberg.org/forgejo/forgejo".into(),
+            image_track: Some(ImageTrack::any()),
             service: None,
             ports: vec![3000],
             volumes: vec![volume("data", "/data", 1000, 1000)],
@@ -140,6 +160,7 @@ fn volume(host_subpath: &str, container_path: &str, uid: u32, gid: u32) -> Prese
         container_path: container_path.into(),
         service: None,
         image: None,
+        image_track: None,
         uid: Some(uid),
         gid: Some(gid),
     }
@@ -150,12 +171,14 @@ fn service_volume(
     host_subpath: &str,
     container_path: &str,
     image: Option<&str>,
+    image_track: Option<ImageTrack>,
     uid: u32,
     gid: u32,
 ) -> PresetVolume {
     PresetVolume {
         service: Some(service.into()),
         image: image.map(str::to_owned),
+        image_track,
         ..volume(host_subpath, container_path, uid, gid)
     }
 }

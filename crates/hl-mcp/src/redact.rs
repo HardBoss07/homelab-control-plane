@@ -59,22 +59,39 @@ impl Redactor {
     }
 
     fn load_env_files(&mut self, layout: &PathLayout) {
-        // Materialized scoped env files live at runtime_env_dir()/<stack>.env,
-        // not under the runtime stacks directory.
+        // Materialized scoped env files live at runtime_env_dir()/<stack>/<service>.env.
+        // Scan one directory level deep so per-service files are registered.
         let directory = layout.runtime_env_dir();
-        let Ok(entries) = std::fs::read_dir(&directory) else {
+        self.load_env_dir(&directory, 0);
+    }
+
+    fn load_env_dir(&mut self, directory: &std::path::Path, depth: usize) {
+        let Ok(entries) = std::fs::read_dir(directory) else {
             return;
         };
         for entry in entries.flatten() {
-            let env_path = entry.path();
-            let is_env_file = env_path
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if file_type.is_dir() && depth < 1 {
+                self.load_env_dir(&path, depth + 1);
+                continue;
+            }
+            if !file_type.is_file() {
+                continue;
+            }
+            let is_env_file = path
                 .extension()
                 .and_then(|ext| ext.to_str())
                 .is_some_and(|ext| ext == "env");
             if !is_env_file {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&env_path) else {
+            let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
             for line in text.lines() {

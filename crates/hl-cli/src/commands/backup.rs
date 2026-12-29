@@ -9,7 +9,7 @@ use hl_docker::DockerEngine;
 use hl_secrets::{VaultData, VaultIdentity, export_recovery_bundle, import_recovery_bundle};
 
 use crate::identity::{load_identity, plain_identity_path, save_identity};
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 use crate::service_activation;
 use crate::util::{now_unix, read_manifest};
 
@@ -55,7 +55,12 @@ pub fn export_bundle(layout: &PathLayout, prompt: &mut dyn Prompt, output: &Path
     if passphrase != confirmation {
         bail!("passphrases do not match");
     }
-    let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
+    let code = prompt.text_input(
+        "Current 6-digit TOTP code",
+        None,
+        Some("123456"),
+        Some(validators::totp_code),
+    )?;
     export_recovery_bundle(
         layout,
         &identity,
@@ -79,7 +84,12 @@ pub async fn bootstrap(
     snapshot: Option<&str>,
 ) -> Result<()> {
     let passphrase = prompt.password("Recovery bundle passphrase (input hidden)")?;
-    let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
+    let code = prompt.text_input(
+        "Current 6-digit TOTP code",
+        None,
+        Some("123456"),
+        Some(validators::totp_code),
+    )?;
     let secret_key = prompt.password("Age identity secret key (AGE-SECRET-KEY-1...)")?;
     let identity = VaultIdentity::from_secret_key(secret_key.trim())
         .context("the supplied age identity secret key is invalid")?;

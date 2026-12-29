@@ -6,7 +6,7 @@ use hl_wizard::gates::generate_secret;
 use super::vault::load_vault_with_identity;
 use crate::cli::SecretCommand;
 use crate::identity::load_identity;
-use crate::prompts::Prompt;
+use crate::prompts::{Prompt, validators};
 use crate::util::read_manifest;
 
 enum Scope {
@@ -28,7 +28,12 @@ fn set(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
     let mut vault = load_vault_with_identity(layout, &identity)?;
     let scope = choose_scope(layout, prompt)?;
     require_admin_totp(layout, &identity, &scope, prompt)?;
-    let key = prompt.text("Secret key (for example API_KEY)", None)?;
+    let key = prompt.text_input(
+        "Secret key",
+        None,
+        Some("API_KEY"),
+        Some(validators::secret_key),
+    )?;
     let key = key.trim();
     if !crate::util::valid_secret_key(key) {
         bail!("secret key '{key}' must match [A-Za-z_][A-Za-z0-9_]*");
@@ -95,7 +100,12 @@ fn require_admin_totp(
     }
     let seed = hl_secrets::load_totp(layout, identity)
         .context("admin secret changes require the TOTP seed from `hl-cli init`")?;
-    let code = prompt.text("Current 6-digit TOTP code (for example 123456)", None)?;
+    let code = prompt.text_input(
+        "Current 6-digit TOTP code",
+        None,
+        Some("123456"),
+        Some(validators::totp_code),
+    )?;
     hl_secrets::TotpGuard::load(layout)
         .verify(
             &seed,

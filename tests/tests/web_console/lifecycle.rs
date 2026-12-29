@@ -30,7 +30,7 @@ async fn lifecycle_start_materializes_env_before_compose_and_removes_it() -> Res
     let script = bin.join("docker");
     std::fs::write(
         &script,
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$HOMELAB_LIFECYCLE_ARGV_CAPTURE\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--env-file\" ]; then\n    shift\n    cp \"$1\" \"$HOMELAB_LIFECYCLE_ENV_CAPTURE\" 2>/dev/null || true\n  fi\n  shift\ndone\nexit 0\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$HOMELAB_LIFECYCLE_ARGV_CAPTURE\"\ncompose=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-f\" ]; then\n    shift\n    compose=\"$1\"\n  fi\n  shift\ndone\nif [ -n \"$compose\" ]; then\n  envpath=$(grep -Eo \"[^ \\\"']*\\.env\" \"$compose\" | head -n 1)\n  if [ -n \"$envpath\" ]; then\n    cp \"$envpath\" \"$HOMELAB_LIFECYCLE_ENV_CAPTURE\" 2>/dev/null || true\n  fi\nfi\nexit 0\n",
     )?;
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
@@ -65,8 +65,8 @@ async fn lifecycle_start_materializes_env_before_compose_and_removes_it() -> Res
     );
     let args = std::fs::read_to_string(&argv)?;
     assert!(
-        args.contains(" --env-file "),
-        "compose must receive the scoped --env-file: {args}"
+        !args.contains("--env-file"),
+        "compose must reference per-service env_file entries instead of --env-file: {args}"
     );
     assert!(
         args.split_whitespace().any(|arg| arg == "up"),
@@ -110,7 +110,7 @@ async fn run_child() -> Result<()> {
     assert_eq!(status, StatusCode::OK, "lifecycle start failed: {body}");
     assert_eq!(body["applied"], json!(true));
     assert!(
-        !layout.stack_env_file("web_app").exists(),
+        !layout.stack_env_dir("web_app").exists(),
         "lifecycle start must remove the scoped .env after compose"
     );
     Ok(())

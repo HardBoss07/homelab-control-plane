@@ -1,48 +1,8 @@
-use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-use hl_core::{DEFAULT_CF_API_TOKEN_KEY, PathLayout, RUNTIME_ENV_DIR_MODE, atomic_write_secret};
-use zeroize::Zeroizing;
+use hl_core::{DEFAULT_CF_API_TOKEN_KEY, PathLayout, atomic_write_secret};
 
 use crate::error::{SecretsError, SecretsResult};
 use crate::vault::secrets_io;
 use crate::vault_model::VaultData;
-
-/// Renders and atomically writes `/run/homelab-d/env/<stack>.env` with mode `0600`.
-///
-/// Only keys listed in `keys` are materialized. Admin credentials and other stacks are never
-/// included.
-pub fn materialize_stack_env(
-    layout: &PathLayout,
-    stack: &str,
-    data: &VaultData,
-    keys: &[String],
-) -> SecretsResult<PathBuf> {
-    let empty = std::collections::BTreeMap::new();
-    let values = match data.stack_values(stack) {
-        Some(values) => values,
-        None if keys.is_empty() => &empty,
-        None => return Err(SecretsError::MissingKey(format!("stacks.{stack}"))),
-    };
-
-    let mut entries = Vec::with_capacity(keys.len());
-    let mut seen = BTreeSet::new();
-    for key in keys {
-        if !seen.insert(key.as_str()) {
-            continue;
-        }
-        let value = values
-            .get(key)
-            .ok_or_else(|| SecretsError::MissingKey(format!("stacks.{stack}.{key}")))?;
-        entries.push((key.as_str(), value.as_str()));
-    }
-
-    let rendered = Zeroizing::new(render_pairs(&entries)?);
-    let target = layout.stack_env_file(stack);
-    ensure_env_dir(layout)?;
-    atomic_write_secret(&target, rendered.as_bytes()).map_err(secrets_io)?;
-    Ok(target)
-}
 
 /// Writes the Cloudflare DNS API token expected by the Traefik container.
 ///
@@ -68,31 +28,6 @@ pub fn materialize_cf_dns_token_for_key(
     };
     atomic_write_secret(&layout.cf_dns_token_path(), token.as_bytes()).map_err(secrets_io)?;
     Ok(true)
-}
-
-/// Removes a materialized runtime `.env` file after deployment or stack removal.
-pub fn remove_stack_env(layout: &PathLayout, stack: &str) -> SecretsResult<()> {
-    let target = layout.stack_env_file(stack);
-    match std::fs::remove_file(&target) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(source) => Err(SecretsError::Io {
-            path: target,
-            source,
-        }),
-    }
-}
-
-fn ensure_env_dir(layout: &PathLayout) -> SecretsResult<()> {
-    let dir = layout.runtime_env_dir();
-    std::fs::create_dir_all(&dir).map_err(|source| SecretsError::Io {
-        path: dir.clone(),
-        source,
-    })?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(RUNTIME_ENV_DIR_MODE))
-        .map_err(|source| SecretsError::Io { path: dir, source })?;
-    Ok(())
 }
 
 /// Renders validated environment key-value pairs into Docker Compose `.env` syntax.

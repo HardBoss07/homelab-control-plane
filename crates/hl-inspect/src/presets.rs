@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{InspectError, InspectResult};
 use crate::model::{InspectedSource, ServiceInfo, SourceStrategy};
+use crate::pinning::ImageTrack;
 
 /// Host subpath to container path binding defined by a preset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,9 +15,12 @@ pub struct PresetVolume {
     /// Compose service that owns the binding; defaults to the preset service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,
-    /// Container image for a companion service volume.
+    /// Container image repository for a companion service volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Dynamic stable-track policy for the companion image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_track: Option<ImageTrack>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -39,7 +43,12 @@ pub struct Preset {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Image repository or explicit reference. Built-in presets store a bare
+    /// repository plus `image_track` so the resolver pins a stable tag.
     pub image: String,
+    /// Dynamic stable-track policy for the primary preset image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_track: Option<ImageTrack>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -70,7 +79,8 @@ impl Preset {
     pub fn to_inspected_source(&self) -> InspectedSource {
         let mut source = InspectedSource::new(SourceStrategy::PresetImage);
         let primary = self.service_name();
-        let mut info = ServiceInfo::new(primary, Some(self.image.clone()));
+        let primary_image = display_reference(&self.image, self.image_track.as_ref());
+        let mut info = ServiceInfo::new(primary, Some(primary_image));
         info.ports = self.ports.clone();
         for volume in &self.volumes {
             let service = volume.service.as_deref().unwrap_or(primary);
@@ -78,13 +88,17 @@ impl Preset {
                 info.volume_targets.push(volume.container_path.clone());
                 continue;
             }
+            let volume_image = volume
+                .image
+                .as_ref()
+                .map(|image| display_reference(image, volume.image_track.as_ref()));
             if let Some(existing) = source.services.iter_mut().find(|item| item.name == service) {
                 existing.volume_targets.push(volume.container_path.clone());
                 if existing.image.is_none() {
-                    existing.image = volume.image.clone();
+                    existing.image = volume_image;
                 }
             } else {
-                let mut item = ServiceInfo::new(service, volume.image.clone());
+                let mut item = ServiceInfo::new(service, volume_image);
                 item.volume_targets.push(volume.container_path.clone());
                 source.services.push(item);
             }
@@ -164,6 +178,14 @@ pub fn load_all_presets(presets_dir: &Path) -> InspectResult<Vec<Preset>> {
         presets.push(custom);
     }
     Ok(presets)
+}
+
+/// Builds a non-versioned display reference from repository and track hint.
+fn display_reference(repository: &str, track: Option<&ImageTrack>) -> String {
+    match track.map(ImageTrack::track_hint) {
+        Some(hint) if !hint.is_empty() => format!("{repository}:{hint}"),
+        _ => repository.to_owned(),
+    }
 }
 
 /// Looks up a preset by name across the built-in and custom catalog.
