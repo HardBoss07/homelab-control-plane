@@ -64,6 +64,7 @@ fn manifest() -> Manifest {
             image: Some("postgres:16".to_owned()),
             build_mode: BuildMode::Image,
             auto_deploy: false,
+            bypass_under_attack: false,
             secrets: Vec::new(),
             volumes: Vec::new(),
             routes: Vec::new(),

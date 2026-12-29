@@ -24,6 +24,7 @@ fn stack_config(source_type: SourceType) -> StackConfig {
         image: None,
         build_mode: BuildMode::Local,
         auto_deploy: false,
+        bypass_under_attack: false,
         secrets: Vec::new(),
         volumes: vec![VolumeMapping {
             container_service: "web".to_owned(),

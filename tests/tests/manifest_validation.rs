@@ -19,6 +19,7 @@ fn manifest_with_volumes(volumes: Vec<VolumeMapping>) -> Manifest {
             image: Some("nginx:latest".to_owned()),
             build_mode: BuildMode::Image,
             auto_deploy: false,
+            bypass_under_attack: false,
             secrets: Vec::new(),
             volumes,
             routes: Vec::new(),

@@ -27,6 +27,7 @@ pub fn make_manifest() -> Manifest {
                 image: Some(format!("example/{name}:1")),
                 build_mode: BuildMode::Image,
                 auto_deploy: false,
+                bypass_under_attack: false,
                 secrets: Vec::new(),
                 volumes: Vec::new(),
                 routes: vec![RouteConfig {

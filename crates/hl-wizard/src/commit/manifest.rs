@@ -102,6 +102,7 @@ pub fn build_stack_config(data: &AddStackData) -> WizardResult<StackConfig> {
         image,
         build_mode,
         auto_deploy: data.auto_deploy.unwrap_or(false),
+        bypass_under_attack: false,
         secrets: data.secrets.keys().cloned().collect(),
         volumes: data.volumes.clone(),
         routes: vec![route],

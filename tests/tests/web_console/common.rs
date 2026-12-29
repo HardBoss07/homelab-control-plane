@@ -65,6 +65,7 @@ pub fn manifest() -> Manifest {
             image: Some("ghcr.io/owner/web-app:latest".to_owned()),
             build_mode: BuildMode::Ghcr,
             auto_deploy: true,
+            bypass_under_attack: false,
             secrets: Vec::new(),
             volumes: Vec::new(),
             routes: vec![RouteConfig {

@@ -25,6 +25,7 @@ fn manifest() -> Manifest {
             image: Some("ghcr.io/owner/web-app:latest".to_owned()),
             build_mode: BuildMode::Ghcr,
             auto_deploy: true,
+            bypass_under_attack: false,
             secrets: vec!["API_KEY".to_owned()],
             volumes: Vec::new(),
             routes: vec![RouteConfig {

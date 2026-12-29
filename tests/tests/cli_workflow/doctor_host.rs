@@ -112,6 +112,7 @@ fn dns_check_fails_for_an_unresolvable_hostname() -> Result<()> {
                 image: Some("example/public_app:1".into()),
                 build_mode: BuildMode::Image,
                 auto_deploy: false,
+                bypass_under_attack: false,
                 secrets: Vec::new(),
                 volumes: Vec::new(),
                 routes: vec![RouteConfig {

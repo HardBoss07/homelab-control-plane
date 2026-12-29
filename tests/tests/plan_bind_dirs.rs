@@ -29,6 +29,7 @@ fn manifest_with_volume() -> Manifest {
             image: Some("nextcloud:latest".to_owned()),
             build_mode: BuildMode::Image,
             auto_deploy: true,
+            bypass_under_attack: false,
             secrets: Vec::new(),
             volumes: vec![VolumeMapping {
                 container_service: "nextcloud".to_owned(),

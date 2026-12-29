@@ -18,6 +18,7 @@ fn nextcloud_stack() -> StackConfig {
         image: None,
         build_mode: BuildMode::Image,
         auto_deploy: false,
+        bypass_under_attack: false,
         secrets: vec![
             "MYSQL_ROOT_PASSWORD".to_owned(),
             "MYSQL_PASSWORD".to_owned(),

@@ -99,6 +99,9 @@ pub struct StackConfig {
     pub build_mode: BuildMode,
     #[serde(default)]
     pub auto_deploy: bool,
+    /// Opts a public or Zero Trust stack into the Cloudflare Under Attack exemption.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bypass_under_attack: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -109,4 +112,8 @@ pub struct StackConfig {
     pub backup: Option<StackBackupConfig>,
     #[serde(default)]
     pub update: UpdatePolicy,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }

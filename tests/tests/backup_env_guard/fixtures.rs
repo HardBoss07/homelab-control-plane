@@ -43,6 +43,7 @@ fn image_stack(image: &str, secret: &str) -> StackConfig {
         image: Some(image.to_owned()),
         build_mode: BuildMode::Image,
         auto_deploy: false,
+        bypass_under_attack: false,
         secrets: vec![secret.to_owned()],
         volumes: Vec::new(),
         routes: Vec::new(),

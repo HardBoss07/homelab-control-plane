@@ -48,6 +48,9 @@ branch = "main"
 # "ghcr" pulls pre-built images on webhook/poll; "local" builds on the host
 build_mode = "ghcr"
 auto_deploy = true
+# Opt this public or zero-trust stack into the Cloudflare Under Attack exemption.
+# Admin host is always exempted; public and zero-trust stacks stay protected by default.
+# bypass_under_attack = true
 
 # Scoped secret keys materialized into /run/homelab-d/env/web_app.env
 secrets = [
