@@ -18,7 +18,7 @@ env:
 
 jobs:
   verify:
-    name: cargo xtask ci-offline
+    name: cargo xtask ci (verify)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -33,14 +33,17 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Without cargo-deny, xtask skips the dependency policy check.
+      # Without cargo-deny, xtask fails when --require-deny is passed.
       - name: Install cargo-deny
         uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-deny@0.22.2
 
-      - name: Run the offline workspace gate
-        run: cargo xtask ci-offline
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+
+      - name: Run full workspace CI (excluding live registry tests)
+        run: cargo xtask ci --require-deny --skip-online
 
   online:
     name: cargo xtask ci-online
@@ -58,19 +61,8 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+
       - name: Run live read-only registry resolution checks
-        run: |
-          for attempt in 1 2 3; do
-            echo "Attempt $attempt of 3"
-            if cargo xtask ci-online; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              if [ "$attempt" -eq 1 ]; then
-                sleep 15
-              else
-                sleep 30
-              fi
-            fi
-          done
-          exit 1
+        run: cargo xtask ci-online --retries 3

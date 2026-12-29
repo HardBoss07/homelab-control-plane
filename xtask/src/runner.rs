@@ -1,6 +1,8 @@
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
@@ -16,12 +18,6 @@ pub fn workspace_root() -> Result<PathBuf> {
 /// Runs a subprocess in `cwd` and fails if the exit status is non-zero.
 pub fn run_cmd(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
     run_cmd_with_offline(cwd, program, args, false)
-}
-
-/// Runs a subprocess with `CARGO_NET_OFFLINE=true` so Cargo never contacts
-/// the network.
-pub fn run_cmd_offline(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
-    run_cmd_with_offline(cwd, program, args, true)
 }
 
 fn run_cmd_with_offline(cwd: &Path, program: &str, args: &[&str], offline: bool) -> Result<()> {
@@ -58,26 +54,16 @@ pub fn run_script(cwd: &Path, script: &str, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Runs `cargo deny check`, or reports a skip when the subcommand is absent.
-pub fn check_dependencies(root: &Path) -> Result<()> {
-    check_dependencies_with_offline(root, false)
-}
-
-/// Runs the dependency policy check with Cargo networking disabled.
-pub fn check_dependencies_offline(root: &Path) -> Result<()> {
-    check_dependencies_with_offline(root, true)
-}
-
-fn check_dependencies_with_offline(root: &Path, offline: bool) -> Result<()> {
+/// Runs `cargo deny check`, skipping when absent unless `required` is true.
+pub fn check_dependencies(root: &Path, offline: bool, required: bool) -> Result<()> {
     if !cargo_subcommand_available("deny") {
+        if required {
+            bail!("cargo-deny is required but not installed");
+        }
         eprintln!("cargo-deny is not installed; skipping dependency policy check");
         return Ok(());
     }
-    if offline {
-        run_cmd_offline(root, "cargo", &["deny", "check"])
-    } else {
-        run_cmd(root, "cargo", &["deny", "check"])
-    }
+    run_cmd_with_offline(root, "cargo", &["deny", "check"], offline)
 }
 
 fn cargo_subcommand_available(subcommand: &str) -> bool {
@@ -85,6 +71,112 @@ fn cargo_subcommand_available(subcommand: &str) -> bool {
         .args([subcommand, "--version"])
         .output()
         .is_ok_and(|output| output.status.success())
+}
+
+/// Checks Rust formatting across the workspace without modifying files.
+pub fn check_fmt(root: &Path, offline: bool) -> Result<()> {
+    run_cmd_with_offline(root, "cargo", &["fmt", "--all", "--", "--check"], offline)
+}
+
+/// Checks shell script syntax under `scripts/` using `bash -n`.
+pub fn check_scripts(root: &Path) -> Result<()> {
+    let scripts_dir = root.join("scripts");
+    if !scripts_dir.is_dir() {
+        return Ok(());
+    }
+    let mut scripts = Vec::new();
+    collect_shell_scripts(&scripts_dir, &mut scripts)?;
+    scripts.sort();
+    for script in &scripts {
+        let status = Command::new("bash")
+            .arg("-n")
+            .arg(script)
+            .current_dir(root)
+            .status()
+            .with_context(|| format!("failed to spawn bash -n for {}", script.display()))?;
+        if !status.success() {
+            bail!(
+                "shell syntax check failed for {} with status {status}",
+                script.display()
+            );
+        }
+    }
+    println!("Shell syntax check passed ({} script(s)).", scripts.len());
+    Ok(())
+}
+
+fn collect_shell_scripts(dir: &Path, scripts: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in std::fs::read_dir(dir)
+        .with_context(|| format!("failed to read directory {}", dir.display()))?
+    {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            collect_shell_scripts(&path, scripts)?;
+        } else if file_type.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("sh")
+        {
+            scripts.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Runs Clippy across all workspace targets with warnings denied.
+pub fn run_clippy(root: &Path, offline: bool) -> Result<()> {
+    let args = [
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ];
+    run_cmd_with_offline(root, "cargo", &args, offline)
+}
+
+/// Runs all workspace unit, integration, and doc tests.
+pub fn run_workspace_tests(root: &Path, offline: bool) -> Result<()> {
+    run_cmd_with_offline(root, "cargo", &["test", "--locked", "--workspace"], offline)
+}
+
+/// Builds all workspace targets in release mode.
+pub fn run_release_build(root: &Path, offline: bool) -> Result<()> {
+    let args = ["build", "--locked", "--workspace", "--release"];
+    run_cmd_with_offline(root, "cargo", &args, offline)
+}
+
+/// Runs live read-only registry resolution tests with linear retry backoff.
+pub fn run_online_checks(root: &Path, retries: u64) -> Result<()> {
+    let attempts = retries.max(1);
+    let args = [
+        "test",
+        "--locked",
+        "-p",
+        "homelab-tests",
+        "--test",
+        "image_pinning",
+        "online_",
+        "--",
+        "--ignored",
+        "--test-threads=1",
+    ];
+    for attempt in 1..=attempts {
+        if attempts > 1 {
+            eprintln!("Online check attempt {attempt} of {attempts}");
+        }
+        match run_cmd(root, "cargo", &args) {
+            Ok(()) => return Ok(()),
+            Err(error) if attempt < attempts => {
+                let delay_secs = attempt.saturating_mul(15);
+                eprintln!("Online check failed ({error}); retrying in {delay_secs}s");
+                thread::sleep(Duration::from_secs(delay_secs));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// Formats Rust sources and normalizes CRLF line endings when `unix2dos` is installed.
