@@ -7,31 +7,156 @@
     <link rel="stylesheet" href="/css/tokens.css" />
     <link rel="stylesheet" href="/css/base.css" />
     <link rel="stylesheet" href="/css/components.css" />
-    <link rel="stylesheet" href="/css/wizard.css" />
     <link rel="stylesheet" href="/css/states.css" />
+    <link rel="stylesheet" href="/css/wizard.css" />
     <link rel="stylesheet" href="/css/responsive.css" />
   </head>
   <body>
     <header>
-      <h1>Homelab Control Plane</h1>
-      <nav class="tabs">
+      <div class="header-brand">
+        <button
+          class="nav-drawer-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="primary-nav"
+          aria-label="Toggle navigation menu"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 18 18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="M3 5h12M3 9h12M3 13h12"></path>
+          </svg>
+        </button>
+        <h1>Homelab Control Plane</h1>
+      </div>
+      <nav id="primary-nav" class="tabs" aria-label="Console sections">
+        <div class="nav-group">
+          <button
+            class="nav-trigger"
+            type="button"
+            aria-expanded="false"
+            aria-controls="menu-overview"
+          >
+            Overview
+            <svg
+              class="nav-chevron"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div id="menu-overview" class="nav-submenu hidden">
+            <button data-view="status" type="button">Status</button>
+            <button data-view="routes" type="button">Routes</button>
+          </div>
+        </div>
+        <div class="nav-group">
+          <button
+            class="nav-trigger"
+            type="button"
+            aria-expanded="false"
+            aria-controls="menu-workloads"
+          >
+            Workloads
+            <svg
+              class="nav-chevron"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div id="menu-workloads" class="nav-submenu hidden">
+            <button data-view="stacks" type="button">Stacks</button>
+            <button data-view="plan" type="button">Plan</button>
+            <div class="nav-divider" role="separator"></div>
+            <button data-view="rollback" type="button">Rollback</button>
+          </div>
+        </div>
+        <div class="nav-group">
+          <button
+            class="nav-trigger"
+            type="button"
+            aria-expanded="false"
+            aria-controls="menu-security"
+          >
+            Security
+            <svg
+              class="nav-chevron"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div id="menu-security" class="nav-submenu hidden">
+            <button data-view="secrets" type="button">Secrets</button>
+            <button data-view="backup" type="button">Backup</button>
+            <div class="nav-divider" role="separator"></div>
+            <button data-view="restore" type="button">Restore</button>
+          </div>
+        </div>
         <button data-view="onboarding" type="button">Onboarding</button>
-        <button data-view="stacks" type="button">Stacks</button>
-        <button data-view="secrets" type="button">Secrets</button>
-        <button data-view="doctor" type="button">Doctor</button>
-        <button data-view="plan" type="button">Plan</button>
-        <button data-view="backup" type="button">Backup</button>
-        <button data-view="routes" type="button">Routes</button>
-        <button data-view="logs" type="button">Logs</button>
-        <button data-view="rollback" type="button">Rollback</button>
-        <button data-view="restore" type="button">Restore</button>
-        <button data-view="journal" type="button">Journal</button>
-        <button data-view="status" type="button">Status</button>
+        <div class="nav-group">
+          <button
+            class="nav-trigger"
+            type="button"
+            aria-expanded="false"
+            aria-controls="menu-diagnostics"
+          >
+            Diagnostics
+            <svg
+              class="nav-chevron"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div id="menu-diagnostics" class="nav-submenu hidden">
+            <button data-view="doctor" type="button">Doctor</button>
+            <button data-view="logs" type="button">Logs</button>
+            <button data-view="journal" type="button">Journal</button>
+          </div>
+        </div>
       </nav>
       <div class="header-tools">
         <div class="session">
           <span id="auth-status" class="muted hidden" role="status"></span>
-          <button id="auth-signout" class="hidden" type="button">Sign Out</button>
+          <button id="auth-signout" class="secondary hidden" type="button">Sign Out</button>
           <label id="auth-token-label" for="auth-token" class="inline"
             >API token</label
           >
@@ -610,6 +735,7 @@
     <script nonce="__CSP_NONCE__" src="/js/core/api.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/core/dom-builders.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/core/dom.js"></script>
+    <script nonce="__CSP_NONCE__" src="/js/core/ui-polish.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/features/status-dot.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/core/helpers.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/core/ui-helpers.js"></script>

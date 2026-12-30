@@ -248,7 +248,10 @@
     if (refresher && window.hlCore.isAuthenticated()) refresher();
   }
 
-  for (const button of document.querySelectorAll("nav button")) {
+  // Only buttons that carry a data-view switch views. The nav trigger
+  // buttons in the grouped header are owned by the ui-polish layer, which
+  // wires their sub-menus; binding them here would call show(undefined).
+  for (const button of document.querySelectorAll("nav button[data-view]")) {
     button.addEventListener("click", () => show(button.dataset.view));
   }
 
