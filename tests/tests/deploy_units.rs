@@ -140,12 +140,20 @@ fn installer_is_valid_and_targets_expected_paths() -> Result<()> {
         script.contains("[ ! -e \"$ACME_FILE\" ] && [ ! -L \"$ACME_FILE\" ]"),
         "installer must not overwrite a dangling ACME symlink:\n{script}"
     );
-    assert!(
-        script.contains(
-            "find \"$ROOT\" -path \"$ACME_FILE\" -prune -o -exec chown -h homelab:homelab {} +"
-        ),
-        "installer ownership repair must skip an existing ACME file:\n{script}"
-    );
+    for needle in [
+        "DATA_DIR=\"${ROOT%/}/data\"",
+        "-path \"$ACME_FILE\" -prune -o",
+        "-path \"$DATA_DIR/*\"",
+        "! -path \"$DATA_DIR/core-ingress\"",
+        "! -path \"$DATA_DIR/core-ingress/letsencrypt\"",
+        "! -path \"$DATA_DIR/core-ingress/letsencrypt/*\"",
+        "-exec chown -h homelab:homelab {} +",
+    ] {
+        assert!(
+            script.contains(needle),
+            "installer ownership repair must skip app data and the existing ACME file ({needle}):\n{script}"
+        );
+    }
     assert!(
         !script.contains("chown -R homelab:homelab \"$ROOT\""),
         "installer must not recursively chown over live ACME state:\n{script}"

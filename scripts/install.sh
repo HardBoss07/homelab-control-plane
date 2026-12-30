@@ -179,8 +179,19 @@ done
 # repairs it later). Skipped when the file or a symlink already exists so
 # re-runs never touch live ACME state.
 ACME_FILE="${ROOT%/}/data/core-ingress/letsencrypt/acme.json"
-# Repair ownership under the root without touching an existing ACME file.
-run find "$ROOT" -path "$ACME_FILE" -prune -o -exec chown -h homelab:homelab {} +
+DATA_DIR="${ROOT%/}/data"
+# Repair ownership under the root without touching an existing ACME file or
+# live app data. Only data/core-ingress/letsencrypt may be traversed under
+# data/ so re-runs never overwrite app container ownership.
+run find "$ROOT" \
+  -path "$ACME_FILE" -prune -o \
+  \( \
+    -path "$DATA_DIR/*" \
+    ! -path "$DATA_DIR/core-ingress" \
+    ! -path "$DATA_DIR/core-ingress/letsencrypt" \
+    ! -path "$DATA_DIR/core-ingress/letsencrypt/*" \
+  \) -prune -o \
+  -exec chown -h homelab:homelab {} +
 if [ ! -e "$ACME_FILE" ] && [ ! -L "$ACME_FILE" ]; then
   run install -m 0600 -o homelab -g homelab /dev/null "$ACME_FILE"
 fi
