@@ -32,35 +32,67 @@
     entry.resolve(null);
   }
 
+  function conflictEventsUrl(error) {
+    if (!error || error.code !== CONFLICT_CODE || !error.active_job_id)
+      return null;
+    return (
+      EVENTS_PATH_PREFIX +
+      encodeURIComponent(error.active_job_id) +
+      EVENTS_PATH_SUFFIX
+    );
+  }
+
+  async function resolveEventsUrl(hl, body) {
+    try {
+      const value = await hl.api(APPLY_PATH, {
+        method: "POST",
+        body: JSON.stringify(body || {}),
+      });
+      if (
+        !value ||
+        typeof value.events_url !== "string" ||
+        value.events_url === ""
+      ) {
+        throw new Error("apply response is missing events_url");
+      }
+      return value.events_url;
+    } catch (error) {
+      // A 409 carries the active job id: follow the in-flight job
+      // instead of treating the conflict as a hard failure.
+      const conflictUrl = conflictEventsUrl(error);
+      if (conflictUrl) return conflictUrl;
+      throw error;
+    }
+  }
+
   // Posts one apply request and follows the job to a terminal event.
   // onStatus(text) renders one live line per queued or running frame.
   // Resolves with the terminal outcome object, with a dropped outcome
   // when the stream gives up, or with null when stop() tore it down.
   async function run(hl, onStatus, body) {
     stop();
-    let eventsUrl = null;
-    try {
-      const value = await hl.api(APPLY_PATH, {
-        method: "POST",
-        body: JSON.stringify(body || {}),
-      });
-      if (!value || typeof value.events_url !== "string" || value.events_url === "") {
-        throw new Error("apply response is missing events_url");
-      }
-      eventsUrl = value.events_url;
-    } catch (error) {
-      // A 409 carries the active job id: follow the in-flight job
-      // instead of treating the conflict as a hard failure.
-      if (error && error.code === CONFLICT_CODE && error.active_job_id) {
-        eventsUrl =
-          EVENTS_PATH_PREFIX +
-          encodeURIComponent(error.active_job_id) +
-          EVENTS_PATH_SUFFIX;
-      } else {
-        throw error;
-      }
-    }
+    const eventsUrl = await resolveEventsUrl(hl, body);
     return await follow(eventsUrl, onStatus);
+  }
+
+  function parseEvent(event) {
+    try {
+      return JSON.parse(event.data);
+    } catch {
+      return null;
+    }
+  }
+
+  function terminalOutcome(event, data) {
+    if (event.type === "completed")
+      return { outcome: "completed", result: data.result || {} };
+    if (event.type === "failed")
+      return {
+        outcome: "failed",
+        error: data.error || data.detail || "apply job failed",
+        result: data.result || null,
+      };
+    return null;
   }
 
   // Opens the EventSource and settles the promise on the first terminal
@@ -83,25 +115,16 @@
 
       const handle = (event) => {
         if (finished) return;
-        let data;
-        try {
-          data = JSON.parse(event.data);
-        } catch (error) {
+        const data = parseEvent(event);
+        if (data === null) return;
+        drops = 0;
+        const terminal = terminalOutcome(event, data);
+        if (terminal) {
+          finish(terminal);
           return;
         }
-        drops = 0;
-        if (event.type === "completed") {
-          finish({ outcome: "completed", result: data.result || {} });
-        } else if (event.type === "failed") {
-          finish({
-            outcome: "failed",
-            error: data.error || data.detail || "apply job failed",
-            result: data.result || null,
-          });
-        } else {
-          // queued and running frames carry the journal detail line.
-          onStatus(data.detail || data.status);
-        }
+        // queued and running frames carry the journal detail line.
+        onStatus(data.detail || data.status);
       };
 
       source.addEventListener("queued", handle);

@@ -1,7 +1,7 @@
 // Logs panel entry: wires the stream and stop buttons around the SSE reader
 // and hands snapshot rendering, the service dropdown, preset chips, auto
-// refresh, and clipboard copy to logs-panel.js. The stream cleanup guard
-// keeps an earlier stream from clobbering a newer one's state.
+// refresh, and clipboard copy to features/logs-panel.js. The stream cleanup
+// guard keeps an earlier stream from clobbering a newer one's state.
 
 (function () {
   const LOGS_INITIAL_TEXT = "No log lines loaded.";
@@ -9,6 +9,70 @@
   const SERVICE_UNAVAILABLE_TEXT = "Service list unavailable.";
   const SSE_DATA_PREFIX = "data:";
   const SSE_EVENT_SEPARATOR = "\n\n";
+
+  function sseEventData(part) {
+    return part
+      .split("\n")
+      .filter((line) => line.startsWith(SSE_DATA_PREFIX))
+      .map((line) => line.slice(SSE_DATA_PREFIX.length).replace(/^ /, ""))
+      .join("\n");
+  }
+
+  function appendOutput(output, text) {
+    if (
+      output.textContent === LOGS_INITIAL_TEXT ||
+      output.textContent === LOGS_EMPTY_TEXT ||
+      output.textContent === SERVICE_UNAVAILABLE_TEXT
+    ) {
+      output.textContent = text;
+    } else {
+      output.textContent += "\n" + text;
+    }
+    output.scrollTop = output.scrollHeight;
+  }
+
+  function streamFailure() {
+    const failure = new Error("Cloudflare Access session expired.");
+    failure.code = "cloudflare_access_required";
+    failure.title = "Cloudflare Access session expired";
+    failure.remediation =
+      "Reload the page to re-authenticate through Cloudflare Access.";
+    return failure;
+  }
+
+  async function consumeStream(response, output, controller) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const cancelReader = () => {
+      reader.cancel().catch(() => {});
+    };
+    controller.signal.addEventListener("abort", cancelReader, { once: true });
+    let buffer = "";
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const events = buffer.split(SSE_EVENT_SEPARATOR);
+        buffer = events.pop() || "";
+        for (const part of events) {
+          const data = sseEventData(part);
+          if (data) appendOutput(output, data);
+        }
+      }
+    } finally {
+      controller.signal.removeEventListener("abort", cancelReader);
+    }
+    return controller;
+  }
+
+  function setStreamState(stateLine, hl, state, text) {
+    stateLine.replaceChildren(
+      hl.statusDot(state),
+      document.createTextNode(text),
+    );
+    stateLine.className = state === "warn" ? "warn" : "muted";
+  }
 
   window.hlLogs = function (hl) {
     hl = hl || window.hlCore;
@@ -51,16 +115,12 @@
         return;
       }
       if (streamController) streamController.abort();
-      const controller = new AbortController();
+      let controller = new AbortController();
       streamController = controller;
       panel.pauseAuto();
       hl.setBusy(streamButton, true);
       stopButton.disabled = false;
-      stateLine.replaceChildren(
-        hl.statusDot("warn"),
-        document.createTextNode("Streaming from the daemon..."),
-      );
-      stateLine.className = "warn";
+      setStreamState(stateLine, hl, "warn", "Streaming from the daemon...");
       try {
         const response = await fetch("/api/logs/stream?" + panel.query(), {
           // The hardened session cookie authenticates the stream, so the
@@ -69,43 +129,17 @@
           redirect: "manual",
           signal: controller.signal,
         });
-        if (response.type === "opaqueredirect") {
-          const failure = new Error("Cloudflare Access session expired.");
-          failure.code = "cloudflare_access_required";
-          failure.title = "Cloudflare Access session expired";
-          failure.remediation =
-            "Reload the page to re-authenticate through Cloudflare Access.";
-          throw failure;
-        }
+        if (response.type === "opaqueredirect") throw streamFailure();
         if (!response.ok)
           throw new Error(response.status + " " + response.statusText);
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        while (true) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          buffer += decoder.decode(chunk.value, { stream: true });
-          const events = buffer.split(SSE_EVENT_SEPARATOR);
-          buffer = events.pop() || "";
-          for (const part of events) {
-            const data = part
-              .split("\n")
-              .filter((line) => line.startsWith(SSE_DATA_PREFIX))
-              .map((line) =>
-                line.slice(SSE_DATA_PREFIX.length).replace(/^ /, ""),
-              )
-              .join("\n");
-            if (!data) continue;
-            if (
-              output.textContent === LOGS_INITIAL_TEXT ||
-              output.textContent === LOGS_EMPTY_TEXT ||
-              output.textContent === SERVICE_UNAVAILABLE_TEXT
-            )
-              output.textContent = data;
-            else output.textContent += "\n" + data;
-            output.scrollTop = output.scrollHeight;
-          }
+        const activeController = await consumeStream(
+          response,
+          output,
+          controller,
+        );
+        if (streamController === controller) {
+          controller = activeController;
+          streamController = activeController;
         }
         hl.notify("Log stream ended.", true);
       } catch (error) {
@@ -116,11 +150,7 @@
         if (streamController === controller) {
           hl.setBusy(streamButton, false);
           stopButton.disabled = true;
-          stateLine.replaceChildren(
-            hl.statusDot("idle"),
-            document.createTextNode("Stream idle."),
-          );
-          stateLine.className = "muted";
+          setStreamState(stateLine, hl, "idle", "Stream idle.");
         }
         if (streamController === controller) streamController = null;
         // Auto refresh resumes only when no newer stream holds the slot.
