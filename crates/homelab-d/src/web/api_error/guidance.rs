@@ -1,5 +1,4 @@
-//! Title and remediation guidance for the structured error schema, plus
-//! the redaction helper that keeps opaque identifiers out of `detail`.
+//! Title and remediation guidance for the structured error schema.
 
 use axum::http::StatusCode;
 
@@ -19,6 +18,14 @@ pub(super) fn guidance(code: &str, status: StatusCode) -> (&'static str, &'stati
         "missing_credential" => (
             "Missing credential",
             "Store the credential in the vault with `hl-cli secret set`, then retry.",
+        ),
+        "key_exists" => (
+            "Secret key already exists",
+            "The value was not overwritten; use rotate for daemon-generated secrets.",
+        ),
+        "key_not_found" => (
+            "Secret key not found",
+            "Store the secret with set before rotating it.",
         ),
         "wizard_session_active" => (
             "Wizard session active",
@@ -78,30 +85,4 @@ pub(super) fn guidance(code: &str, status: StatusCode) -> (&'static str, &'stati
             _ => ("Request failed", "Read the detail message, then retry."),
         },
     }
-}
-
-/// Replaces runs of 32 or more hex characters with a marker so `detail`
-/// never echoes session ids, bearer tokens, or key material.
-pub(super) fn redact_opaque_ids(message: &str) -> String {
-    let mut out = String::with_capacity(message.len());
-    let mut run = String::new();
-    for ch in message.chars() {
-        if ch.is_ascii_hexdigit() {
-            run.push(ch);
-        } else {
-            flush_run(&mut run, &mut out);
-            out.push(ch);
-        }
-    }
-    flush_run(&mut run, &mut out);
-    out
-}
-
-fn flush_run(run: &mut String, out: &mut String) {
-    if run.len() >= 32 {
-        out.push_str("<redacted>");
-    } else {
-        out.push_str(run);
-    }
-    run.clear();
 }

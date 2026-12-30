@@ -4,18 +4,22 @@
 //! `{ "error", "code", "field", "title", "detail", "remediation" }`.
 //! `error`, `code`, and `field` keep their exact original values so the
 //! console tests and UI keep working; `title`, `detail`, and `remediation`
-//! are additive fields derived from the stable code.
+//! are additive fields derived from the stable code. Both message fields
+//! use the same redaction helper, and every 5xx response emits one
+//! redacted server-side error log.
 
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-use crate::error::DaemonError;
+use super::request_log;
+use guidance::guidance;
+use redaction::redact_sensitive;
 
 mod guidance;
-
-use guidance::{guidance, redact_opaque_ids};
+mod mapping;
+mod redaction;
 
 /// Error body returned to the console with a stable JSON shape:
 /// `{ "error", "code", "field", "title", "detail", "remediation" }`.
@@ -112,108 +116,67 @@ pub(super) fn status_code(status: StatusCode) -> &'static str {
     }
 }
 
-impl From<DaemonError> for ApiError {
-    fn from(error: DaemonError) -> Self {
-        match error {
-            DaemonError::UnknownStack(detail) => Self::structured(
-                StatusCode::NOT_FOUND,
-                "unknown_stack",
-                Some("stack"),
-                detail,
-            ),
-            DaemonError::Core(hl_core::CoreError::Validation(detail)) => {
-                Self::structured(StatusCode::BAD_REQUEST, "validation_failed", None, detail)
-            }
-            DaemonError::Docker(error) => Self::from(error),
-            DaemonError::Secrets(error) => Self::from(error),
-            DaemonError::InvalidSignature => Self::structured(
-                StatusCode::UNAUTHORIZED,
-                "invalid_signature",
-                None,
-                error.to_string(),
-            ),
-            other => Self::new(StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
-        }
-    }
-}
-
-impl From<hl_ipc::StorageError> for ApiError {
-    fn from(error: hl_ipc::StorageError) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-    }
-}
-
-impl From<hl_wizard::WizardError> for ApiError {
-    fn from(error: hl_wizard::WizardError) -> Self {
-        Self::bad_request(error.to_string())
-    }
-}
-
-impl From<hl_secrets::SecretsError> for ApiError {
-    fn from(error: hl_secrets::SecretsError) -> Self {
-        match error {
-            hl_secrets::SecretsError::MissingKey(detail) => {
-                Self::structured(StatusCode::BAD_REQUEST, "missing_credential", None, detail)
-            }
-            other => Self::new(StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
-        }
-    }
-}
-
-impl From<hl_ingress::IngressError> for ApiError {
-    fn from(error: hl_ingress::IngressError) -> Self {
-        Self::bad_request(error.to_string())
-    }
-}
-
-impl From<hl_core::CoreError> for ApiError {
-    fn from(error: hl_core::CoreError) -> Self {
-        match error {
-            hl_core::CoreError::Validation(detail) => Self::validation("manifest", detail),
-            other => Self::new(StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
-        }
-    }
-}
-
-impl From<hl_docker::DockerError> for ApiError {
-    fn from(error: hl_docker::DockerError) -> Self {
-        match error {
-            hl_docker::DockerError::InvalidStack(detail) => Self::structured(
-                StatusCode::BAD_REQUEST,
-                "validation_failed",
-                Some("stack"),
-                detail,
-            ),
-            hl_docker::DockerError::BindMountRejected { raw_source, reason } => Self::structured(
-                StatusCode::BAD_REQUEST,
-                "validation_failed",
-                Some("volumes"),
-                format!("refusing bind mount source {raw_source}: {reason}"),
-            ),
-            other => Self::new(StatusCode::INTERNAL_SERVER_ERROR, other.to_string()),
-        }
-    }
-}
-
-impl From<hl_backup::BackupError> for ApiError {
-    fn from(error: hl_backup::BackupError) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
-    }
-}
-
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        let message = redact_sensitive(&self.message);
+        if self.status.is_server_error() {
+            log_server_error(self.status, self.code, &message);
+        }
         (
             self.status,
             Json(json!({
-                "error": self.message,
+                "error": &message,
                 "code": self.code,
                 "field": self.field,
                 "title": self.title,
-                "detail": redact_opaque_ids(&self.message),
+                "detail": &message,
                 "remediation": self.remediation,
             })),
         )
             .into_response()
     }
+}
+
+/// Emits one structured server-side error event for a 5xx response. The
+/// message is already redacted so secret material never reaches journald.
+fn log_server_error(status: StatusCode, error_code: &'static str, message: &str) {
+    if let Some(request_id) = request_log::current_request_id() {
+        tracing::error!(
+            status = status.as_u16(),
+            error_code = %error_code,
+            request_id = %request_id,
+            message = %message,
+            "api error response"
+        );
+    } else {
+        tracing::error!(
+            status = status.as_u16(),
+            error_code = %error_code,
+            message = %message,
+            "api error response"
+        );
+    }
+}
+
+/// Test-only hook exposing one structured error response for mapping and
+/// redaction assertions from the centralized integration tests.
+#[doc(hidden)]
+pub fn test_api_error_response(
+    status: StatusCode,
+    code: &'static str,
+    message: impl Into<String>,
+) -> Response {
+    ApiError::structured(status, code, None, message).into_response()
+}
+
+/// Test-only hook mapping one backup error through the real API conversion.
+#[doc(hidden)]
+pub fn test_backup_error_response(error: hl_backup::BackupError) -> Response {
+    ApiError::from(error).into_response()
+}
+
+/// Test-only hook mapping one wizard error through the real API conversion.
+#[doc(hidden)]
+pub fn test_wizard_error_response(error: hl_wizard::WizardError) -> Response {
+    ApiError::from(error).into_response()
 }
