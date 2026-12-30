@@ -29,6 +29,10 @@ pub const CORE_API_JS: &str = include_str!("ui/js/core/api.js");
 pub const CORE_DOM_BUILDERS_JS: &str = include_str!("ui/js/core/dom-builders.js");
 /// Core DOM half: toasts, error banners, confirmation dialog, and navigation.
 pub const CORE_DOM_JS: &str = include_str!("ui/js/core/dom.js");
+/// Standalone UI-only progressive enhancement layer: nav disclosure and
+/// sub-menus, tooltips, focus trapping, and overflow cues. Zero network and
+/// zero business logic. Loads after CORE_DOM_JS.
+pub const UI_POLISH_JS: &str = include_str!("ui/js/core/ui-polish.js");
 /// Functional status dot builder: one dot per health indicator, colored
 /// through the data-state hook in the state layer stylesheet.
 pub const STATUS_DOT_JS: &str = include_str!("ui/js/features/status-dot.js");
@@ -147,6 +151,7 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/js/core/api.js", JS, CORE_API_JS),
     entry("/js/core/dom-builders.js", JS, CORE_DOM_BUILDERS_JS),
     entry("/js/core/dom.js", JS, CORE_DOM_JS),
+    entry("/js/core/ui-polish.js", JS, UI_POLISH_JS),
     entry("/js/features/status-dot.js", JS, STATUS_DOT_JS),
     entry("/js/wizard/data.js", JS, WIZARD_DATA_JS),
     entry("/js/wizard/data-fields.js", JS, WIZARD_DATA_FIELDS_JS),
