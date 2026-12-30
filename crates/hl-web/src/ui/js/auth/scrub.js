@@ -1,9 +1,20 @@
 // Session-scoped DOM scrub: clears wizard, panel, output, select, and banner
-// state after sign out or session expiry. Sensitive input IDs stay in auth.js
-// beside the session flow.
+// state after sign out or session expiry. Sensitive input IDs stay in
+// auth/auth.js beside the session flow.
 
-window.hlAuthScrub = {
-  clear: function () {
+(function () {
+  window.hlAuthScrub = {
+    clear: function () {
+      clearWizardState();
+      clearOutputs();
+      clearContainers();
+      clearSelects();
+      for (const banner of document.querySelectorAll(".error-banner"))
+        banner.remove();
+    },
+  };
+
+  function clearWizardState() {
     const fields = document.getElementById("wizard-fields");
     if (fields) fields.replaceChildren();
     const debugJson = document.getElementById("wizard-debug-json");
@@ -14,6 +25,9 @@ window.hlAuthScrub = {
       const node = document.getElementById(id);
       if (node) node.textContent = "none";
     }
+  }
+
+  function clearOutputs() {
     for (const id of [
       "logs-output",
       "wizard-output",
@@ -33,6 +47,9 @@ window.hlAuthScrub = {
       const node = document.getElementById(id);
       if (node) node.textContent = "";
     }
+  }
+
+  function clearContainers() {
     for (const id of [
       "wizard-pending",
       "stacks-table",
@@ -46,6 +63,9 @@ window.hlAuthScrub = {
       const node = document.getElementById(id);
       if (node) node.replaceChildren();
     }
+  }
+
+  function clearSelects() {
     for (const id of [
       "log-stack",
       "apply-stack",
@@ -65,7 +85,5 @@ window.hlAuthScrub = {
         select.appendChild(latest);
       }
     }
-    for (const banner of document.querySelectorAll(".error-banner"))
-      banner.remove();
-  },
-};
+  }
+})();

@@ -17,6 +17,18 @@ window.hlAuthActivity = function (deps) {
     }
   }
 
+  function checkExpiry() {
+    expiryTimer = null;
+    if (!deps.isAuthenticated()) return;
+    const current = deps.getExpiresAt();
+    if (typeof current !== "number") return;
+    if (Date.now() >= current * 1000) {
+      deps.expired();
+      return;
+    }
+    schedule();
+  }
+
   function schedule() {
     stop();
     const expiresAt = deps.getExpiresAt();
@@ -26,17 +38,7 @@ window.hlAuthActivity = function (deps) {
       Math.max(remaining, 0) + 250,
       EXPIRY_CHECK_MAX_MS,
     );
-    expiryTimer = window.setTimeout(() => {
-      expiryTimer = null;
-      if (!deps.isAuthenticated()) return;
-      const current = deps.getExpiresAt();
-      if (typeof current !== "number") return;
-      if (Date.now() >= current * 1000) {
-        deps.expired();
-        return;
-      }
-      schedule();
-    }, delay);
+    expiryTimer = window.setTimeout(checkExpiry, delay);
   }
 
   function updateExpiry(expiresAt) {
@@ -57,6 +59,11 @@ window.hlAuthActivity = function (deps) {
     lastActivityPing = 0;
   }
 
+  function handleActivityResponse(value) {
+    if (value && value.authenticated === false) deps.expired();
+    else if (value && value.authenticated) updateExpiry(value.expires_at);
+  }
+
   // Local pointer and keyboard interactions count as user-initiated
   // activity. A throttled active session read slides the server window and
   // refreshes the displayed expiry, while passive polls stay non-sliding.
@@ -67,13 +74,7 @@ window.hlAuthActivity = function (deps) {
     lastActivityPing = now;
     deps
       .api(SESSION_PATH)
-      .then((value) => {
-        if (value && value.authenticated === false) {
-          deps.expired();
-        } else if (value && value.authenticated) {
-          updateExpiry(value.expires_at);
-        }
-      })
+      .then(handleActivityResponse)
       .catch((error) => {
         if (error && error.status === 401) deps.expired();
       });

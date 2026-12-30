@@ -19,7 +19,15 @@
 
   // Sign-out scrub list: only these inputs can hold session secrets.
   const SESSION_SENSITIVE_INPUT_IDS = [
-    "secret-set-value", "secret-set-key", "secret-set-code", "secret-rotate-key", "secret-rotate-code", "backup-totp", "status-totp", "restore-code", "rollback-code",
+    "secret-set-value",
+    "secret-set-key",
+    "secret-set-code",
+    "secret-rotate-key",
+    "secret-rotate-code",
+    "backup-totp",
+    "status-totp",
+    "restore-code",
+    "rollback-code",
   ];
 
   const tokenLabel = document.getElementById("auth-token-label");
@@ -92,12 +100,16 @@
     signOutButton.classList.add("hidden");
   }
 
-  function clearSessionScopedDom() {
-    // Scrub the secret inputs before the panel cache reset below.
+  function clearSensitiveInputs() {
     for (const id of SESSION_SENSITIVE_INPUT_IDS) {
       const input = document.getElementById(id);
       if (input) input.value = "";
     }
+  }
+
+  function clearSessionScopedDom() {
+    // Scrub the secret inputs before the panel cache reset below.
+    clearSensitiveInputs();
     if (window.hlSecrets && typeof window.hlSecrets.clear === "function")
       window.hlSecrets.clear();
     window.hlAuthScrub.clear();
@@ -142,35 +154,37 @@
     );
   }
 
+  function notifyLogoutResult(result) {
+    if (result && result.revoked === true)
+      hl.notify("Signed out. The server-side session was revoked.", true);
+    else
+      hl.notify("Signed out locally. No active server session remained.", true);
+  }
+
+  function reportLogoutFailure(error) {
+    if (error && error.status === 401) {
+      hl.notify("Signed out locally. No active server session remained.", true);
+      return;
+    }
+    const summary =
+      error && error.status ? "HTTP " + error.status : "network error";
+    hl.notify(
+      "Local view state cleared, but server-side session revocation failed (" +
+        summary +
+        ").",
+      false,
+    );
+  }
+
   async function signOut() {
     // Drop in-flight responses so nothing renders after sign out.
     hl.invalidateRequests();
     stopSessionStreams();
     try {
       const result = await hl.api(LOGOUT_PATH, { method: "POST" });
-      if (result && result.revoked === true)
-        hl.notify("Signed out. The server-side session was revoked.", true);
-      else
-        hl.notify(
-          "Signed out locally. No active server session remained.",
-          true,
-        );
+      notifyLogoutResult(result);
     } catch (error) {
-      if (error && error.status === 401)
-        hl.notify(
-          "Signed out locally. No active server session remained.",
-          true,
-        );
-      else {
-        const summary =
-          error && error.status ? "HTTP " + error.status : "network error";
-        hl.notify(
-          "Local view state cleared, but server-side session revocation failed (" +
-            summary +
-            ").",
-          false,
-        );
-      }
+      reportLogoutFailure(error);
     } finally {
       renderSignedOut();
       clearSessionScopedDom();
@@ -206,7 +220,7 @@
       } else {
         renderSignedOut();
       }
-    } catch (error) {
+    } catch {
       // A 401 is the normal signed-out state. Any other failure falls back
       // to the sign-in form so the operator can retry.
       renderSignedOut();
