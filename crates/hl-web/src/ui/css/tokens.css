@@ -1,50 +1,108 @@
-/* Console design tokens: strict dark palette only. Typography, motion, and
-geometry tokens are declared once beside the palette. */
+/* Console design tokens: strict dark palette only, verified WCAG AA contrast.
+   Typography, motion, elevation, and z-index tokens are declared once. */
 
 :root {
   color-scheme: dark;
+
+  /* Core surfaces */
   --ds-bg-page: #060607;
   --ds-bg-surface: #1c1c1e;
   --ds-bg-surface-alt: #2c2c2e;
   --ds-bg-inset: #080809;
+  --ds-bg-popover: #222225;
+  --ds-bg-tooltip: #141417;
+  --ds-backdrop: rgba(0, 0, 0, 0.78);
+
+  /* Surface interaction shifts */
+  --ds-surface-hover: #363639;
+  --ds-surface-active: #242426;
+  --ds-inset-hover: #121215;
+  --ds-row-hover: rgba(255, 255, 255, 0.035);
+
+  /* Text hierarchy (verified >= 4.5:1 on surfaces and semantic tints) */
   --ds-text-primary: #f5f5f7;
-  --ds-text-secondary: #a1a1a6;
+  --ds-text-secondary: #adadb3;
+  --ds-text-remediation: #c7c7cc;
+  --ds-text-placeholder: #a1a1a6;
+  --ds-text-disabled: #98989f;
   --ds-text-inverse: #0e0e10;
-  /* Inset-well text stays bright because --ds-bg-inset is dark. Severity and
-  muted inset tokens keep every pair on --ds-bg-inset at WCAG AA or better. */
   --ds-text-inset: #f5f5f7;
-  --ds-success-inset: #2e9e5b;
-  --ds-warning-inset: #d99a1b;
-  --ds-danger-inset: #ff6b6b;
-  --ds-text-secondary-inset: #a1a1a6;
-  --ds-accent-primary: #34c759;
-  --ds-accent-secondary: #0071e3;
-  --ds-accent-highlight: #ff9f0a;
-  --ds-border: #3a3a3c;
-  --ds-success: #2e9e5b;
-  --ds-warning: #d99a1b;
-  /* Danger text and filled danger buttons carry explicit WCAG AA pairs.
-  Filled danger buttons use dark ink on the bright danger fill. */
-  --ds-danger: #ff6b6b;
+  --ds-text-secondary-inset: #adadb3;
+
+  /* Semantic colors (verified >= 4.5:1 on #2c2c2e and semantic tints) */
+  --ds-success: #3ec473;
+  --ds-success-inset: #3ec473;
+  --ds-warning: #e3a82b;
+  --ds-warning-inset: #e3a82b;
+  --ds-danger: #ff8080;
+  --ds-danger-inset: #ff8080;
+  --ds-danger-hover: #ff9999;
+  --ds-danger-active: #ff6666;
   --ds-on-danger: #0e0e10;
+  --ds-info-text: #5cb8ff;
+
+  /* Muted semantic surface tints (<= 12% over dark surfaces) */
+  --ds-tint-ok: rgba(62, 196, 115, 0.11);
+  --ds-tint-warn: rgba(227, 168, 43, 0.11);
+  --ds-tint-error: rgba(255, 128, 128, 0.11);
+  --ds-tint-info: rgba(77, 163, 255, 0.11);
+
+  /* Accents & focus */
+  --ds-accent-primary: #34c759;
+  --ds-accent-secondary: #0066cc;
+  --ds-accent-secondary-hover: #0071e3;
+  --ds-accent-secondary-active: #005bb5;
+  --ds-accent-highlight: #ff9f0a;
   --ds-on-accent: #0e0e10;
   --ds-on-secondary: #ffffff;
+  --ds-focus-ring: #4da3ff;
+
+  /* Borders: decorative hairlines vs >= 3:1 interactive control boundaries */
+  --ds-border: #3a3a3c;
+  --ds-border-control: #787880;
+  --ds-border-popover: #6c6c72;
+
+  /* Skeleton shimmer */
+  --ds-skeleton-base: #262629;
+  --ds-skeleton-highlight: #353539;
+
+  /* Elevation & shadows */
   --ds-comp-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  --ds-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --ds-shadow-tooltip: 0 8px 20px rgba(0, 0, 0, 0.6);
+  --ds-shadow-edge: rgba(0, 0, 0, 0.7);
+
+  /* Typography */
   --ds-font-display:
     -apple-system, "Inter", "Plus Jakarta Sans", "SF Pro Display", sans-serif;
   --ds-font-body:
     -apple-system, "Inter", "Plus Jakarta Sans", "SF Pro Text", sans-serif;
   --ds-font-mono: "SF Mono", "IBM Plex Mono", monospace;
+
+  /* Motion */
   --ds-transition-fast: 160ms;
   --ds-transition:
     background-color var(--ds-transition-fast) ease,
     border-color var(--ds-transition-fast) ease,
+    color var(--ds-transition-fast) ease,
+    opacity var(--ds-transition-fast) ease,
+    transform var(--ds-transition-fast) ease,
     box-shadow var(--ds-transition-fast) ease,
     border-radius var(--ds-transition-fast) ease;
+
+  /* Geometry */
   --ds-card-radius: 18px;
   --ds-comp-radius: 12px;
   --ds-badge-radius: 8px;
   --ds-input-radius: 10px;
   --ds-tab-radius: 10px;
-  --ds-focus-offset: 1px;
+  --ds-focus-offset: 2px;
+
+  /* Strict z-index scale */
+  --ds-z-header: 30;
+  --ds-z-submenu: 50;
+  --ds-z-drawer: 60;
+  --ds-z-tooltip: 80;
+  --ds-z-modal: 100;
+  --ds-z-toast: 120;
 }

@@ -1,37 +1,260 @@
-/* Console state layer: hover, pressed, and data-state hooks mapped to the
-bento-apple tokens. Loads after css/components.css, so these rules win
-over the base and component layers without touching either. Hover lifts a
-control with the component shadow; pressing removes the shadow so the
-control reads as pushed down; focus-visible keeps the 2px accent ring
-declared in css/base.css. data-state carries the on/off contract for nav
-tabs and alert banners, and colors the functional status dots that mark
-every health indicator. */
+/* Console state layer: unified resting, hover, active/pressed, focus-visible,
+   selected, open, disabled, and busy states, plus data-state health dots.
+   Loads after css/components.css. */
 
-button:not(:disabled):hover {
+@keyframes ds-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Primary button states */
+button:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-accent-secondary-hover);
+  border-color: var(--ds-accent-secondary-hover);
   box-shadow: var(--ds-comp-shadow);
 }
 
-button:not(:disabled):active {
+button:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-accent-secondary-active);
+  border-color: var(--ds-accent-secondary-active);
+  box-shadow: none;
+  transform: translateY(1px);
+}
+
+/* Secondary button states */
+button.secondary:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-surface-hover);
+  border-color: var(--ds-text-secondary);
+}
+
+button.secondary:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-surface-active);
+}
+
+/* Danger button states */
+button.danger:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-danger-hover);
+  border-color: var(--ds-danger-hover);
+}
+
+button.danger:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-danger-active);
+  border-color: var(--ds-danger-active);
+}
+
+/* Toast dismiss & mobile drawer toggle (prevent primary-blue hover/active bleed) */
+.toast-dismiss:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-surface-hover);
+  color: var(--ds-text-primary);
+  border-color: transparent;
   box-shadow: none;
 }
 
-nav button[data-state="on"] {
+.toast-dismiss:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-surface-active);
+  box-shadow: none;
+  transform: none;
+}
+
+.nav-drawer-toggle:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-surface-hover);
+  border-color: var(--ds-text-secondary);
+  box-shadow: var(--ds-comp-shadow);
+}
+
+.nav-drawer-toggle:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-surface-active);
+  border-color: var(--ds-border-control);
+  box-shadow: none;
+}
+
+/* Disabled vs Busy distinction (AA-readable disabled state without opacity stacking) */
+button:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: var(--ds-bg-inset);
+  border-color: var(--ds-border);
+  color: var(--ds-text-disabled);
+  box-shadow: none;
+}
+
+button.busy,
+button[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+button.busy::before,
+button[aria-busy="true"]::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: ds-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+/* Nav triggers & sub-menu items */
+.nav-trigger:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
+nav button:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-surface-hover);
+  border-color: var(--ds-text-secondary);
+}
+
+.nav-trigger:not(:disabled):not(.busy):not([aria-busy="true"]):active,
+nav button:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-surface-active);
+  border-color: var(--ds-border-control);
+  box-shadow: none;
+  transform: none;
+}
+
+.nav-trigger[data-active-group="true"]:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
+nav button.active:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
+nav button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-accent-secondary-hover);
+  border-color: var(--ds-accent-secondary-hover);
+}
+
+.nav-trigger[data-active-group="true"]:not(:disabled):not(.busy):not([aria-busy="true"]):active,
+nav button.active:not(:disabled):not(.busy):not([aria-busy="true"]):active,
+nav button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-accent-secondary-active);
+  border-color: var(--ds-accent-secondary-active);
+  box-shadow: none;
+  transform: none;
+}
+
+.nav-submenu button:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-surface-hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.nav-submenu button:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-surface-active);
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.nav-submenu button[data-state="on"],
+.nav-submenu button.active {
+  background: var(--ds-tint-info);
+  border-color: var(--ds-focus-ring);
+  color: var(--ds-text-primary);
+}
+
+.nav-submenu button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
+.nav-submenu button.active:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-surface-hover);
+  border-color: var(--ds-focus-ring);
+  color: var(--ds-text-primary);
+  box-shadow: none;
+  transform: none;
+}
+
+.nav-submenu button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):active,
+.nav-submenu button.active:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-surface-active);
+  border-color: var(--ds-focus-ring);
+  color: var(--ds-text-primary);
+  box-shadow: none;
+  transform: none;
+}
+
+/* Disabled selected submenu items keep disabled tokens, not the selection tint */
+.nav-submenu button[data-state="on"]:disabled,
+.nav-submenu button.active:disabled {
+  background: var(--ds-bg-inset);
+  border-color: var(--ds-border);
+  color: var(--ds-text-disabled);
+}
+
+/* Form controls */
+input:not(:disabled):not([readonly]):hover,
+select:not(:disabled):hover,
+textarea:not(:disabled):not([readonly]):hover {
+  border-color: var(--ds-text-secondary);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: var(--ds-bg-inset);
+  border-color: var(--ds-border);
+  color: var(--ds-text-disabled);
+}
+
+input[readonly],
+textarea[readonly] {
+  background: var(--ds-bg-inset);
+  border-color: var(--ds-border);
+  color: var(--ds-text-secondary);
+}
+
+/* Chips (high specificity beats button:hover), table rows, cards, and raw-details summary */
+button.chip:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
+.chip:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-inset-hover);
+  border-color: var(--ds-focus-ring);
+  box-shadow: none;
+}
+
+button.chip:not(:disabled):not(.busy):not([aria-busy="true"]):active,
+.chip:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-bg-inset);
+  border-color: var(--ds-focus-ring);
+  box-shadow: none;
+  transform: none;
+}
+
+button.chip.active:not(:disabled),
+.chip.active:not(:disabled) {
   background: var(--ds-accent-secondary);
   border-color: var(--ds-accent-secondary);
   color: var(--ds-on-secondary);
 }
 
+button.chip.active:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
+.chip.active:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background: var(--ds-accent-secondary-hover);
+  border-color: var(--ds-accent-secondary-hover);
+}
 
-.error-banner {
-  transition: var(--ds-transition);
+button.chip.active:not(:disabled):not(.busy):not([aria-busy="true"]):active,
+.chip.active:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background: var(--ds-accent-secondary-active);
+  border-color: var(--ds-accent-secondary-active);
+}
+
+.data-table tbody tr {
+  transition: background-color var(--ds-transition-fast) ease;
+}
+
+.data-table tbody tr:hover {
+  background: var(--ds-row-hover);
+}
+
+.status-card:hover {
+  border-color: var(--ds-border-popover);
+}
+
+.raw-details summary:hover {
+  color: var(--ds-text-primary);
 }
 
 .error-banner[data-state="on"] {
   box-shadow: var(--ds-comp-shadow);
 }
 
-/* One functional dot per health indicator: the state rides in data-state,
-so a dot never decorates a surface that carries no state. */
+/* Functional status dots */
 .status-dot {
   display: inline-block;
   width: 8px;
@@ -40,6 +263,7 @@ so a dot never decorates a surface that carries no state. */
   margin-right: 6px;
   vertical-align: middle;
   background: var(--ds-text-secondary);
+  flex-shrink: 0;
 }
 
 .status-dot[data-state="ok"] {
@@ -52,4 +276,28 @@ so a dot never decorates a surface that carries no state. */
 
 .status-dot[data-state="error"] {
   background: var(--ds-danger);
+}
+
+.status-dot[data-state="info"] {
+  background: var(--ds-focus-ring);
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  button.busy::before,
+  button[aria-busy="true"]::before {
+    width: 8px;
+    height: 8px;
+    border: none;
+    background: currentColor;
+    animation: none;
+  }
 }

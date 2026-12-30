@@ -1,15 +1,46 @@
-/* Console component layer: tables, toasts, the confirmation modal, secret
-chips, status cards, badges, quick-range buttons, and the raw inspection
-panel. Loads after css/base.css so these rules override the base layer, and
-reads the same bento-apple tokens from css/tokens.css. */
+/* Console component layer: tables, toasts, confirmation modal, secret chips,
+   status cards, badges, quick-range buttons, scoped error panels, skeletons,
+   and unified custom tooltips. Loads after css/base.css. */
 
-/* Horizontal scroll wrapper for wide data tables. The container carries
-   the id; at 640px and 375px the table scrolls inside the wrapper instead
-   of overflowing the bento cell, and on desktop it never scrolls. */
+/* Horizontal scroll wrapper with scroll-aware edge-fade mask */
 .table-scroll {
+  position: relative;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  margin-top: 10px;
 }
+
+/* The #000 stops below are alpha-mask endpoints for the edge fade, not painted colors. */
+.table-scroll[data-overflow-right="true"],
+.volume-rows[data-overflow-right="true"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.table-scroll[data-overflow-left="true"],
+.volume-rows[data-overflow-left="true"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+
+.table-scroll[data-overflow-left="true"][data-overflow-right="true"],
+.volume-rows[data-overflow-left="true"][data-overflow-right="true"] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+
 .data-table {
   width: 100%;
   min-width: 720px;
@@ -17,9 +48,7 @@ reads the same bento-apple tokens from css/tokens.css. */
   font-size: 13px;
   margin-bottom: 8px;
 }
-/* Fixed-width digits keep telemetry, ports, timestamps, ids, and log
-   metadata aligned: every table, pre block, secret value, TOTP field, and
-   the status card row renders tabular numerals in the dark console. */
+
 .data-table,
 pre,
 .secret-value,
@@ -30,42 +59,61 @@ pre,
 #wizard-step {
   font-variant-numeric: tabular-nums;
 }
+
 .data-table th,
 .data-table td {
   text-align: left;
-  vertical-align: top;
-  padding: 8px 12px;
+  vertical-align: middle;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--ds-border);
 }
+
 .data-table th {
   color: var(--ds-text-secondary);
+  font-weight: 600;
+  font-size: 12px;
 }
+
 .data-table td {
   overflow-wrap: normal;
 }
+
+.wrap-anywhere,
 #view-stacks .data-table td:nth-child(3),
-#presets-table .data-table td:nth-child(2) { overflow-wrap: anywhere; }
+#presets-table .data-table td:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+/* .stack-actions lives on an inner <div> inside <td> so table-cell borders stay intact */
 .stack-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
 }
-/* Action buttons are compact icon touch targets with WCAG AA contrast in
-both the accent and danger fills. */
+
+.stack-actions .action-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--ds-border);
+  margin: 0 2px;
+}
+
 .stack-actions button {
   font-size: 13px;
   line-height: 1.2;
-  padding: 6px 8px;
+  padding: 7px 9px;
   min-height: 34px;
-  margin: 0 6px 4px 0;
+  min-width: 34px;
 }
-/* Icon glyphs inside lifecycle buttons: a fixed 16px box keeps the button
-compact while the mask inherits the button text color. The SVG files live
-under ui/assets/ and are served same-origin. */
+
 .stack-actions button svg,
 .stack-actions button .stack-icon {
   width: 16px;
   height: 16px;
   display: block;
 }
+
 .stack-icon {
   background-color: currentColor;
   -webkit-mask-position: center;
@@ -75,143 +123,326 @@ under ui/assets/ and are served same-origin. */
   -webkit-mask-size: contain;
   mask-size: contain;
 }
-.stack-icon-start { -webkit-mask-image: url("/assets/icon-start.svg"); mask-image: url("/assets/icon-start.svg"); }
-.stack-icon-stop { -webkit-mask-image: url("/assets/icon-stop.svg"); mask-image: url("/assets/icon-stop.svg"); }
-.stack-icon-restart { -webkit-mask-image: url("/assets/icon-restart.svg"); mask-image: url("/assets/icon-restart.svg"); }
-.stack-icon-update { -webkit-mask-image: url("/assets/icon-update.svg"); mask-image: url("/assets/icon-update.svg"); }
-.stack-icon-remove { -webkit-mask-image: url("/assets/icon-remove.svg"); mask-image: url("/assets/icon-remove.svg"); }
-.stack-actions button.danger {
-  background: var(--ds-danger);
-  border-color: var(--ds-danger);
-  color: var(--ds-on-danger);
+
+.stack-icon-start {
+  -webkit-mask-image: url("/assets/icon-start.svg");
+  mask-image: url("/assets/icon-start.svg");
 }
+.stack-icon-stop {
+  -webkit-mask-image: url("/assets/icon-stop.svg");
+  mask-image: url("/assets/icon-stop.svg");
+}
+.stack-icon-restart {
+  -webkit-mask-image: url("/assets/icon-restart.svg");
+  mask-image: url("/assets/icon-restart.svg");
+}
+.stack-icon-update {
+  -webkit-mask-image: url("/assets/icon-update.svg");
+  mask-image: url("/assets/icon-update.svg");
+}
+.stack-icon-remove {
+  -webkit-mask-image: url("/assets/icon-remove.svg");
+  mask-image: url("/assets/icon-remove.svg");
+}
+
+/* Stacked corner toast container */
 #toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: var(--ds-z-toast);
+  width: min(380px, calc(100vw - 32px));
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
-#toasts.hidden,
-#toasts:empty {
-  display: none;
-}
+
 .toast {
-  background: var(--ds-bg-surface-alt); border: 1px solid var(--ds-border);
-  border-radius: var(--ds-comp-radius); padding: 8px 10px;
-  font-size: 12px; transition: var(--ds-transition);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--ds-bg-popover);
+  border: 1px solid var(--ds-border-popover);
+  border-radius: var(--ds-comp-radius);
+  padding: 10px 12px;
+  font-size: 12px;
+  box-shadow: var(--ds-shadow-popover);
+  transition: var(--ds-transition);
   overflow-wrap: anywhere;
 }
-.toast-ok { border-color: var(--ds-success); }
-.toast-error { border-color: var(--ds-danger); }
-.error-banner {
-  background: var(--ds-bg-surface-alt);
-  border: 1px solid var(--ds-danger);
+
+.toast-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.toast-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.toast-dismiss {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  min-height: 24px;
+  min-width: 24px;
+  font-size: 13px;
+  line-height: 1;
+  background: transparent;
+  border-color: transparent;
+  color: var(--ds-text-secondary);
+}
+
+.toast-ok {
+  border-color: var(--ds-success);
+  background: linear-gradient(var(--ds-tint-ok), var(--ds-tint-ok)), var(--ds-bg-popover);
+}
+.toast-ok .toast-icon {
+  color: var(--ds-success);
+}
+
+.toast-warn {
+  border-color: var(--ds-warning);
+  background: linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)), var(--ds-bg-popover);
+}
+.toast-warn .toast-icon {
+  color: var(--ds-warning);
+}
+
+.toast-info {
+  border-color: var(--ds-focus-ring);
+  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-bg-popover);
+}
+.toast-info .toast-icon {
+  color: var(--ds-focus-ring);
+}
+
+.toast-error {
+  border-color: var(--ds-danger);
+  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-popover);
+}
+.toast-error .toast-icon {
+  color: var(--ds-danger);
+}
+
+/* Global & scoped error / warning banners */
+.error-banner,
+.warn-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   border-radius: var(--ds-comp-radius);
-  padding: 8px 10px;
+  padding: 10px 12px;
   font-size: 12px;
   margin-bottom: 10px;
 }
+
+.error-banner {
+  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-surface-alt);
+  border: 1px solid var(--ds-danger);
+}
+
+.warn-banner {
+  background: linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)), var(--ds-bg-surface-alt);
+  border: 1px solid var(--ds-warning);
+}
+
 .error-banner .banner-title {
   font-weight: 600;
   color: var(--ds-danger);
 }
-.error-banner .banner-detail { margin-top: 4px; }
-.error-banner .banner-remediation { margin-top: 4px; color: var(--ds-text-secondary); }
-.field-error { outline: 2px solid var(--ds-danger); }
-.modal-overlay {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75);
-  display: grid; place-items: center; z-index: 100;
+
+.warn-banner .banner-title {
+  font-weight: 600;
+  color: var(--ds-warning);
 }
-.modal-box {
-  background: var(--ds-bg-surface);
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-card-radius);
-  padding: 16px;
-  max-width: 420px;
+
+.banner-detail {
+  margin-top: 3px;
+}
+
+.banner-remediation {
+  margin-top: 4px;
+  color: var(--ds-text-remediation);
+}
+
+/* Scoped inline error panel inside a failed bento cell */
+.scoped-error {
   display: grid;
   gap: 8px;
-  box-shadow: var(--ds-comp-shadow);
+  padding: 12px;
+  border-radius: var(--ds-comp-radius);
+  border: 1px solid var(--ds-danger);
+  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-surface);
 }
+
+.scoped-error-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ds-danger);
+}
+
+.scoped-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.scoped-error-actions button {
+  min-height: 44px;
+}
+
+/* Inline form field validation */
+.field-error {
+  border-color: var(--ds-danger) !important;
+  outline: 2px solid var(--ds-danger);
+  outline-offset: 1px;
+}
+
+.field-error-msg {
+  color: var(--ds-danger);
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+/* Modal overlay */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--ds-backdrop);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: var(--ds-z-modal);
+}
+
+.modal-box {
+  background: var(--ds-bg-surface);
+  border: 1px solid var(--ds-border-popover);
+  border-radius: var(--ds-card-radius);
+  padding: 20px;
+  width: min(440px, 100%);
+  display: grid;
+  gap: 12px;
+  box-shadow: var(--ds-shadow-popover);
+}
+
+.modal-box h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: 15px;
+}
+
 .modal-box input {
   min-width: 0;
   width: 100%;
 }
-.warn { color: var(--ds-warning); }
-.secret-group h4 { font-size: 12px; margin: 10px 0 4px; color: var(--ds-text-secondary); }
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.warn {
+  color: var(--ds-warning);
+}
+
+.secret-group h4 {
+  font-size: 12px;
+  margin: 10px 0 6px;
+  color: var(--ds-text-secondary);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
+
 .chip {
   background: var(--ds-bg-inset);
   color: var(--ds-text-inset);
-  border: 1px solid var(--ds-border);
+  border: 1px solid var(--ds-border-control);
   border-radius: var(--ds-badge-radius);
-  padding: 4px 8px;
+  padding: 5px 10px;
   font-size: 12px;
   white-space: nowrap;
-  word-break: normal;
-  overflow-wrap: normal;
-  transition: var(--ds-transition);
 }
+
 .secret-value {
   font-family: var(--ds-font-mono);
   color: var(--ds-success-inset);
   letter-spacing: 1px;
 }
+
 #doctor-health {
   font-weight: 600;
 }
-/* Lower-contrast placeholder text so example values never look filled in. */
+
+/* Solid AA-compliant placeholder text */
 input::placeholder,
 textarea::placeholder {
-  color: var(--ds-text-secondary);
-  opacity: 0.75;
+  color: var(--ds-text-placeholder);
+  opacity: 1;
 }
-/* Visible required-field marker. */
-.req { color: var(--ds-danger); margin-left: 3px; font-weight: 600; }
-/* Busy state for buttons while an action is in flight. */
-button.busy {
-  opacity: 0.55;
-  cursor: progress;
+
+.req {
+  color: var(--ds-danger);
+  margin-left: 3px;
+  font-weight: 600;
 }
-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-/* Quick-range buttons for time-window pickers. */
+
+/* Quick-range buttons */
 .quick-range {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: flex-end;
 }
-.quick-range button { font-size: 11px; padding: 4px 8px; margin-right: 0; }
-/* Status summary cards with severity badges. */
+
+.quick-range button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+/* Status summary cards */
 .status-card {
   background: var(--ds-bg-surface-alt);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-comp-radius);
-  padding: 10px 12px;
+  padding: 12px 14px;
   display: grid;
-  gap: 6px;
+  gap: 8px;
+  align-content: start;
   transition: var(--ds-transition);
 }
+
 .status-card h4 {
-  margin: 0 0 4px;
+  margin: 0 0 2px;
   font-size: 12px;
   color: var(--ds-text-secondary);
 }
+
 .card-row {
   display: flex;
   gap: 8px;
-  align-items: flex-start;
+  align-items: center;
   font-size: 13px;
   min-width: 0;
 }
+
 .card-label {
   color: var(--ds-text-secondary);
-  flex: 0 0 140px;
+  flex: 0 0 130px;
   min-width: 0;
 }
+
 .card-value {
   color: var(--ds-text-primary);
   flex: 1 1 auto;
@@ -219,51 +450,181 @@ button:disabled {
   overflow-wrap: break-word;
   word-break: normal;
 }
+
+/* Severity badges: always pair icon or label with color */
 .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex: 0 0 auto;
   white-space: nowrap;
   border-radius: var(--ds-badge-radius);
   padding: 2px 8px;
   font-size: 11px;
+  font-weight: 500;
   border: 1px solid;
   background: var(--ds-bg-surface);
   transition: var(--ds-transition);
 }
-.badge-ok { color: var(--ds-success); border-color: var(--ds-success); }
-.badge-warn { color: var(--ds-warning); border-color: var(--ds-warning); }
-.badge-error { color: var(--ds-danger); border-color: var(--ds-danger); }
-/* Collapsible raw JSON inspection panel. */
+
+.badge-ok {
+  color: var(--ds-success);
+  border-color: var(--ds-success);
+  background: linear-gradient(var(--ds-tint-ok), var(--ds-tint-ok)), var(--ds-bg-surface);
+}
+
+.badge-warn {
+  color: var(--ds-warning);
+  border-color: var(--ds-warning);
+  background: linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)), var(--ds-bg-surface);
+}
+
+.badge-error {
+  color: var(--ds-danger);
+  border-color: var(--ds-danger);
+  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-surface);
+}
+
+.badge-info {
+  color: var(--ds-info-text);
+  border-color: var(--ds-focus-ring);
+  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-bg-surface);
+}
+
+/* Collapsible raw JSON inspection panel */
 .raw-details {
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-comp-radius);
-  padding: 8px 10px;
+  padding: 8px 12px;
   background: var(--ds-bg-surface-alt);
-  margin-top: 8px;
+  margin-top: 12px;
 }
+
 .raw-details summary {
   cursor: pointer;
   font-size: 12px;
   color: var(--ds-text-secondary);
+  transition: color var(--ds-transition-fast) ease;
 }
+
 .raw-details pre {
   margin-top: 8px;
 }
+
 .rule-cell {
   font-family: var(--ds-font-mono);
   word-break: break-all;
 }
+
 #stream-state {
   margin: 4px 0 8px;
 }
-/* Long secret lists and backup hooks clip with an ellipsis instead of
-stretching the row; the full text stays in the cell title attribute. */
-.data-table td.truncate { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Secrets rows align to the top so the TOTP helper note under one field
-does not push the neighbouring controls down. */
-#view-secrets .row { align-items: start; }
-/* Field selects shrink inside narrow bento cells instead of forcing the
-panel wider. */
-.field select { min-width: 0; max-width: 100%; }
-/* The stacks panel description carries long unbroken tokens such as header
-names and file paths; let them wrap instead of clipping at the cell edge. */
-#view-stacks p { overflow-wrap: anywhere; }
+
+.data-table td.truncate {
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.field select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#view-stacks p {
+  overflow-wrap: anywhere;
+}
+
+/* Empty-state utility box (text-first, zero illustrations) */
+.empty-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px dashed var(--ds-border);
+  border-radius: var(--ds-comp-radius);
+  background: var(--ds-bg-inset);
+  color: var(--ds-text-secondary);
+  font-size: 13px;
+}
+
+/* Skeleton shimmer placeholders */
+@keyframes ds-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--ds-skeleton-base) 25%,
+    var(--ds-skeleton-highlight) 50%,
+    var(--ds-skeleton-base) 75%
+  );
+  background-size: 200% 100%;
+  animation: ds-shimmer 1.6s infinite linear;
+}
+
+/* Unified custom tooltip surface */
+.ui-tooltip {
+  position: fixed;
+  z-index: var(--ds-z-tooltip);
+  max-width: 260px;
+  padding: 6px 10px;
+  background: var(--ds-bg-tooltip);
+  color: var(--ds-text-primary);
+  border: 1px solid var(--ds-border-popover);
+  border-radius: var(--ds-badge-radius);
+  box-shadow: var(--ds-shadow-tooltip);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
+.ui-tooltip-arrow {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(--ds-bg-tooltip);
+  border-left: 1px solid var(--ds-border-popover);
+  border-top: 1px solid var(--ds-border-popover);
+  transform: rotate(45deg);
+}
+
+.ui-tooltip[data-placement="top"] .ui-tooltip-arrow {
+  bottom: -5px;
+  transform: rotate(225deg);
+}
+
+.ui-tooltip[data-placement="bottom"] .ui-tooltip-arrow {
+  top: -5px;
+  transform: rotate(45deg);
+}
+
+/* Empty-container guards */
+#toasts:empty,
+#tls-notice:empty,
+#wizard-fields:empty,
+#secrets-list:empty,
+#routes-output:empty,
+.table-scroll:empty,
+.volume-rows:empty,
+.bento-grid:empty,
+pre:empty {
+  display: none !important;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  background: transparent;
+}
