@@ -113,16 +113,26 @@ nav button:not(:disabled):not(.busy):not([aria-busy="true"]):active {
   transform: none;
 }
 
-.nav-trigger[data-active-group="true"]:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
+.nav-trigger[data-active-group="true"]:not(:disabled):not(.busy):not(
+    [aria-busy="true"]
+  ):hover,
 nav button.active:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
-nav button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+nav
+  button[data-state="on"]:not(:disabled):not(.busy):not(
+    [aria-busy="true"]
+  ):hover {
   background: var(--ds-accent-secondary-hover);
   border-color: var(--ds-accent-secondary-hover);
 }
 
-.nav-trigger[data-active-group="true"]:not(:disabled):not(.busy):not([aria-busy="true"]):active,
+.nav-trigger[data-active-group="true"]:not(:disabled):not(.busy):not(
+    [aria-busy="true"]
+  ):active,
 nav button.active:not(:disabled):not(.busy):not([aria-busy="true"]):active,
-nav button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+nav
+  button[data-state="on"]:not(:disabled):not(.busy):not(
+    [aria-busy="true"]
+  ):active {
   background: var(--ds-accent-secondary-active);
   border-color: var(--ds-accent-secondary-active);
   box-shadow: none;
@@ -149,18 +159,30 @@ nav button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):ac
   color: var(--ds-text-primary);
 }
 
-.nav-submenu button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):hover,
-.nav-submenu button.active:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
-  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-surface-hover);
+.nav-submenu
+  button[data-state="on"]:not(:disabled):not(.busy):not(
+    [aria-busy="true"]
+  ):hover,
+.nav-submenu
+  button.active:not(:disabled):not(.busy):not([aria-busy="true"]):hover {
+  background:
+    linear-gradient(var(--ds-tint-info), var(--ds-tint-info)),
+    var(--ds-surface-hover);
   border-color: var(--ds-focus-ring);
   color: var(--ds-text-primary);
   box-shadow: none;
   transform: none;
 }
 
-.nav-submenu button[data-state="on"]:not(:disabled):not(.busy):not([aria-busy="true"]):active,
-.nav-submenu button.active:not(:disabled):not(.busy):not([aria-busy="true"]):active {
-  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-surface-active);
+.nav-submenu
+  button[data-state="on"]:not(:disabled):not(.busy):not(
+    [aria-busy="true"]
+  ):active,
+.nav-submenu
+  button.active:not(:disabled):not(.busy):not([aria-busy="true"]):active {
+  background:
+    linear-gradient(var(--ds-tint-info), var(--ds-tint-info)),
+    var(--ds-surface-active);
   border-color: var(--ds-focus-ring);
   color: var(--ds-text-primary);
   box-shadow: none;

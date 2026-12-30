@@ -13,7 +13,11 @@
 /* The #000 stops below are alpha-mask endpoints for the edge fade, not painted colors. */
 .table-scroll[data-overflow-right="true"],
 .volume-rows[data-overflow-right="true"] {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - 24px),
+    transparent
+  );
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 
@@ -196,7 +200,8 @@ pre,
 
 .toast-ok {
   border-color: var(--ds-success);
-  background: linear-gradient(var(--ds-tint-ok), var(--ds-tint-ok)), var(--ds-bg-popover);
+  background:
+    linear-gradient(var(--ds-tint-ok), var(--ds-tint-ok)), var(--ds-bg-popover);
 }
 .toast-ok .toast-icon {
   color: var(--ds-success);
@@ -204,7 +209,9 @@ pre,
 
 .toast-warn {
   border-color: var(--ds-warning);
-  background: linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)), var(--ds-bg-popover);
+  background:
+    linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)),
+    var(--ds-bg-popover);
 }
 .toast-warn .toast-icon {
   color: var(--ds-warning);
@@ -212,7 +219,9 @@ pre,
 
 .toast-info {
   border-color: var(--ds-focus-ring);
-  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-bg-popover);
+  background:
+    linear-gradient(var(--ds-tint-info), var(--ds-tint-info)),
+    var(--ds-bg-popover);
 }
 .toast-info .toast-icon {
   color: var(--ds-focus-ring);
@@ -220,7 +229,9 @@ pre,
 
 .toast-error {
   border-color: var(--ds-danger);
-  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-popover);
+  background:
+    linear-gradient(var(--ds-tint-error), var(--ds-tint-error)),
+    var(--ds-bg-popover);
 }
 .toast-error .toast-icon {
   color: var(--ds-danger);
@@ -239,12 +250,16 @@ pre,
 }
 
 .error-banner {
-  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-surface-alt);
+  background:
+    linear-gradient(var(--ds-tint-error), var(--ds-tint-error)),
+    var(--ds-bg-surface-alt);
   border: 1px solid var(--ds-danger);
 }
 
 .warn-banner {
-  background: linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)), var(--ds-bg-surface-alt);
+  background:
+    linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)),
+    var(--ds-bg-surface-alt);
   border: 1px solid var(--ds-warning);
 }
 
@@ -274,7 +289,9 @@ pre,
   padding: 12px;
   border-radius: var(--ds-comp-radius);
   border: 1px solid var(--ds-danger);
-  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-surface);
+  background:
+    linear-gradient(var(--ds-tint-error), var(--ds-tint-error)),
+    var(--ds-bg-surface);
 }
 
 .scoped-error-head {
@@ -470,25 +487,32 @@ textarea::placeholder {
 .badge-ok {
   color: var(--ds-success);
   border-color: var(--ds-success);
-  background: linear-gradient(var(--ds-tint-ok), var(--ds-tint-ok)), var(--ds-bg-surface);
+  background:
+    linear-gradient(var(--ds-tint-ok), var(--ds-tint-ok)), var(--ds-bg-surface);
 }
 
 .badge-warn {
   color: var(--ds-warning);
   border-color: var(--ds-warning);
-  background: linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)), var(--ds-bg-surface);
+  background:
+    linear-gradient(var(--ds-tint-warn), var(--ds-tint-warn)),
+    var(--ds-bg-surface);
 }
 
 .badge-error {
   color: var(--ds-danger);
   border-color: var(--ds-danger);
-  background: linear-gradient(var(--ds-tint-error), var(--ds-tint-error)), var(--ds-bg-surface);
+  background:
+    linear-gradient(var(--ds-tint-error), var(--ds-tint-error)),
+    var(--ds-bg-surface);
 }
 
 .badge-info {
   color: var(--ds-info-text);
   border-color: var(--ds-focus-ring);
-  background: linear-gradient(var(--ds-tint-info), var(--ds-tint-info)), var(--ds-bg-surface);
+  background:
+    linear-gradient(var(--ds-tint-info), var(--ds-tint-info)),
+    var(--ds-bg-surface);
 }
 
 /* Collapsible raw JSON inspection panel */

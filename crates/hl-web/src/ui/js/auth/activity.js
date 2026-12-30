@@ -34,10 +34,7 @@ window.hlAuthActivity = function (deps) {
     const expiresAt = deps.getExpiresAt();
     if (!deps.isAuthenticated() || typeof expiresAt !== "number") return;
     const remaining = expiresAt * 1000 - Date.now();
-    const delay = Math.min(
-      Math.max(remaining, 0) + 250,
-      EXPIRY_CHECK_MAX_MS,
-    );
+    const delay = Math.min(Math.max(remaining, 0) + 250, EXPIRY_CHECK_MAX_MS);
     expiryTimer = window.setTimeout(checkExpiry, delay);
   }
 

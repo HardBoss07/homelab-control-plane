@@ -31,14 +31,18 @@
     }
 
     function closeAllSubmenus(restoreFocusTo) {
-      nav.querySelectorAll(".nav-trigger[aria-expanded='true']").forEach((btn) => {
-        btn.setAttribute("aria-expanded", "false");
-        const menuId = btn.getAttribute("aria-controls");
-        const menu = menuId ? document.getElementById(menuId) : btn.nextElementSibling;
-        if (menu && menu.classList.contains("nav-submenu")) {
-          menu.classList.add("hidden");
-        }
-      });
+      nav
+        .querySelectorAll(".nav-trigger[aria-expanded='true']")
+        .forEach((btn) => {
+          btn.setAttribute("aria-expanded", "false");
+          const menuId = btn.getAttribute("aria-controls");
+          const menu = menuId
+            ? document.getElementById(menuId)
+            : btn.nextElementSibling;
+          if (menu && menu.classList.contains("nav-submenu")) {
+            menu.classList.add("hidden");
+          }
+        });
       if (restoreFocusTo && typeof restoreFocusTo.focus === "function") {
         restoreFocusTo.focus();
       }
@@ -76,7 +80,7 @@
         const trigger = group.querySelector(".nav-trigger");
         if (!trigger) return;
         const activeChild = group.querySelector(
-          ".nav-submenu button.active, .nav-submenu button[data-state='on']"
+          ".nav-submenu button.active, .nav-submenu button[data-state='on']",
         );
         if (activeChild) {
           trigger.setAttribute("data-active-group", "true");
@@ -145,7 +149,9 @@
           closeAllSubmenus(trigger);
           return;
         }
-        const expandedTrigger = e.target.closest(".nav-trigger[aria-expanded='true']");
+        const expandedTrigger = e.target.closest(
+          ".nav-trigger[aria-expanded='true']",
+        );
         if (expandedTrigger) {
           e.preventDefault();
           closeAllSubmenus(expandedTrigger);
@@ -161,7 +167,7 @@
       const openMenu = e.target.closest(".nav-submenu");
       if (!openMenu) return;
       const items = Array.from(
-        openMenu.querySelectorAll("button:not(:disabled)")
+        openMenu.querySelectorAll("button:not(:disabled)"),
       );
       if (!items.length) return;
       const idx = items.indexOf(document.activeElement);
@@ -185,7 +191,9 @@
       const group = e.target.closest(".nav-group");
       if (!group) return;
       if (e.relatedTarget && !group.contains(e.relatedTarget)) {
-        const trigger = group.querySelector(".nav-trigger[aria-expanded='true']");
+        const trigger = group.querySelector(
+          ".nav-trigger[aria-expanded='true']",
+        );
         if (trigger) closeAllSubmenus();
       }
     });
@@ -195,7 +203,8 @@
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (nav.getAttribute("data-open") !== "true") return;
-      if (document.querySelector(".modal-overlay:not(.hidden):not([hidden])")) return;
+      if (document.querySelector(".modal-overlay:not(.hidden):not([hidden])"))
+        return;
       closeDrawer(true);
     });
 
@@ -204,12 +213,17 @@
       if (resizeRaf) return;
       resizeRaf = requestAnimationFrame(() => {
         resizeRaf = null;
-        nav.querySelectorAll(".nav-submenu:not(.hidden)").forEach(positionSubmenu);
+        nav
+          .querySelectorAll(".nav-submenu:not(.hidden)")
+          .forEach(positionSubmenu);
       });
     });
 
     document.addEventListener("click", (e) => {
-      if (!nav.contains(e.target) && (!drawerToggle || !drawerToggle.contains(e.target))) {
+      if (
+        !nav.contains(e.target) &&
+        (!drawerToggle || !drawerToggle.contains(e.target))
+      ) {
         closeAllSubmenus();
       }
     });
@@ -262,7 +276,11 @@
 
   function migrateNativeTitles(root) {
     if (!root) return;
-    if (root.nodeType === 1 && root.hasAttribute && root.hasAttribute("title")) {
+    if (
+      root.nodeType === 1 &&
+      root.hasAttribute &&
+      root.hasAttribute("title")
+    ) {
       const text = root.getAttribute("title");
       if (text && !root.hasAttribute("data-tooltip")) {
         root.setAttribute("data-tooltip", text);
@@ -325,7 +343,7 @@
 
     const arrowLeft = Math.max(
       10,
-      Math.min(rect.left + rect.width / 2 - left - 4, tipRect.width - 18)
+      Math.min(rect.left + rect.width / 2 - left - 4, tipRect.width - 18),
     );
     arrow.style.left = `${Math.round(arrowLeft)}px`;
   }
@@ -346,7 +364,9 @@
     document.addEventListener(
       "pointerenter",
       (e) => {
-        const target = e.target.closest ? e.target.closest("[data-tooltip]") : null;
+        const target = e.target.closest
+          ? e.target.closest("[data-tooltip]")
+          : null;
         if (!target) return;
         if (target === pendingTipTarget || target === activeTipTarget) return;
         clearTimeout(tooltipTimer);
@@ -357,7 +377,7 @@
           showTooltip(target);
         }, delay);
       },
-      true
+      true,
     );
 
     document.addEventListener(
@@ -375,24 +395,29 @@
           hideTooltip();
         }
       },
-      true
+      true,
     );
 
     document.addEventListener(
       "focusin",
       (e) => {
-        const target = e.target.closest ? e.target.closest("[data-tooltip]") : null;
+        const target = e.target.closest
+          ? e.target.closest("[data-tooltip]")
+          : null;
         if (target && target.matches(":focus-visible")) {
           clearTimeout(tooltipTimer);
           pendingTipTarget = null;
           showTooltip(target);
         }
       },
-      true
+      true,
     );
 
     document.addEventListener("focusout", hideTooltip, true);
-    document.addEventListener("scroll", hideTooltip, { capture: true, passive: true });
+    document.addEventListener("scroll", hideTooltip, {
+      capture: true,
+      passive: true,
+    });
     window.addEventListener("resize", hideTooltip, { passive: true });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") hideTooltip();
@@ -475,22 +500,24 @@
 
     const toasts = document.getElementById("toasts");
     if (toasts) {
-      toasts.querySelectorAll(".toast:not([data-toast-init])").forEach((toast) => {
-        toast.setAttribute("data-toast-init", "true");
-        const isError = toast.classList.contains("toast-error");
-        if (!toast.hasAttribute("role")) {
-          toast.setAttribute("role", isError ? "alert" : "status");
-        }
-        if (!toast.querySelector(".toast-dismiss")) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "toast-dismiss";
-          btn.setAttribute("aria-label", "Dismiss notification");
-          btn.textContent = "×";
-          btn.addEventListener("click", () => toast.remove());
-          toast.appendChild(btn);
-        }
-      });
+      toasts
+        .querySelectorAll(".toast:not([data-toast-init])")
+        .forEach((toast) => {
+          toast.setAttribute("data-toast-init", "true");
+          const isError = toast.classList.contains("toast-error");
+          if (!toast.hasAttribute("role")) {
+            toast.setAttribute("role", isError ? "alert" : "status");
+          }
+          if (!toast.querySelector(".toast-dismiss")) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "toast-dismiss";
+            btn.setAttribute("aria-label", "Dismiss notification");
+            btn.textContent = "×";
+            btn.addEventListener("click", () => toast.remove());
+            toast.appendChild(btn);
+          }
+        });
     }
   }
 
@@ -506,7 +533,7 @@
           e.stopImmediatePropagation();
         }
       },
-      true
+      true,
     );
     document.addEventListener(
       "keydown",
@@ -520,7 +547,7 @@
           e.stopImmediatePropagation();
         }
       },
-      true
+      true,
     );
   }
 
@@ -547,7 +574,9 @@
       }
     }
     if (typeof root.querySelectorAll === "function") {
-      root.querySelectorAll(".table-scroll, .volume-rows").forEach((el) => list.push(el));
+      root
+        .querySelectorAll(".table-scroll, .volume-rows")
+        .forEach((el) => list.push(el));
     }
     // A freshly added node may sit inside an already-observed container.
     // Refresh that container so its overflow cues include the new content.
@@ -574,7 +603,9 @@
       updateOverflow(el);
       if (observedOverflowEls.has(el)) return;
       observedOverflowEls.add(el);
-      el.addEventListener("scroll", () => updateOverflow(el), { passive: true });
+      el.addEventListener("scroll", () => updateOverflow(el), {
+        passive: true,
+      });
       if (overflowResizeObserver) {
         overflowResizeObserver.observe(el);
         Array.from(el.children).forEach((child) => {
@@ -589,16 +620,19 @@
     if (typeof ResizeObserver === "function") {
       overflowResizeObserver = new ResizeObserver((entries) => {
         entries.forEach((entry) => {
-          const target = entry.target.classList.contains("table-scroll") ||
+          const target =
+            entry.target.classList.contains("table-scroll") ||
             entry.target.classList.contains("volume-rows")
-            ? entry.target
-            : entry.target.closest(".table-scroll, .volume-rows");
+              ? entry.target
+              : entry.target.closest(".table-scroll, .volume-rows");
           if (target) updateOverflow(target);
         });
       });
     } else {
       window.addEventListener("resize", () => {
-        document.querySelectorAll(".table-scroll, .volume-rows").forEach(updateOverflow);
+        document
+          .querySelectorAll(".table-scroll, .volume-rows")
+          .forEach(updateOverflow);
       });
     }
     attachOverflowTo(document);
@@ -616,7 +650,7 @@
 
     function getTopVisibleModal() {
       const modals = Array.from(
-        document.querySelectorAll(".modal-overlay:not(.hidden):not([hidden])")
+        document.querySelectorAll(".modal-overlay:not(.hidden):not([hidden])"),
       );
       return modals.length ? modals[modals.length - 1] : null;
     }
@@ -624,13 +658,13 @@
     function getFocusable(container) {
       return Array.from(
         container.querySelectorAll(
-          "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [contenteditable]:not([contenteditable='false']), [tabindex]:not([tabindex='-1'])"
-        )
+          "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [contenteditable]:not([contenteditable='false']), [tabindex]:not([tabindex='-1'])",
+        ),
       ).filter(
         (el) =>
           !el.closest("[hidden], .hidden") &&
           el.getClientRects().length > 0 &&
-          getComputedStyle(el).visibility !== "hidden"
+          getComputedStyle(el).visibility !== "hidden",
       );
     }
 
@@ -690,7 +724,11 @@
 
     function restoreFocus(entry) {
       const opener = entry.opener;
-      if (opener && document.contains(opener) && typeof opener.focus === "function") {
+      if (
+        opener &&
+        document.contains(opener) &&
+        typeof opener.focus === "function"
+      ) {
         opener.focus();
         return;
       }
@@ -704,11 +742,12 @@
 
     function syncModalStack() {
       const visible = Array.from(
-        document.querySelectorAll(".modal-overlay:not(.hidden):not([hidden])")
+        document.querySelectorAll(".modal-overlay:not(.hidden):not([hidden])"),
       );
       while (modalStack.length) {
         const entry = modalStack[modalStack.length - 1];
-        if (document.contains(entry.modal) && visible.includes(entry.modal)) break;
+        if (document.contains(entry.modal) && visible.includes(entry.modal))
+          break;
         modalStack.pop();
         restoreFocus(entry);
       }
@@ -720,7 +759,9 @@
 
     function handleModalVisibility() {
       syncModalStack();
-      const top = modalStack.length ? modalStack[modalStack.length - 1].modal : null;
+      const top = modalStack.length
+        ? modalStack[modalStack.length - 1].modal
+        : null;
       // Scroll lock rides a class on body so the state is observable and
       // stacked modals share one lock.
       document.body.classList.toggle("modal-open", Boolean(top));
@@ -789,9 +830,12 @@
       const touchesModal = (node) =>
         node.nodeType === 1 &&
         typeof node.closest === "function" &&
-        (node.classList.contains("modal-overlay") || node.closest(".modal-overlay"));
+        (node.classList.contains("modal-overlay") ||
+          node.closest(".modal-overlay"));
       const relevant = mutations.some((m) => {
-        const nodes = Array.from(m.addedNodes).concat(Array.from(m.removedNodes));
+        const nodes = Array.from(m.addedNodes).concat(
+          Array.from(m.removedNodes),
+        );
         return nodes.some(touchesModal) || (m.target && touchesModal(m.target));
       });
       if (relevant) handleModalVisibility();

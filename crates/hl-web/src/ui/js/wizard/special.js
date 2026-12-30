@@ -150,11 +150,12 @@
       wrapper.appendChild(hl.el("div", "hint", spec.description));
     if (input.type === "password") {
       const row = hl.el("div", "password-input-row");
-      const controls =
-        window.hlWizardFieldControls.attachPasswordControls(input, hl);
+      const controls = window.hlWizardFieldControls.attachPasswordControls(
+        input,
+        hl,
+      );
       row.appendChild(input);
-      if (spec.generatable)
-        controls.appendChild(generateButton(input, hl));
+      if (spec.generatable) controls.appendChild(generateButton(input, hl));
       row.appendChild(controls);
       wrapper.appendChild(row);
     } else if (spec.generatable) {
@@ -182,8 +183,7 @@
   }
 
   function renderVolumeMapping(fields) {
-    const spec =
-      (window.hlWizardData.FIELDS["volume-mapping"] || [])[0] || {};
+    const spec = (window.hlWizardData.FIELDS["volume-mapping"] || [])[0] || {};
     window.hlWizardVolumes.render(fields, spec);
   }
 

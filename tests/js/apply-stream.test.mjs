@@ -58,11 +58,7 @@ function loadClient() {
 test("rejects a response missing events_url", async () => {
   const client = loadClient();
   await assert.rejects(
-    client.run(
-      { api: async () => ({ job_id: "apply-1" }) },
-      () => {},
-      {},
-    ),
+    client.run({ api: async () => ({ job_id: "apply-1" }) }, () => {}, {}),
     /missing events_url/,
   );
 });
@@ -77,9 +73,10 @@ test("handles completed and failed terminal event types", async () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     const stream = MockEventSource.instances.at(-1);
-    stream.emit(kind, kind === "completed"
-      ? { result: { ok: true } }
-      : { error: "boom" });
+    stream.emit(
+      kind,
+      kind === "completed" ? { result: { ok: true } } : { error: "boom" },
+    );
     const outcome = await pending;
     assert.equal(outcome.outcome, kind);
     if (kind === "completed") {
@@ -108,7 +105,11 @@ test("resets drop count after a valid message", async () => {
   for (let index = 0; index < 4; index += 1) {
     stream.onerror();
   }
-  assert.equal(stream.closed, false, "drop counter must reset after a valid frame");
+  assert.equal(
+    stream.closed,
+    false,
+    "drop counter must reset after a valid frame",
+  );
   stream.emit("completed", { result: {} });
   const outcome = await pending;
   assert.equal(outcome.outcome, "completed");

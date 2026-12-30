@@ -60,7 +60,9 @@
 
     function loadJournal() {
       hl.withBusy(button, async () => {
-        const value = await hl.api("/api/journal?" + journalQuery(hl).toString());
+        const value = await hl.api(
+          "/api/journal?" + journalQuery(hl).toString(),
+        );
         const events = value.events || [];
         output.textContent =
           events.map((event) => formatEvent(event, hl)).join("\n") ||

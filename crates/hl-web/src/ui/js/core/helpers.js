@@ -106,7 +106,8 @@
       " changed, " +
       countChanges(ingress, "removed") +
       " removed.";
-    if (!ingress.current_present) return text + " dynamic.yml does not exist yet.";
+    if (!ingress.current_present)
+      return text + " dynamic.yml does not exist yet.";
     return text;
   }
 

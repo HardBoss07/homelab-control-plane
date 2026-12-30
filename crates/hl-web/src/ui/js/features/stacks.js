@@ -148,7 +148,8 @@
       const node = hl.el("table", "data-table");
       node.appendChild(headRow(STACK_COLUMNS, hl));
       const body = hl.el("tbody");
-      for (const stack of stacks) body.appendChild(stackRow(stack, lifecycle, hl));
+      for (const stack of stacks)
+        body.appendChild(stackRow(stack, lifecycle, hl));
       node.appendChild(body);
       tableBox.replaceChildren(node);
     }

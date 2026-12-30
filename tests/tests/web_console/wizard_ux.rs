@@ -23,7 +23,13 @@ async fn asset(app: &Router, path: &str) -> Result<String> {
 }
 
 fn normalize(source: &str) -> String {
-    source.split_whitespace().collect::<Vec<_>>().join(" ")
+    source
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("( ", "(")
+        .replace(" )", ")")
+        .replace(",)", ")")
 }
 
 #[tokio::test]

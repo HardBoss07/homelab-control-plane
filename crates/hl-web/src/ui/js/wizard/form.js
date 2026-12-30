@@ -123,7 +123,10 @@
 
   function passwordRow(input, hl) {
     const row = hl.el("div", "password-input-row");
-    const controls = window.hlWizardFieldControls.attachPasswordControls(input, hl);
+    const controls = window.hlWizardFieldControls.attachPasswordControls(
+      input,
+      hl,
+    );
     row.appendChild(input);
     row.appendChild(controls);
     return row;

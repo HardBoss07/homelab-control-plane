@@ -20,7 +20,9 @@
 
   function secretConfirmation(body, isRotate) {
     return {
-      title: (isRotate ? "Rotate secret " : "Overwrite secret ") + secretTarget(body),
+      title:
+        (isRotate ? "Rotate secret " : "Overwrite secret ") +
+        secretTarget(body),
       message:
         (isRotate
           ? "This replaces the stored value with a new generated one. "

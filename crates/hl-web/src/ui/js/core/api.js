@@ -108,17 +108,31 @@
   function parseErrorBody(response, text, status) {
     const mitigated = response.headers.get("cf-mitigated");
     if (mitigated && mitigated.toLowerCase() === "challenge") {
-      return "Cloudflare security challenge blocked this request (HTTP " + status + "). Reload the page or check Cloudflare Bot/WAF settings.";
+      return (
+        "Cloudflare security challenge blocked this request (HTTP " +
+        status +
+        "). Reload the page or check Cloudflare Bot/WAF settings."
+      );
     }
-    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    const contentType = (
+      response.headers.get("content-type") || ""
+    ).toLowerCase();
     if (contentType.indexOf(JSON_CONTENT_TYPE) !== -1) {
       // JSON bodies are parsed by the caller into data.error; nothing safe
       // to surface from a non-JSON-shaped JSON body.
       return null;
     }
     const head = text.trim().toLowerCase();
-    if (contentType.indexOf("text/html") !== -1 || head.startsWith("<!doctype") || head.startsWith("<html")) {
-      return "Upstream returned HTTP " + status + " HTML error page (possible proxy or tunnel issue).";
+    if (
+      contentType.indexOf("text/html") !== -1 ||
+      head.startsWith("<!doctype") ||
+      head.startsWith("<html")
+    ) {
+      return (
+        "Upstream returned HTTP " +
+        status +
+        " HTML error page (possible proxy or tunnel issue)."
+      );
     }
     return text.slice(0, MAX_RAW_ERROR_CHARS) || null;
   }

@@ -82,8 +82,7 @@
       .then((outcome) => {
         if (outcome === null || outcome.outcome === "dropped")
           return outcome === null ? null : outcome.message;
-        if (outcome.outcome === "failed")
-          return applyFailureSummary(outcome);
+        if (outcome.outcome === "failed") return applyFailureSummary(outcome);
         return applySuccessSummary(hl, outcome.result);
       });
   }

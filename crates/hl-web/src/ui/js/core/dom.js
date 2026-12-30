@@ -172,11 +172,7 @@
         close(true, values);
       };
       box.appendChild(
-        buildConfirmButtons(
-          options,
-          confirm,
-          () => close(false),
-        ),
+        buildConfirmButtons(options, confirm, () => close(false)),
       );
       overlay.appendChild(box);
       document.body.appendChild(overlay);

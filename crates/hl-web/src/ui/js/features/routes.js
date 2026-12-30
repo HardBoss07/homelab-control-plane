@@ -60,7 +60,9 @@
     row.appendChild(
       hl.el("td", "", (router.entryPoints || []).join(", ") || EMPTY_TEXT),
     );
-    row.appendChild(hl.el("td", "", routeDisplayOr(router.service, EMPTY_TEXT)));
+    row.appendChild(
+      hl.el("td", "", routeDisplayOr(router.service, EMPTY_TEXT)),
+    );
     row.appendChild(
       hl.el("td", "", backendFor(router.service, services) || EMPTY_TEXT),
     );

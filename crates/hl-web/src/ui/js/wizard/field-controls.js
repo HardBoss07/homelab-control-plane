@@ -64,7 +64,10 @@
       const reveal = input.type === "password";
       input.type = reveal ? "text" : "password";
       toggle.textContent = reveal ? "Hide" : "Show";
-      toggle.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+      toggle.setAttribute(
+        "aria-label",
+        reveal ? "Hide password" : "Show password",
+      );
     });
     return toggle;
   }

@@ -138,10 +138,7 @@
     wrapper.appendChild(label);
     const existing = fields.querySelector('[data-name="volumes"]');
     const initialText =
-      (existing && existing.value) ||
-      spec.value ||
-      spec.placeholder ||
-      "";
+      (existing && existing.value) || spec.value || spec.placeholder || "";
     const initial = parse(initialText);
     const candidates = collectServices(state, initial);
     const hidden = hl.el("textarea");

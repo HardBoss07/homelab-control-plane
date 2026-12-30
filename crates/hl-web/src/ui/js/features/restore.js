@@ -65,7 +65,11 @@
         const snapshots = value.snapshots || [];
         populateSnapshots(snapshots);
         output.textContent = snapshots.length
-          ? "Loaded " + snapshots.length + " snapshot(s) for stack " + stack + "."
+          ? "Loaded " +
+            snapshots.length +
+            " snapshot(s) for stack " +
+            stack +
+            "."
           : "No snapshots found for stack " + stack + ".";
         hl.notify("Snapshots loaded.", true);
       });
@@ -108,7 +112,9 @@
         const code = hl.requireTotp(
           document.getElementById("restore-code").value,
         );
-        const body = snapshot ? { code: code, snapshot: snapshot } : { code: code };
+        const body = snapshot
+          ? { code: code, snapshot: snapshot }
+          : { code: code };
         const value = await hl.api(
           "/api/restore/" + encodeURIComponent(stack),
           {
