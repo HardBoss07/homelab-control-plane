@@ -17,6 +17,11 @@
     fields.appendChild(window.hlCore.el("pre", "", text));
   }
 
+  function labeledBlock(fields, label, text) {
+    note(fields, label);
+    pre(fields, text);
+  }
+
   function renderTotpEnrollment(fields, details) {
     para(
       fields,
@@ -32,13 +37,19 @@
       "Back up both values below before confirming. Scan the QR codes or copy the text into a password manager or an offline safe.",
     );
     if (details.secret_key) {
-      note(fields, "Master age secret key (shown once, store it now):");
-      pre(fields, details.secret_key);
+      labeledBlock(
+        fields,
+        "Master age secret key (shown once, store it now):",
+        details.secret_key,
+      );
     }
     if (details.qr_ascii) pre(fields, details.qr_ascii);
     if (details.recipient_string) {
-      note(fields, "Master age public recipient:");
-      pre(fields, details.recipient_string);
+      labeledBlock(
+        fields,
+        "Master age public recipient:",
+        details.recipient_string,
+      );
     }
     if (details.recipient_qr_ascii) pre(fields, details.recipient_qr_ascii);
   }
@@ -49,12 +60,18 @@
       "The daemon generated both admin secrets for this session. Copy each one into your password manager; the same values stay available until you commit or abort and are never written to the journal or logs.",
     );
     if (details.web_api_token) {
-      note(fields, "WEB_API_TOKEN (generated for this session):");
-      pre(fields, details.web_api_token);
+      labeledBlock(
+        fields,
+        "WEB_API_TOKEN (generated for this session):",
+        details.web_api_token,
+      );
     }
     if (details.github_webhook_secret) {
-      note(fields, "GITHUB_WEBHOOK_SECRET (generated for this session):");
-      pre(fields, details.github_webhook_secret);
+      labeledBlock(
+        fields,
+        "GITHUB_WEBHOOK_SECRET (generated for this session):",
+        details.github_webhook_secret,
+      );
     }
     const prep = details.restic_host_prep || {};
     if (prep.note) para(fields, prep.note);
@@ -111,6 +128,41 @@
     return button;
   }
 
+  function secretInput(spec) {
+    const input = window.hlCore.el("input");
+    input.id = "wizard-secret-" + spec.env_key;
+    input.type = spec.masked === false ? "text" : "password";
+    input.autocomplete = spec.masked === false ? "off" : "new-password";
+    input.dataset.name = spec.env_key;
+    if (spec.default_value) input.value = spec.default_value;
+    return input;
+  }
+
+  function renderSecretField(spec, hl) {
+    const wrapper = hl.el("div", "field");
+    const label = hl.el("label", "", spec.label);
+    const input = secretInput(spec);
+    label.htmlFor = input.id;
+    wrapper.appendChild(label);
+    if (spec.required) label.appendChild(hl.el("span", "req", "*"));
+    wrapper.appendChild(input);
+    if (spec.description)
+      wrapper.appendChild(hl.el("div", "hint", spec.description));
+    if (input.type === "password") {
+      const row = hl.el("div", "password-input-row");
+      const controls =
+        window.hlWizardFieldControls.attachPasswordControls(input, hl);
+      row.appendChild(input);
+      if (spec.generatable)
+        controls.appendChild(generateButton(input, hl));
+      row.appendChild(controls);
+      wrapper.appendChild(row);
+    } else if (spec.generatable) {
+      wrapper.appendChild(generateButton(input, hl));
+    }
+    return wrapper;
+  }
+
   // Preset sources replace the raw scoped-secrets textarea with one labeled
   // input per preset secret spec: masked secrets, visible settings, required
   // markers, editable defaults, and inline Generate buttons backed by the
@@ -125,36 +177,7 @@
     if (!preset) return;
     const hl = window.hlCore;
     for (const spec of preset.secrets || []) {
-      const wrapper = hl.el("div", "field");
-      const inputId = "wizard-secret-" + spec.env_key;
-      const label = hl.el("label", "", spec.label);
-      label.htmlFor = inputId;
-      wrapper.appendChild(label);
-      if (spec.required) label.appendChild(hl.el("span", "req", "*"));
-      const input = hl.el("input");
-      input.id = inputId;
-      input.type = spec.masked === false ? "text" : "password";
-      input.autocomplete = spec.masked === false ? "off" : "new-password";
-      input.dataset.name = spec.env_key;
-      if (spec.default_value) input.value = spec.default_value;
-      wrapper.appendChild(input);
-      if (spec.description)
-        wrapper.appendChild(hl.el("div", "hint", spec.description));
-      if (input.type === "password") {
-        const row = hl.el("div", "password-input-row");
-        const controls =
-          window.hlWizardFieldControls.attachPasswordControls(input, hl);
-        row.appendChild(input);
-        if (spec.generatable)
-          controls.appendChild(generateButton(input, hl));
-        row.appendChild(controls);
-        wrapper.appendChild(row);
-      } else {
-        wrapper.appendChild(input);
-        if (spec.generatable)
-          wrapper.appendChild(generateButton(input, hl));
-      }
-      fields.appendChild(wrapper);
+      fields.appendChild(renderSecretField(spec, hl));
     }
   }
 

@@ -13,6 +13,11 @@
     }, FEEDBACK_MS);
   }
 
+  function reportCopyFailure(button, hl, message) {
+    flash(button, "Copy failed");
+    hl.notify(message, false);
+  }
+
   function copy(input, button, hl) {
     const value = input.value;
     if (!value) {
@@ -20,10 +25,10 @@
       return;
     }
     if (!navigator.clipboard || !navigator.clipboard.writeText) {
-      flash(button, "Copy failed");
-      hl.notify(
+      reportCopyFailure(
+        button,
+        hl,
         "Clipboard access is unavailable. Select the value and copy it manually.",
-        false,
       );
       return;
     }
@@ -34,27 +39,23 @@
           hl.notify("Copied to clipboard.", true);
         },
         () => {
-          flash(button, "Copy failed");
-          hl.notify(
+          reportCopyFailure(
+            button,
+            hl,
             "Clipboard access was denied. Select the value and copy it manually.",
-            false,
           );
         },
       );
     } catch (error) {
-      flash(button, "Copy failed");
-      hl.notify(
+      reportCopyFailure(
+        button,
+        hl,
         "Clipboard access was denied. Select the value and copy it manually.",
-        false,
       );
     }
   }
 
-  // Builds the inline control row for one password input. The input stays
-  // masked by default; Show only flips its type and never clears the value.
-  function attachPasswordControls(input, hl) {
-    hl = hl || window.hlCore;
-    const controls = hl.el("div", "password-controls");
+  function toggleButton(input, hl) {
     const toggle = hl.el("button", "secondary", "Show");
     toggle.type = "button";
     toggle.setAttribute("aria-label", "Show password");
@@ -63,20 +64,27 @@
       const reveal = input.type === "password";
       input.type = reveal ? "text" : "password";
       toggle.textContent = reveal ? "Hide" : "Show";
-      toggle.setAttribute(
-        "aria-label",
-        reveal ? "Hide password" : "Show password",
-      );
+      toggle.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
     });
+    return toggle;
+  }
+
+  function copyButton(input, hl) {
     const copyButton = hl.el("button", "secondary", "Copy");
     copyButton.type = "button";
     copyButton.setAttribute("aria-label", "Copy password");
     copyButton.dataset.role = "password-copy";
-    copyButton.addEventListener("click", () =>
-      copy(input, copyButton, hl),
-    );
-    controls.appendChild(toggle);
-    controls.appendChild(copyButton);
+    copyButton.addEventListener("click", () => copy(input, copyButton, hl));
+    return copyButton;
+  }
+
+  // Builds the inline control row for one password input. The input stays
+  // masked by default; Show only flips its type and never clears the value.
+  function attachPasswordControls(input, hl) {
+    hl = hl || window.hlCore;
+    const controls = hl.el("div", "password-controls");
+    controls.appendChild(toggleButton(input, hl));
+    controls.appendChild(copyButton(input, hl));
     return controls;
   }
 

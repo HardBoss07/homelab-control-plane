@@ -5,6 +5,20 @@
 (function () {
   const FLOW_PATHS = { "init-node": "init", "add-stack": "add" };
 
+  function flowPath(label) {
+    return FLOW_PATHS[label] || label;
+  }
+
+  function isRejectedTotp(error) {
+    return (
+      Boolean(error) &&
+      error.status === 400 &&
+      error.code === "invalid_request" &&
+      typeof error.message === "string" &&
+      error.message.includes("TOTP verification failed: invalid TOTP code")
+    );
+  }
+
   window.hlWizardSession = function (hl) {
     hl = hl || window.hlCore;
     const state = window.hlWizardState;
@@ -46,75 +60,89 @@
       });
     }
 
-    startButton.addEventListener("click", () => {
-      guarded(startButton, async () => {
-        state.flow = document.getElementById("flow").value;
-        const value = await hl.api("/api/wizard", {
-          method: "POST",
-          body: JSON.stringify({ flow: state.flow }),
-        });
-        beginSession(value);
-        hl.notify("Wizard session started.", true);
-        refreshPending();
-      });
-    });
-
-    abortButton.addEventListener("click", () => {
-      guarded(abortButton, async () => {
-        if (!state.sessionId)
-          throw hl.validationError(
-            "session",
-            "start or resume a wizard session first",
-          );
-        const value = await hl.api(
-          "/api/wizard/" + encodeURIComponent(state.sessionId) + "/abort",
-          { method: "POST" },
+    function requireSession() {
+      if (!state.sessionId)
+        throw hl.validationError(
+          "session",
+          "start or resume a wizard session first",
         );
-        hl.print("wizard-output", value);
-        reset();
-        hl.notify("Session discarded.", true);
-        refreshPending();
-      });
-    });
+    }
 
-    commitButton.addEventListener("click", () => {
-      guarded(commitButton, async () => {
-        if (!state.sessionId)
-          throw hl.validationError(
-            "session",
-            "start or resume a wizard session first",
-          );
-        const value = await hl.api(
-          "/api/wizard/" + encodeURIComponent(state.sessionId) + "/commit",
-          { method: "POST" },
-        );
-        hl.print("wizard-output", value);
-        reset();
-        hl.notify("Session committed.", true);
-        refreshPending();
-      });
-    });
+    function sessionPath(suffix) {
+      return "/api/wizard/" + encodeURIComponent(state.sessionId) + suffix;
+    }
 
-    backButton.addEventListener("click", () => {
-      guarded(backButton, async () => {
-        if (!state.sessionId)
-          throw hl.validationError(
-            "session",
-            "start or resume a wizard session first",
-          );
-        const value = await hl.api("/api/wizard/" + state.flow + "/step", {
+    async function startSession() {
+      state.flow = document.getElementById("flow").value;
+      const value = await hl.api("/api/wizard", {
+        method: "POST",
+        body: JSON.stringify({ flow: state.flow }),
+      });
+      beginSession(value);
+      hl.notify("Wizard session started.", true);
+      refreshPending();
+    }
+
+    async function abortSession() {
+      requireSession();
+      const value = await hl.api(sessionPath("/abort"), { method: "POST" });
+      hl.print("wizard-output", value);
+      reset();
+      hl.notify("Session discarded.", true);
+      refreshPending();
+    }
+
+    async function commitSession() {
+      requireSession();
+      const value = await hl.api(sessionPath("/commit"), { method: "POST" });
+      hl.print("wizard-output", value);
+      reset();
+      hl.notify("Session committed.", true);
+      refreshPending();
+    }
+
+    async function stepBack() {
+      requireSession();
+      const value = await hl.api("/api/wizard/" + state.flow + "/step", {
+        method: "POST",
+        body: JSON.stringify({ session_id: state.sessionId, step: "back" }),
+      });
+      // Moving back re-renders the previous step, so clear any stale
+      // transient error banner along with it.
+      clearStepErrors();
+      render(value);
+    }
+
+    async function postStep(body, submittingTotp) {
+      try {
+        return await hl.api("/api/wizard/" + state.flow + "/step", {
           method: "POST",
-          body: JSON.stringify({ session_id: state.sessionId, step: "back" }),
+          body: JSON.stringify(body),
         });
-        // Moving back re-renders the previous step, so clear any stale
-        // transient error banner along with it.
-        clearStepErrors();
-        render(value);
-      });
-    });
+      } catch (error) {
+        // A rejected TOTP code gets a targeted hint; every other failure
+        // is rethrown so the shared busy handler reports it.
+        if (submittingTotp && isRejectedTotp(error))
+          throw hl.validationError(
+            "code",
+            "Code rejected. Generate a fresh 6-digit code and try again.",
+          );
+        throw error;
+      }
+    }
 
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
+    function notifyStepResult(value, submittingTotp) {
+      if (value.needs_cloudflare)
+        hl.notify(
+          "Cloudflare credentials are required and will be verified live.",
+          false,
+        );
+      else if (submittingTotp)
+        hl.notify("Code accepted. The TOTP seed is stored securely.", true);
+      else hl.notify("Step accepted.", true);
+    }
+
+    function handleStepSubmit() {
       // A fresh submission on the same step starts from a clean state: any
       // transient banner or field highlight from the previous attempt goes
       // away before the new request runs.
@@ -137,45 +165,29 @@
       }
       const submittingTotp = state.currentStep === "totp-enrollment";
       guarded(submitButton, async () => {
-        let value;
-        try {
-          value = await hl.api("/api/wizard/" + state.flow + "/step", {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
-        } catch (error) {
-          // A rejected TOTP code gets a targeted hint; every other failure
-          // is rethrown so the shared busy handler reports it.
-          const totpRejected =
-            submittingTotp &&
-            error &&
-            error.status === 400 &&
-            error.code === "invalid_request" &&
-            typeof error.message === "string" &&
-            error.message.includes(
-              "TOTP verification failed: invalid TOTP code",
-            );
-          if (totpRejected)
-            throw hl.validationError(
-              "code",
-              "Code rejected. Generate a fresh 6-digit code and try again.",
-            );
-          throw error;
-        }
+        const value = await postStep(body, submittingTotp);
         // The step result replaces the old step UI, so a transient error
         // banner from a failed attempt never survives acceptance or a move
         // to the next step.
         clearStepErrors();
-        if (value.needs_cloudflare)
-          hl.notify(
-            "Cloudflare credentials are required and will be verified live.",
-            false,
-          );
-        else if (submittingTotp)
-          hl.notify("Code accepted. The TOTP seed is stored securely.", true);
-        else hl.notify("Step accepted.", true);
+        notifyStepResult(value, submittingTotp);
         render(value);
       });
+    }
+
+    startButton.addEventListener("click", () =>
+      guarded(startButton, startSession),
+    );
+    abortButton.addEventListener("click", () =>
+      guarded(abortButton, abortSession),
+    );
+    commitButton.addEventListener("click", () =>
+      guarded(commitButton, commitSession),
+    );
+    backButton.addEventListener("click", () => guarded(backButton, stepBack));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      handleStepSubmit();
     });
 
     // Interrupted-session recovery lives in its own module; the session
@@ -199,10 +211,6 @@
       render(value);
     }
 
-    function flowPath(label) {
-      return FLOW_PATHS[label] || label;
-    }
-
     function reset() {
       state.sessionId = null;
       state.flow = null;
@@ -219,7 +227,7 @@
     }
 
     // Transient step errors do not outlive acceptance, navigation, or a
-    // fresh submission. Mirrors the tab-switch cleanup in core-dom.js show():
+    // fresh submission. Mirrors the tab-switch cleanup in core/dom.js show():
     // drop stale error banners and field highlights, scoped to the
     // onboarding section so no other panel is touched.
     function clearStepErrors() {

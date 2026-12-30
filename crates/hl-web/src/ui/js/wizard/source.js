@@ -48,6 +48,66 @@
     return preset.name + " - " + preset.description + suffix;
   }
 
+  function textLocation(hl, type, current) {
+    const meta = SOURCE_META[type] || SOURCE_META.git;
+    const input = hl.el("input");
+    input.type = "text";
+    input.dataset.name = "location";
+    if (meta.placeholder) input.placeholder = meta.placeholder;
+    current.replaceWith(input);
+  }
+
+  function presetLocation(hl, fields, current) {
+    // The catalog fetch is async: a stale response must not clobber a
+    // newer source type or a cleared form.
+    const node = current;
+    loadCatalog(hl)
+      .then((presets) => {
+        if (!fields.contains(node)) return;
+        const select = hl.el("select");
+        select.dataset.name = "location";
+        const empty = hl.el("option", "", "Choose a preset");
+        empty.value = "";
+        empty.disabled = true;
+        empty.selected = true;
+        select.appendChild(empty);
+        for (const preset of presets) {
+          const option = hl.el("option", "", presetText(preset));
+          option.value = preset.name;
+          select.appendChild(option);
+        }
+        // The backup-hook step offers the selected preset's hook as a
+        // one-click fill, so track the selection as it changes.
+        const track = () => {
+          state.presetName = select.value || null;
+        };
+        track();
+        select.addEventListener("change", track);
+        node.replaceWith(select);
+      })
+      .catch((error) => hl.notifyError(error));
+  }
+
+  function applySourceType(hl, fields, label, type) {
+    const meta = SOURCE_META[type] || SOURCE_META.git;
+    const current = fields.querySelector('[data-name="location"]');
+    if (!current) return;
+    const requiredMarker = label.querySelector(".req");
+    label.textContent = meta.label;
+    if (requiredMarker) label.appendChild(requiredMarker);
+    const buildMode = fields.querySelector('[data-name="build_mode"]');
+    buildMode.value = BUILD_MODES[type] || "ghcr";
+    buildMode.disabled = Boolean(FORCED[type]);
+    if (type !== "preset") {
+      // Only preset sources carry a recommended backup hook, so a
+      // non-preset source clears any earlier preset choice.
+      state.presetName = null;
+      textLocation(hl, type, current);
+      return;
+    }
+    presetLocation(hl, fields, current);
+  }
+
   function attach(hl, fields) {
     const sourceSelect = fields.querySelector('[data-name="source_type"]');
     const buildMode = fields.querySelector('[data-name="build_mode"]');
@@ -56,59 +116,10 @@
       .querySelector('[data-name="location"]')
       .closest(".field")
       .querySelector("label");
-
-    function apply(type) {
-      const meta = SOURCE_META[type] || SOURCE_META.git;
-      const current = fields.querySelector('[data-name="location"]');
-      if (!current) return;
-      const requiredMarker = label.querySelector(".req");
-      label.textContent = meta.label;
-      if (requiredMarker) label.appendChild(requiredMarker);
-      buildMode.value = BUILD_MODES[type] || "ghcr";
-      buildMode.disabled = Boolean(FORCED[type]);
-      if (type !== "preset") {
-        // Only preset sources carry a recommended backup hook, so a
-        // non-preset source clears any earlier preset choice.
-        state.presetName = null;
-        const input = hl.el("input");
-        input.type = "text";
-        input.dataset.name = "location";
-        if (meta.placeholder) input.placeholder = meta.placeholder;
-        current.replaceWith(input);
-        return;
-      }
-      // The catalog fetch is async: a stale response must not clobber a
-      // newer source type or a cleared form.
-      const node = current;
-      loadCatalog(hl)
-        .then((presets) => {
-          if (!fields.contains(node)) return;
-          const select = hl.el("select");
-          select.dataset.name = "location";
-          const empty = hl.el("option", "", "Choose a preset");
-          empty.value = "";
-          empty.disabled = true;
-          empty.selected = true;
-          select.appendChild(empty);
-          for (const preset of presets) {
-            const option = hl.el("option", "", presetText(preset));
-            option.value = preset.name;
-            select.appendChild(option);
-          }
-          // The backup-hook step offers the selected preset's hook as a
-          // one-click fill, so track the selection as it changes.
-          const track = () => {
-            state.presetName = select.value || null;
-          };
-          track();
-          select.addEventListener("change", track);
-          node.replaceWith(select);
-        })
-        .catch((error) => hl.notifyError(error));
-    }
-
-    sourceSelect.addEventListener("change", () => apply(sourceSelect.value));
-    apply(sourceSelect.value);
+    sourceSelect.addEventListener("change", () =>
+      applySourceType(hl, fields, label, sourceSelect.value),
+    );
+    applySourceType(hl, fields, label, sourceSelect.value);
   }
 
   // Synchronous catalog lookup for the backup-hook step. Returns null when

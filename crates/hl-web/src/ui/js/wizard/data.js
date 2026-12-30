@@ -1,5 +1,5 @@
 // Static wizard data: step event tags and console limits. The per-step
-// field specifications live in wizard-data-fields.js, which loads right
+// field specifications live in wizard/data-fields.js, which loads right
 // after this file and attaches FIELDS to the shared hlWizardData object.
 
 window.hlWizardData = {

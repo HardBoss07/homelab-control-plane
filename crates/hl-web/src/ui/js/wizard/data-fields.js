@@ -1,7 +1,7 @@
 // Per-step field specifications for the guided wizard: labels, required
 // markers, placeholders, defaults, and hints that mirror the hl-cli
 // wizard wording and the server-side rules in hl-wizard. Attaches
-// FIELDS to window.hlWizardData, which wizard-data.js creates first.
+// FIELDS to window.hlWizardData, which wizard/data.js creates first.
 
 window.hlWizardData.FIELDS = {
   "host-prerequisites": [
@@ -124,7 +124,7 @@ window.hlWizardData.FIELDS = {
       ],
     },
     // The location control and its label are specialized per source type
-    // by wizard-source.js; this is the initial text-field shape.
+    // by wizard/source.js; this is the initial text-field shape.
     {
       name: "location",
       label: "Location",

@@ -1,7 +1,7 @@
 // Structured volume mapping editor for the volume-mapping wizard step.
 // Rows parse from existing lines or the default placeholder and serialize
 // back into the exact `service container_path host_subpath [uid gid]` format
-// consumed by wizard-collect.js and the daemon.
+// consumed by wizard/collect.js and the daemon.
 
 (function () {
   const COLUMNS = ["service", "container_path", "host_subpath", "uid", "gid"];
