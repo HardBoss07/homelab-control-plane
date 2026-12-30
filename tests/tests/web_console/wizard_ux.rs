@@ -1,6 +1,4 @@
-//! Onboarding wizard UX checks: inline password Show/Hide and Copy controls
-//! plus the structured volume mapping editor parsing and serialization.
-
+//! Onboarding wizard UX checks: password controls and volume editor.
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -108,14 +106,15 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
     for marker in [
         "const COLUMNS = [\"service\", \"container_path\", \"host_subpath\", \"uid\", \"gid\"];",
         "line.split(/\\s+/)",
-        "(existing && existing.value) ||",
-        "spec.placeholder ||",
-        "const initial = parse(initialText);",
+        "(existing && existing.value) || spec.value || \"\";",
+        "const initial = initialText ? parse(initialText) : presetRows(state);",
+        "preset.persistent_paths",
         "state.selectedServices || []",
-        "COLUMNS.map((column) => values[column])",
-        ".filter(Boolean)",
-        ".join(\" \")",
+        "function rowIsPopulated(values)",
+        "if (values.gid && !values.uid) return \"\";",
+        "ordered.join(\" \")",
         ".join(\"\\n\")",
+        "function validate(container, hl)",
         "hl.el(\"button\", \"secondary\", \"Add mapping\")",
         "hl.el(\"button\", \"secondary\", \"Remove\")",
         "row.remove();",
@@ -125,10 +124,18 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
         "window.hlWizardVolumes = {",
         "serialize: serialize,",
         "sync: sync,",
+        "validate: validate,",
     ] {
         assert!(volumes.contains(marker), "volume editor missing {marker}");
     }
-
+    assert!(
+        !volumes.contains("spec.placeholder ||"),
+        "volume editor must not promote placeholder text into rows"
+    );
+    assert!(
+        !volumes.contains("COLUMNS.map((column) => values[column])"),
+        "volume editor must not compact positional volume columns"
+    );
     let special = normalize(&asset(&app, "/js/wizard/special.js").await?);
     for marker in [
         "function renderVolumeMapping(fields)",
@@ -140,12 +147,12 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
             "/js/wizard/special.js missing {marker}"
         );
     }
-
     let collect = normalize(&asset(&app, "/js/wizard/collect.js").await?);
     for marker in [
         "const VOLUME_SPEC_PARTS = 3;",
         "parts.length !== VOLUME_SPEC_PARTS",
         "window.hlWizardVolumes.sync(fields)",
+        "window.hlWizardVolumes.validate(fields, hl)",
         "state.selectedServices = body.services.slice();",
     ] {
         assert!(
