@@ -56,7 +56,10 @@ async fn theme_light_mode_is_gone_and_dark_tokens_are_strict() -> Result<()> {
     let styles = asset(&app, "/css/base.css").await?;
     assert!(styles.contains("position: sticky;"));
     assert!(styles.contains("top: 0;"));
-    assert!(styles.contains("z-index: 30;"));
+    // The header stacking level moved into the token layer; base.css rides
+    // the token and tokens.css pins the level at 30.
+    assert!(styles.contains("z-index: var(--ds-z-header);"));
+    assert!(tokens.contains("--ds-z-header: 30;"));
     assert!(styles.contains("@media (min-width: 1800px)"));
     assert!(styles.contains("margin-inline: auto;"));
     assert!(!styles.contains("max-width: 1100px"));
@@ -75,15 +78,17 @@ async fn layout_wide_tables_chips_and_action_buttons_are_readable() -> Result<()
         "font-size: 13px;",
         "padding: 8px 12px;",
         "min-height: 34px;",
-        "color: var(--ds-on-danger);",
-        "flex: 0 0 140px;",
+        "flex: 0 0 130px;",
     ] {
         assert!(components.contains(marker), "components missing {marker}");
     }
     let tokens = asset(&app, "/css/tokens.css").await?;
-    assert!(tokens.contains("--ds-danger: #ff6b6b;"));
+    assert!(tokens.contains("--ds-danger: #ff8080;"));
     assert!(tokens.contains("--ds-on-danger: #0e0e10;"));
     let styles = asset(&app, "/css/base.css").await?;
+    // The danger action button lives in the base layer; its label rides the
+    // on-danger token so the destructive contrast stays intentional.
+    assert!(styles.contains("color: var(--ds-on-danger);"));
     assert!(styles.contains("minmax(0, 1.6fr)"));
     Ok(())
 }
@@ -111,7 +116,22 @@ async fn toast_status_renders_once_and_clears_without_empty_box() -> Result<()> 
     );
     let components = asset(&app, "/css/components.css").await?;
     assert!(components.contains("#toasts:empty"));
-    assert!(components.contains("#toasts.hidden"));
+    // Hiding rides the shared hidden utility in the base layer: dom.js
+    // toggles the hidden class on the toast box between notifications.
+    let styles = asset(&app, "/css/base.css").await?;
+    // Locate the hidden utility rule block and verify it forces display-none
+    // without assuming selector and declaration share one line.
+    let hidden_start = styles
+        .find(".hidden,")
+        .expect("base.css is missing the .hidden utility selector");
+    let hidden_rule = styles[hidden_start..]
+        .split_once('}')
+        .map(|(head, _)| head)
+        .expect("base.css has an unterminated .hidden rule block");
+    assert!(
+        hidden_rule.contains("[hidden]") && hidden_rule.contains("display: none !important;"),
+        "the .hidden/[hidden] utility must force display: none"
+    );
     Ok(())
 }
 

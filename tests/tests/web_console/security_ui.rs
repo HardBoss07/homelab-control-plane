@@ -187,6 +187,7 @@ async fn split_console_assets_are_embedded_and_served() -> Result<()> {
         ("/js/core/api.js", "text/javascript"),
         ("/js/core/dom-builders.js", "text/javascript"),
         ("/js/core/dom.js", "text/javascript"),
+        ("/js/core/ui-polish.js", "text/javascript"),
         ("/js/core/constants.js", "text/javascript"),
         ("/js/core/helpers.js", "text/javascript"),
         ("/js/core/ui-helpers.js", "text/javascript"),
