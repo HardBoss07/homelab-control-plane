@@ -3,14 +3,40 @@
 // submitted. Output is a readable summary, not raw JSON.
 
 (function () {
+  function rollbackConfirmation(stack, noStart) {
+    return {
+      title: "Roll back stack " + stack,
+      message: noStart
+        ? "This re-renders the stack Compose file for the last known good digest and pins it without starting containers."
+        : "This redeploys the last known good image for the stack. Containers are restarted.",
+      fields: [
+        {
+          name: "confirm",
+          label: "Type the stack name exactly",
+          require: stack,
+        },
+      ],
+    };
+  }
+
+  function rollbackSummary(value, stack, actor, pinned) {
+    return (
+      (pinned ? "Pinned stack " : "Rolled back stack ") +
+      (value.stack || stack) +
+      (value.image ? " to image " + value.image : "") +
+      (value.digest ? " (digest " + value.digest + ")" : "") +
+      " by " +
+      (value.actor || actor) +
+      (pinned ? " without starting containers." : ".")
+    );
+  }
+
   window.hlRollback = function (hl) {
     hl = hl || window.hlCore;
     const output = document.getElementById("rollback-output");
     const button = document.getElementById("do-rollback");
 
-    document
-      .getElementById("do-rollback")
-      .addEventListener("click", doRollback);
+    button.addEventListener("click", doRollback);
     hl.registerRefresher("rollback", () => {
       if (!hl.isAuthenticated()) return;
       const seq = hl.beginRequest("rollback-stack");
@@ -30,19 +56,9 @@
           document.getElementById("rollback-actor").value.trim() ||
           hl.DEFAULT_ACTOR;
         const noStart = document.getElementById("rollback-no-start").checked;
-        const confirmed = await hl.confirmDialog({
-          title: "Roll back stack " + stack,
-          message: noStart
-            ? "This re-renders the stack Compose file for the last known good digest and pins it without starting containers."
-            : "This redeploys the last known good image for the stack. Containers are restarted.",
-          fields: [
-            {
-              name: "confirm",
-              label: "Type the stack name exactly",
-              require: stack,
-            },
-          ],
-        });
+        const confirmed = await hl.confirmDialog(
+          rollbackConfirmation(stack, noStart),
+        );
         if (!confirmed) {
           hl.notify("Rollback cancelled.", true);
           return;
@@ -59,14 +75,7 @@
           },
         );
         const pinned = value.no_start || noStart;
-        output.textContent =
-          (pinned ? "Pinned stack " : "Rolled back stack ") +
-          (value.stack || stack) +
-          (value.image ? " to image " + value.image : "") +
-          (value.digest ? " (digest " + value.digest + ")" : "") +
-          " by " +
-          (value.actor || actor) +
-          (pinned ? " without starting containers." : ".");
+        output.textContent = rollbackSummary(value, stack, actor, pinned);
         hl.notify(pinned ? "Rollback pinned." : "Rollback applied.", true);
       });
     }

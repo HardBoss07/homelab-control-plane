@@ -1,7 +1,7 @@
 // Status dot builder: one functional dot per health or status indicator.
-// The state rides in data-state so styles-states.css colors the dot with
-// the matching severity token; unknown or absent states fall back to the
-// neutral gray. Loaded right after core-dom.js, which creates window.hlCore,
+// The state rides in data-state so css/states.css colors the dot with the
+// matching severity token; unknown or absent states fall back to the
+// neutral gray. Loaded right after core/dom.js, which creates window.hlCore,
 // and before every panel module that renders indicators.
 
 (function () {
