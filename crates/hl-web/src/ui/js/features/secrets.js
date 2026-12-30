@@ -1,43 +1,40 @@
-// Secrets panel: key-name inventory, write-only value entry, and TOTP-gated
+// Secrets panel: key-name inventory, write-once value entry, and TOTP-gated
 // rotation. Secret values are never read back from the API or shown in the
 // DOM. The rotate key helper offers stored key names only, and every store
 // or rotate request passes an exact-key confirmation dialog before it is
 // sent, because the vault is write-only and old values cannot be recovered.
-
 (function () {
   const SCOPES = ["admin", "stack"];
   const KEY_HELPER_PLACEHOLDER = "select a key to fill the Key field";
   // Example key names for the rotate Key placeholder: the admin vault holds
   // global service passwords, stack scope holds per-service keys.
-  const ROTATE_KEY_EXAMPLES = {
-    admin: "NEXTCLOUD_ADMIN_PASSWORD",
-    stack: "APP_API_KEY",
-  };
-
+  const ROTATE_KEY_EXAMPLES = { admin: "NEXTCLOUD_ADMIN_PASSWORD", stack: "APP_API_KEY" };
   function secretTarget(body) {
     return body.stack ? body.key + " on stack " + body.stack : body.key;
   }
-
   function secretConfirmation(body, isRotate) {
+    const message = isRotate
+      ? "This replaces the stored value with a new generated one. The current value cannot be recovered."
+      : "This stores a new secret key. If the key already exists, the request fails with HTTP 409 and the stored value is not overwritten.";
     return {
-      title:
-        (isRotate ? "Rotate secret " : "Overwrite secret ") +
-        secretTarget(body),
-      message:
-        (isRotate
-          ? "This replaces the stored value with a new generated one. "
-          : "This replaces the stored value. ") +
-        "The current value cannot be recovered.",
-      fields: [
-        {
-          name: "confirm",
-          label: "Type the key name exactly",
-          require: body.key,
-        },
-      ],
+      title: (isRotate ? "Rotate secret " : "Store secret ") + secretTarget(body),
+      message: message,
+      fields: [{ name: "confirm", label: "Type the key name exactly", require: body.key }],
     };
   }
-
+  function keyExistsConflict(error, hl) {
+    if (!error || error.status !== 409 || error.code !== "key_exists") return null;
+    const conflict = hl.validationError(
+      "key", "Secret key already exists and was not overwritten.",
+    );
+    conflict.title = "Secret key already exists";
+    conflict.detail =
+      "The stored value was not overwritten. Use Rotate for daemon-generated secrets.";
+    conflict.remediation =
+      "Replacing an existing key with a user-supplied external value is not supported by this endpoint yet.";
+    conflict.status = 409;
+    return conflict;
+  }
   window.hlSecrets = function (hl) {
     hl = hl || window.hlCore;
     const listBox = document.getElementById("secrets-list");
@@ -52,12 +49,9 @@
         if (keyInput) keyInput.value = "";
       },
     };
-
     hl.wire("load-secrets", loadSecrets);
     hl.wire("do-secret-set", () => submitSecret("/api/secrets/set", false));
-    hl.wire("do-secret-rotate", () =>
-      submitSecret("/api/secrets/rotate", true),
-    );
+    hl.wire("do-secret-rotate", () => submitSecret("/api/secrets/rotate", true));
     for (const prefix of ["secret-set", "secret-rotate"]) {
       document
         .getElementById(prefix + "-scope")
@@ -67,11 +61,9 @@
     // The rotate Key placeholder follows the chosen scope from first render.
     refreshRotatePlaceholder();
     hl.registerRefresher("secrets", refreshAll);
-
     async function refreshAll() {
       await Promise.allSettled([loadSecrets(), loadStackNames()]);
     }
-
     function wireKeyHelper() {
       // Key helper: picking a stored key name fills the free-text Key field.
       document
@@ -85,18 +77,15 @@
         .getElementById("secret-rotate-stack")
         .addEventListener("change", () => refreshKeyHelper());
     }
-
     function keyGroup(label, keys) {
       const group = hl.el("div", "secret-group");
       group.appendChild(hl.el("h4", "", label));
       const chips = hl.el("div", "chips");
-      if (!keys.length)
-        chips.appendChild(hl.el("span", "muted", "no keys stored"));
+      if (!keys.length) chips.appendChild(hl.el("span", "muted", "no keys stored"));
       for (const key of keys) chips.appendChild(hl.el("span", "chip", key));
       group.appendChild(chips);
       return group;
     }
-
     function renderInventory() {
       listBox.replaceChildren();
       listBox.appendChild(keyGroup("admin", inventory.admin));
@@ -104,7 +93,6 @@
         listBox.appendChild(keyGroup(entry.stack, entry.keys || []));
       refreshKeyHelper();
     }
-
     async function loadSecrets() {
       if (!hl.isAuthenticated()) return;
       const seq = hl.beginRequest("secrets");
@@ -119,7 +107,6 @@
         hl.notifyError(error);
       }
     }
-
     function renderStackOptions(stacks) {
       for (const prefix of ["secret-set", "secret-rotate"]) {
         const select = document.getElementById(prefix + "-stack");
@@ -131,7 +118,6 @@
         }
       }
     }
-
     async function loadStackNames() {
       if (!hl.isAuthenticated()) return;
       const seq = hl.beginRequest("secrets-stacks");
@@ -144,12 +130,10 @@
         hl.notifyError(error);
       }
     }
-
     function stackKeys(name) {
       const entry = inventory.stacks.find((item) => item.stack === name);
       return (entry && entry.keys) || [];
     }
-
     // Rebuilds the rotate key helper from the cached inventory for the
     // current scope and stack. Names only; values never reach the DOM.
     function refreshKeyHelper() {
@@ -167,7 +151,6 @@
         select.appendChild(option);
       }
     }
-
     // Scope-aware example key for the rotate Key placeholder: the example
     // follows the selected scope so it always matches the vault layout.
     function refreshRotatePlaceholder() {
@@ -175,7 +158,6 @@
       const scope = document.getElementById("secret-rotate-scope").value;
       keyInput.placeholder = ROTATE_KEY_EXAMPLES[scope] || "APP_API_KEY";
     }
-
     // Show the stack picker only for stack scope and the TOTP field only for
     // admin scope, matching the server gate that only admin mutations need a
     // second factor. The rotate key helper follows the scope switch.
@@ -190,7 +172,6 @@
         refreshRotatePlaceholder();
       }
     }
-
     function collectScope(prefix, body) {
       const scope = document.getElementById(prefix + "-scope").value;
       if (SCOPES.indexOf(scope) === -1)
@@ -202,7 +183,6 @@
         throw hl.validationError("stack", "choose a stack for stack scope");
       body.stack = stack;
     }
-
     function collectKey(prefix, body) {
       const key = document.getElementById(prefix + "-key").value.trim();
       if (!ENV_KEY_PATTERN.test(key))
@@ -212,7 +192,6 @@
         );
       body.key = key;
     }
-
     function collectBody(prefix, isRotate) {
       const body = {};
       collectScope(prefix, body);
@@ -231,14 +210,12 @@
       }
       return body;
     }
-
     function clearSecretInputs(prefix) {
       const valueInput = document.getElementById(prefix + "-value");
       if (valueInput) valueInput.value = "";
       const codeInput = document.getElementById(prefix + "-code");
       if (codeInput) codeInput.value = "";
     }
-
     async function submitSecret(path, isRotate) {
       const prefix = isRotate ? "secret-rotate" : "secret-set";
       try {
@@ -262,10 +239,9 @@
         hl.notify(isRotate ? "Secret rotated." : "Secret stored.", true);
         loadSecrets();
       } catch (error) {
-        // Store and Rotate share data-name="key" in one section, so scope
-        // the highlight to the row of the form that was submitted.
         const keyInput = document.getElementById(prefix + "-key");
-        hl.notifyError(error, keyInput && keyInput.closest(".row"));
+        const conflict = isRotate ? null : keyExistsConflict(error, hl);
+        hl.notifyError(conflict || error, keyInput && keyInput.closest(".row"));
       }
     }
   };
