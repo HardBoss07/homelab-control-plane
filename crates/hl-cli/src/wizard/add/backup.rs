@@ -72,7 +72,7 @@ fn prompt_backup_hook(
         let raw = prompt.text_input("Database dump pre-hook", default, example, None)?;
         match validate_backup_hook_with_example(&raw, example) {
             Ok(hook) => return Ok(hook),
-            Err(error) => prompt.message(&error.to_string())?,
+            Err(error) => prompt.reject(&error.to_string())?,
         }
     }
 }

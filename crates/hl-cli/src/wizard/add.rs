@@ -7,8 +7,10 @@ use crate::prompts::{Prompt, validators};
 
 mod backup;
 mod secrets;
+mod summary;
 mod volumes;
 pub use backup::validate_backup_hook;
+pub use summary::{AddSummary, confirm_group};
 
 /// Converts the current add-stack step into a wizard event after prompting the user.
 pub fn next_event(
@@ -17,11 +19,22 @@ pub fn next_event(
     layout: &PathLayout,
     prompt: &mut dyn Prompt,
 ) -> Result<WizardEvent> {
+    let mut summary = AddSummary::default();
+    next_event_with_summary(step, data, layout, prompt, &mut summary)
+}
+
+pub(crate) fn next_event_with_summary(
+    step: WizardStep,
+    data: &AddStackData,
+    layout: &PathLayout,
+    prompt: &mut dyn Prompt,
+    summary: &mut AddSummary,
+) -> Result<WizardEvent> {
     match step {
         WizardStep::SourceSelection => source_selected(prompt, layout),
         WizardStep::ServiceSelection => service_selected(data, layout, prompt),
         WizardStep::ExposureTier => exposure_selected(prompt),
-        WizardStep::ScopedSecrets => secrets::scoped_secrets(data, layout, prompt),
+        WizardStep::ScopedSecrets => secrets::scoped_secrets(data, layout, prompt, summary),
         WizardStep::VolumeMapping => volumes::volume_mapping(data, layout, prompt),
         WizardStep::BackupHook => backup::backup_hook_selected(data, layout, prompt),
         WizardStep::DeploymentOptions => {
@@ -71,7 +84,7 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
                 };
                 match validators::stack_name(&stack_name) {
                     Ok(()) => break (stack_name, preset),
-                    Err(message) => prompt.message(&message)?,
+                    Err(message) => prompt.reject(&message)?,
                 }
             }
         }
@@ -97,21 +110,13 @@ fn source_selected(prompt: &mut dyn Prompt, layout: &PathLayout) -> Result<Wizar
                 Some("nextcloud"),
                 Some(validators::stack_name),
             )?;
-            let location = loop {
-                let candidate = prompt.text_input(
-                    "Container image",
-                    None,
-                    Some("nginx:latest"),
-                    Some(validators::nonempty),
-                )?;
-                let image = candidate.trim().to_owned();
-                if !prompt.is_interactive()
-                    || prompt.confirm(&format!("Are you sure you want to use {image}?"))?
-                {
-                    break image;
-                }
-            };
-            (stack_name, location)
+            let location = prompt.text_input(
+                "Container image",
+                None,
+                Some("nginx:latest"),
+                Some(validators::nonempty),
+            )?;
+            (stack_name, location.trim().to_owned())
         }
     };
     let build_mode = match source_type {

@@ -13,11 +13,15 @@ use zeroize::Zeroizing;
 use crate::prompts::{Prompt, validators};
 use crate::util::parse_custom_secret_key;
 
+use super::summary::{AddSummary, SecretStatus};
+
 pub(super) fn scoped_secrets(
     data: &AddStackData,
     layout: &PathLayout,
     prompt: &mut dyn Prompt,
+    summary: &mut AddSummary,
 ) -> Result<WizardEvent> {
+    summary.clear_secrets();
     let inspected = hl_wizard::inspected(data, layout)?;
     let mut secrets = BTreeMap::new();
 
@@ -26,26 +30,31 @@ pub(super) fn scoped_secrets(
         let preset = find_preset(&layout.presets_dir(), location)?
             .with_context(|| format!("preset '{location}' was not found"))?;
         for spec in &preset.secrets {
-            if let Some(value) = prompt_preset_secret(prompt, spec)? {
+            if let Some(value) = prompt_preset_secret(prompt, spec, summary)? {
                 spec.insert_value(&mut secrets, value.as_str());
             }
         }
     } else {
         for key in &inspected.env_keys {
-            let value = prompt.password(&format!("Value for {key} (input hidden)"))?;
-            secrets.insert(key.clone(), value.to_string());
+            let keys = vec![key.clone()];
+            let label = format!("Value for {key}");
+            let reject_subject = format!("value for {key}");
+            let value =
+                prompt_manual_secret(prompt, &label, &reject_subject, &keys, true, summary)?;
+            if let Some(value) = value {
+                secrets.insert(key.clone(), value.to_string());
+            }
         }
     }
 
-    while prompt.confirm("Add an additional custom secret?")? {
-        prompt_custom_secret(prompt, &mut secrets)?;
-    }
+    prompt_custom_secrets(prompt, &mut secrets, summary)?;
     Ok(WizardEvent::SecretsProvided { secrets })
 }
 
 fn prompt_preset_secret(
     prompt: &mut dyn Prompt,
     spec: &PresetSecretSpec,
+    summary: &mut AddSummary,
 ) -> Result<Option<Zeroizing<String>>> {
     let requirement = if spec.required {
         "required"
@@ -62,23 +71,32 @@ fn prompt_preset_secret(
             "{kind}: {} ({}) - {} [{requirement}]",
             spec.label, spec.env_key, spec.description
         ))?;
-        return prompt_visible_value(prompt, spec);
+        let value = prompt_visible_value(prompt, spec)?;
+        if value.is_some() {
+            for key in spec.all_env_keys() {
+                summary.record_secret(key, SecretStatus::Visible);
+            }
+        }
+        return Ok(value);
     }
     prompt.message(&format!(
         "Secret: {} ({}) - {} [{requirement}]",
         spec.label, spec.env_key, spec.description
     ))?;
+    let keys = spec.all_env_keys().map(str::to_owned).collect::<Vec<_>>();
+    let label = format!("{} ({})", spec.label, spec.env_key);
+    let reject_subject = format!("{} ({})", spec.label.to_ascii_lowercase(), spec.env_key);
 
     if spec.generatable {
-        let label = format!("How should {} ({}) be set?", spec.label, spec.env_key);
+        let question = format!("How should {} ({}) be set?", spec.label, spec.env_key);
         if spec.required {
             let options = vec![
                 "Generate a strong random password".to_owned(),
                 "Enter a value manually".to_owned(),
             ];
-            return match prompt.select(&label, &options)? {
-                0 => prompt_generated_secret(prompt, spec),
-                _ => prompt_manual_secret(prompt, &spec.label, &spec.env_key, true),
+            return match prompt.select(&question, &options)? {
+                0 => prompt_generated_secret(prompt, spec, &keys, summary),
+                _ => prompt_manual_secret(prompt, &label, &reject_subject, &keys, true, summary),
             };
         }
         let options = vec![
@@ -86,24 +104,24 @@ fn prompt_preset_secret(
             "Generate a strong random password".to_owned(),
             "Enter a value manually".to_owned(),
         ];
-        return match prompt.select(&label, &options)? {
+        return match prompt.select(&question, &options)? {
             0 => Ok(None),
-            1 => prompt_generated_secret(prompt, spec),
-            _ => prompt_manual_secret(prompt, &spec.label, &spec.env_key, false),
+            1 => prompt_generated_secret(prompt, spec, &keys, summary),
+            _ => prompt_manual_secret(prompt, &label, &reject_subject, &keys, false, summary),
         };
     }
 
     if spec.required {
-        return prompt_manual_secret(prompt, &spec.label, &spec.env_key, true);
+        return prompt_manual_secret(prompt, &label, &reject_subject, &keys, true, summary);
     }
     let options = vec![
         "Skip (leave unset)".to_owned(),
         "Enter a value manually".to_owned(),
     ];
-    let label = format!("How should {} ({}) be set?", spec.label, spec.env_key);
-    match prompt.select(&label, &options)? {
+    let question = format!("How should {} ({}) be set?", spec.label, spec.env_key);
+    match prompt.select(&question, &options)? {
         0 => Ok(None),
-        _ => prompt_manual_secret(prompt, &spec.label, &spec.env_key, false),
+        _ => prompt_manual_secret(prompt, &label, &reject_subject, &keys, false, summary),
     }
 }
 
@@ -120,9 +138,10 @@ fn prompt_visible_value(
                 return Ok(Some(Zeroizing::new(default.clone())));
             }
             if spec.required {
-                prompt.message(&format!(
-                    "{} ({}) is required. Enter a value to continue.",
-                    spec.label, spec.env_key
+                prompt.reject(&format!(
+                    "{} ({}) is required; enter a value to continue",
+                    spec.label.to_ascii_lowercase(),
+                    spec.env_key
                 ))?;
                 continue;
             }
@@ -135,43 +154,35 @@ fn prompt_visible_value(
 fn prompt_generated_secret(
     prompt: &mut dyn Prompt,
     spec: &PresetSecretSpec,
+    keys: &[String],
+    summary: &mut AddSummary,
 ) -> Result<Option<Zeroizing<String>>> {
-    loop {
-        let password = generate_preset_password();
-        prompt.message(&format!(
-            "This is your {} ({}). It is stored encrypted in the vault and is never printed.\nValue: [generated, stored encrypted]",
-            spec.label,
-            spec.env_key,
-        ))?;
-        if prompt.confirm_default(
-            "Use this generated password (Yes = accept, No = regenerate or enter manually)",
-            true,
-        )? {
-            return Ok(Some(password));
-        }
-        let options = vec![
-            "Regenerate a strong random password".to_owned(),
-            "Enter a value manually".to_owned(),
-        ];
-        if prompt.select("Password has not been saved yet", &options)? == 0 {
-            continue;
-        }
-        return prompt_manual_secret(prompt, &spec.label, &spec.env_key, spec.required);
+    let password = generate_preset_password();
+    prompt.message(&format!(
+        "This is your {} ({}). It is stored encrypted in the vault and is never printed.\nValue: [generated, stored encrypted]",
+        spec.label, spec.env_key,
+    ))?;
+    for key in keys {
+        summary.record_secret(key, SecretStatus::Generated);
     }
+    Ok(Some(password))
 }
 
 fn prompt_manual_secret(
     prompt: &mut dyn Prompt,
-    label: &str,
-    env_key: &str,
+    display_name: &str,
+    reject_subject: &str,
+    keys: &[String],
     required: bool,
+    summary: &mut AddSummary,
 ) -> Result<Option<Zeroizing<String>>> {
+    let password_label = format!("{display_name} (input hidden)");
     loop {
-        let value = prompt.password(&format!("{label} ({env_key})"))?;
+        let value = prompt.password(&password_label)?;
         if value.trim().is_empty() {
             if required {
-                prompt.message(&format!(
-                    "{label} ({env_key}) is required. Enter a value to continue."
+                prompt.reject(&format!(
+                    "{reject_subject} is required; enter a value to continue"
                 ))?;
                 continue;
             }
@@ -179,19 +190,21 @@ fn prompt_manual_secret(
         }
         if let Some(warning) = secret_strength_warning(&value) {
             prompt.message(&warning)?;
-            if !prompt
-                .confirm_default(&format!("Use this weak value for {env_key} anyway?"), false)?
-            {
-                continue;
+            for key in keys {
+                summary.record_weak(key);
             }
+        }
+        for key in keys {
+            summary.record_secret(key, SecretStatus::Entered);
         }
         return Ok(Some(value));
     }
 }
 
-fn prompt_custom_secret(
+fn prompt_custom_secrets(
     prompt: &mut dyn Prompt,
     secrets: &mut BTreeMap<String, String>,
+    summary: &mut AddSummary,
 ) -> Result<()> {
     loop {
         let raw = prompt.text_input(
@@ -204,14 +217,17 @@ fn prompt_custom_secret(
             return Ok(());
         }
         let Some(key) = parse_custom_secret_key(&raw) else {
-            prompt.message(
-                "Invalid secret key. Use letters, digits, and underscores, starting with a letter or underscore.",
+            prompt.reject(
+                "invalid secret key; use letters, digits, and underscores, starting with a letter or underscore",
             )?;
             continue;
         };
-        if let Some(value) = prompt_manual_secret(prompt, "Custom secret", &key, true)? {
+        let keys = vec![key.clone()];
+        let label = format!("Custom secret ({key})");
+        let reject_subject = format!("custom secret ({key})");
+        let value = prompt_manual_secret(prompt, &label, &reject_subject, &keys, true, summary)?;
+        if let Some(value) = value {
             secrets.insert(key, value.as_str().to_owned());
         }
-        return Ok(());
     }
 }

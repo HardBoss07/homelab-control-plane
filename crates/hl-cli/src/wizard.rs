@@ -22,6 +22,9 @@ pub async fn drive(
     vault: Option<&VaultData>,
     allow_external_restic: bool,
 ) -> Result<()> {
+    if engine.session().add_stack_data().is_some() {
+        return drive_add_stack(engine, layout, prompt, vault).await;
+    }
     while let Some(step) = engine.session().current_step() {
         if init_step_needs_cloudflare(step)
             && engine
@@ -75,6 +78,71 @@ pub async fn drive(
 /// Minimal prompt surface used by the wizard adapters.
 pub use crate::prompts::Prompt as PromptLike;
 
+async fn drive_add_stack(
+    engine: &mut WizardEngine,
+    layout: &PathLayout,
+    prompt: &mut dyn PromptLike,
+    vault: Option<&VaultData>,
+) -> Result<()> {
+    let mut summary = add::AddSummary::default();
+    while let Some(first) = engine.session().current_step() {
+        let end = add_group_end(first);
+        let summary_before = summary.clone();
+        let mut simulated = engine.session().clone();
+        let mut events = Vec::new();
+        let mut current = first;
+        loop {
+            let data = simulated
+                .add_stack_data()
+                .ok_or_else(|| anyhow::anyhow!("stack onboarding data is missing"))?;
+            let event = add::next_event_with_summary(current, data, layout, prompt, &mut summary)?;
+            let outcome = simulated.apply_event(event.clone(), vault)?;
+            events.push(event);
+            if outcome == StepOutcome::NeedsCloudflareCredentials {
+                let secrets = collect_cloudflare(prompt)?;
+                let credentials = WizardEvent::CloudflareCredentials {
+                    secrets,
+                    verified: true,
+                };
+                simulated.apply_event(credentials.clone(), vault)?;
+                events.push(credentials);
+            }
+            if current == end {
+                break;
+            }
+            let Some(next) = simulated.current_step() else {
+                break;
+            };
+            if add_group_end(next) != end {
+                break;
+            }
+            current = next;
+        }
+        let data = simulated
+            .add_stack_data()
+            .ok_or_else(|| anyhow::anyhow!("stack onboarding data is missing"))?;
+        if !add::confirm_group(end, data, &summary, prompt)? {
+            summary = summary_before;
+            continue;
+        }
+        for event in events {
+            engine.apply(event, vault)?;
+        }
+    }
+    Ok(())
+}
+
+fn add_group_end(step: WizardStep) -> WizardStep {
+    match step {
+        WizardStep::SourceSelection | WizardStep::ServiceSelection => WizardStep::ServiceSelection,
+        WizardStep::ExposureTier => WizardStep::ExposureTier,
+        WizardStep::ScopedSecrets => WizardStep::ScopedSecrets,
+        WizardStep::VolumeMapping | WizardStep::BackupHook => WizardStep::BackupHook,
+        WizardStep::DeploymentOptions => WizardStep::DeploymentOptions,
+        other => other,
+    }
+}
+
 async fn next_event(
     engine: &WizardEngine,
     step: WizardStep,
@@ -119,14 +187,14 @@ fn collect_tunnel_credentials(
         let credentials = match tunnel::parse_credentials_input(&pasted) {
             Ok(credentials) => credentials,
             Err(error) => {
-                prompt.message(&format!("{error}. Try again."))?;
+                prompt.reject(&error.to_string())?;
                 continue;
             }
         };
         if let Some(tunnel_id) = expected_tunnel_id
             && let Err(error) = tunnel::validate_tunnel_id_match(&credentials, tunnel_id)
         {
-            prompt.message(&format!("{error}. Try again."))?;
+            prompt.reject(&error.to_string())?;
             continue;
         }
         return Ok(credentials);
@@ -154,7 +222,7 @@ fn collect_cloudflare(prompt: &mut dyn PromptLike) -> Result<BTreeMap<String, St
     )?;
     let mut secrets = BTreeMap::new();
     for key in REQUIRED_CLOUDFLARE_KEYS {
-        let label = tunnel::cloudflare_prompt_label(key);
+        let label = format!("{} (input hidden)", tunnel::cloudflare_prompt_label(key));
         let value = prompt.password(&label)?;
         secrets.insert(key.to_owned(), value.to_string());
     }
