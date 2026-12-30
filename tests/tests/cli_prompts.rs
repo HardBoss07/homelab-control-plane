@@ -89,8 +89,96 @@ fn csi_classification_detects_delete_and_ignores_navigation() {
 fn plain_rendering_never_emits_ansi_escapes() {
     let state = GhostState::new("Node name", Some("node-01"), true);
     let rendered = state.render(false);
-    assert_eq!(rendered, "? Node name node-01");
+    assert_eq!(rendered, "? Node name [default: node-01]");
     assert!(!rendered.contains('\u{1b}'));
+    let hint = GhostState::new("Node name", Some("node-01"), false);
+    assert_eq!(hint.render(false), "? Node name [hint: node-01]");
+}
+
+fn strip_ansi(text: &str) -> String {
+    let mut result = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if next.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            result.push(ch);
+        }
+    }
+    result
+}
+
+#[test]
+fn ghost_columns_measure_from_ghost_start_to_line_end() {
+    let default = GhostState::new("Stack name", Some("nextcloud"), true);
+    let visible = strip_ansi(&default.render(true));
+    let start = visible.find("nextcloud").expect("ghost in render");
+    let prefix_width = visible[..start].chars().count();
+    assert_eq!(
+        default.ghost_columns(),
+        visible.chars().count() - prefix_width,
+        "default ghost columns mismatch for {visible:?}"
+    );
+    assert_eq!(
+        default.ghost_columns(),
+        "nextcloud".chars().count() + 1 + "[default]".chars().count()
+    );
+
+    let hint = GhostState::new("Node name", Some("node-01"), false);
+    let visible = strip_ansi(&hint.render(true));
+    let start = visible.find("node-01").expect("hint in render");
+    let prefix_width = visible[..start].chars().count();
+    assert_eq!(
+        hint.ghost_columns(),
+        visible.chars().count() - prefix_width,
+        "hint ghost columns mismatch for {visible:?}"
+    );
+    assert_eq!(
+        hint.ghost_columns(),
+        "node-01".chars().count() + 1 + "[hint]".chars().count()
+    );
+}
+
+#[test]
+fn empty_buffer_ansi_prompt_keeps_cursor_after_label_space() {
+    let no_ghost = GhostState::new("Stack name", None, true);
+    assert_eq!(no_ghost.render(true), "? Stack name ");
+    assert_eq!(no_ghost.render(false), "? Stack name");
+    let ghost = GhostState::new("Stack name", Some("nextcloud"), true);
+    assert_eq!(
+        strip_ansi(&ghost.render(true)),
+        "? Stack name nextcloud [default]"
+    );
+    assert_eq!(ghost.render(false), "? Stack name [default: nextcloud]");
+}
+
+#[test]
+fn rendered_tags_distinguish_default_from_hint() {
+    let default = GhostState::new("Stack name", Some("nextcloud"), true).render(true);
+    assert!(default.contains("[default]"));
+    assert!(!default.contains("[hint]"));
+    let hint = GhostState::new("Node name", Some("node-01"), false).render(true);
+    assert!(hint.contains("[hint]"));
+    assert!(!hint.contains("[default]"));
+}
+
+#[test]
+fn submitted_lines_collapse_to_check_and_value() {
+    let state = GhostState::new("Stack name", Some("nextcloud"), true);
+    assert_eq!(
+        state.submitted("nextcloud", false),
+        "\u{2713} Stack name \u{00B7} nextcloud"
+    );
+    assert_eq!(
+        state.submitted("", false),
+        "\u{2713} Stack name \u{00B7} (empty)"
+    );
+    assert!(!state.submitted("nextcloud", false).contains('\u{1b}'));
 }
 
 #[test]
