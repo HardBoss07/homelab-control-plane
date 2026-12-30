@@ -6,6 +6,10 @@ mod access_emails;
 mod admin_credentials;
 #[path = "web_console/admin_credentials_restic.rs"]
 mod admin_credentials_restic;
+#[path = "web_console/api_error.rs"]
+mod api_error;
+#[path = "web_console/api_error_logging.rs"]
+mod api_error_logging;
 #[path = "web_console/apply.rs"]
 mod apply;
 #[path = "web_console/apply_sse.rs"]
@@ -36,6 +40,8 @@ mod journal;
 mod journal_lifecycle;
 #[path = "web_console/lifecycle.rs"]
 mod lifecycle;
+#[path = "web_console/lifecycle_stop.rs"]
+mod lifecycle_stop;
 #[path = "web_console/log_hardening.rs"]
 mod log_hardening;
 #[path = "web_console/log_query.rs"]
@@ -88,6 +94,8 @@ mod session_sliding;
 mod session_store;
 #[path = "web_console/sessions.rs"]
 mod sessions;
+#[path = "web_console/stack_remove_env.rs"]
+mod stack_remove_env;
 #[path = "web_console/stacks.rs"]
 mod stacks;
 #[path = "web_console/stacks_shape.rs"]
@@ -104,6 +112,10 @@ mod ui_followups;
 mod update;
 #[path = "web_console/wizard.rs"]
 mod wizard;
+#[path = "web_console/wizard_commit.rs"]
+mod wizard_commit;
+#[path = "web_console/wizard_commit_cleanup.rs"]
+mod wizard_commit_cleanup;
 #[path = "web_console/wizard_master_key.rs"]
 mod wizard_master_key;
 #[path = "web_console/wizard_snapshot.rs"]

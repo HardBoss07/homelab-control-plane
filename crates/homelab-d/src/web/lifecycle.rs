@@ -61,7 +61,9 @@ async fn lifecycle(
     let invocation = crate::deploy::resolve_invocation(state.layout(), &stack, &config);
     let needs_env = matches!(
         action,
-        hl_docker::ComposeAction::Up | hl_docker::ComposeAction::Restart
+        hl_docker::ComposeAction::Up
+            | hl_docker::ComposeAction::Down
+            | hl_docker::ComposeAction::Restart
     );
     if needs_env {
         let layout = state.layout().clone();
@@ -74,27 +76,13 @@ async fn lifecycle(
         .map_err(ApiError::from)?;
     }
     let env_guard = if needs_env {
-        // The vault lock only covers vault loading and .env materialization.
-        // It is never held across the compose run or moved into blocking work.
-        let vault_guard = state.vault_lock.lock().await;
-        let context = Arc::clone(&state.context);
-        let env_stack_name = stack.clone();
-        let env_stack = config.clone();
-        let guard = tokio::task::spawn_blocking(move || {
-            context.materialize_guarded_env(&env_stack_name, &env_stack)
-        })
-        .await
-        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
-        .map_err(ApiError::from)?;
-        drop(vault_guard);
-        Some(guard)
+        Some(materialize_env_guard(&state, &stack, &config).await?)
     } else {
         None
     };
-    hl_docker::run_compose(&invocation, action)
-        .await
-        .map_err(ApiError::from)?;
+    let result = hl_docker::run_compose(&invocation, action).await;
     drop(env_guard);
+    result.map_err(ApiError::from)?;
 
     let actor = actor_header(&headers);
     let label = match action {
@@ -118,4 +106,27 @@ async fn lifecycle(
         "applied": true,
         "actor": actor,
     })))
+}
+
+/// Materializes scoped `.env` files and returns the cleanup guard.
+///
+/// The vault lock only covers vault loading and `.env` materialization. It is
+/// never held across the compose run or moved into blocking work.
+pub(super) async fn materialize_env_guard(
+    state: &WebState,
+    stack: &str,
+    config: &hl_core::StackConfig,
+) -> Result<hl_secrets::StackEnvGuard, ApiError> {
+    let vault_guard = state.vault_lock.lock().await;
+    let context = Arc::clone(&state.context);
+    let env_stack_name = stack.to_owned();
+    let env_stack = config.clone();
+    let guard = tokio::task::spawn_blocking(move || {
+        context.materialize_guarded_env(&env_stack_name, &env_stack)
+    })
+    .await
+    .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+    .map_err(ApiError::from)?;
+    drop(vault_guard);
+    Ok(guard)
 }

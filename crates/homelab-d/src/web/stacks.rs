@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as RoutePath, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -17,8 +17,11 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
     // Preset hooks come from the merged catalog so the console can explain
     // a null backup_hook and offer the preset hook instead of inventing
     // one. The manifest hook is the only value the backup runner executes.
-    let catalog = hl_inspect::preset_catalog(&state.layout().presets_dir())
-        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let presets_dir = state.layout().presets_dir();
+    let catalog = tokio::task::spawn_blocking(move || hl_inspect::preset_catalog(&presets_dir))
+        .await
+        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let stacks: Vec<Value> = manifest
         .stacks
         .iter()
@@ -100,10 +103,11 @@ pub(super) async fn remove(
     verify_totp(&state, &body.code).await?;
 
     // Stop containers first so a failed compose down never rewrites the manifest.
+    let env_guard = super::lifecycle::materialize_env_guard(&state, &stack, &config).await?;
     let invocation = crate::deploy::resolve_invocation(state.layout(), &stack, &config);
-    hl_docker::run_compose(&invocation, hl_docker::ComposeAction::Down)
-        .await
-        .map_err(ApiError::from)?;
+    let stop_result = hl_docker::run_compose(&invocation, hl_docker::ComposeAction::Down).await;
+    drop(env_guard);
+    stop_result.map_err(ApiError::from)?;
 
     // The snapshot above predates the compose run, which can take minutes.
     // Re-read the manifest under the vault lock so a concurrent CLI or wizard
