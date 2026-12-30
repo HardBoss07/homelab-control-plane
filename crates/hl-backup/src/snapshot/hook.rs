@@ -23,12 +23,15 @@ pub(super) fn pre_hook_command(
     hook: &str,
     staging: &Path,
 ) -> BackupResult<CommandSpec> {
-    let merged = consume_stack_env(layout, stack_name)?;
+    let merged = read_stack_env(layout, stack_name)?;
     if let Some(service) = database_hook_service(layout, stack_name, stack, hook) {
+        // The caller holds a StackEnvGuard for this stack across the pre-hook
+        // run, so the env files remain present while Compose resolves them.
         return Ok(database_hook_command(
             layout, stack_name, &service, hook, staging,
         ));
     }
+    hl_secrets::remove_stack_env(layout, stack_name)?;
     let mut command = CommandSpec::new("sh")
         .args(["-c", hook])
         .env("STAGING_DIR", staging.to_string_lossy().into_owned())
@@ -39,8 +42,8 @@ pub(super) fn pre_hook_command(
     Ok(command)
 }
 
-/// Reads and removes every `.env` in the stack directory before the hook runs.
-fn consume_stack_env(layout: &PathLayout, stack: &str) -> BackupResult<BTreeMap<String, String>> {
+/// Reads every `.env` in the stack directory without removing it.
+fn read_stack_env(layout: &PathLayout, stack: &str) -> BackupResult<BTreeMap<String, String>> {
     let mut paths = Vec::new();
     if let Ok(entries) = std::fs::read_dir(layout.stack_env_dir(stack)) {
         for entry in entries.flatten() {
@@ -78,7 +81,6 @@ fn consume_stack_env(layout: &PathLayout, stack: &str) -> BackupResult<BTreeMap<
             merged.insert(key, value);
         }
     }
-    hl_secrets::remove_stack_env(layout, stack)?;
     Ok(merged)
 }
 
