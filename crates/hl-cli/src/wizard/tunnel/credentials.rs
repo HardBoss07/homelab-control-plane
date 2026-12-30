@@ -50,7 +50,7 @@ pub(super) async fn resolve_reused_credentials(
     }
     print_instructions(prompt)?;
     let options = vec![
-        "Paste tunnel credentials JSON or connector token (hidden input)".to_owned(),
+        "Paste tunnel credentials JSON or connector token (input hidden)".to_owned(),
         "Read tunnel credentials JSON from a file path".to_owned(),
     ];
     loop {
@@ -68,12 +68,12 @@ pub(super) async fn resolve_reused_credentials(
                 if let Some(expected) = expected_tunnel_id
                     && let Err(error) = validate_tunnel_id_match(&credentials, expected)
                 {
-                    prompt.message(&format!("{error}. Try again."))?;
+                    prompt.reject(&error.to_string())?;
                     continue;
                 }
                 return Ok(credentials);
             }
-            Err(error) => prompt.message(&format!("{error}. Try again."))?,
+            Err(error) => prompt.reject(&error.to_string())?,
         }
     }
 }

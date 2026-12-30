@@ -106,7 +106,7 @@ pub async fn next_event(
                             unix_time,
                         });
                     }
-                    Err(error) => prompt.message(&format!("Code rejected: {error}. Try again."))?,
+                    Err(error) => prompt.reject(&format!("code rejected: {error}"))?,
                 }
             }
         }
@@ -179,7 +179,7 @@ pub async fn next_event(
                     }
                 }
                 if let Some((email, error)) = rejected {
-                    prompt.message(&format!("Invalid email '{email}': {error}. Try again."))?;
+                    prompt.reject(&format!("Invalid email '{email}': {error}"))?;
                     continue;
                 }
                 if parsed.is_empty() {

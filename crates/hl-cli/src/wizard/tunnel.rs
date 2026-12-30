@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
+use hl_core::terminal_config::TAG_RECOMMENDED;
 use hl_core::{
     DEFAULT_CF_ACCOUNT_ID_KEY, DEFAULT_CF_API_TOKEN_KEY, DEFAULT_CF_TUNNEL_ID_KEY,
     DEFAULT_CF_ZONE_ID_KEY,
@@ -36,7 +37,10 @@ pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<Stri
         "Find the Account ID and Zone ID at https://dash.cloudflare.com/ by selecting your domain, then Overview, then the API sidebar.",
     )?;
     loop {
-        let token = prompt.password(&cloudflare_prompt_label(DEFAULT_CF_API_TOKEN_KEY))?;
+        let token = prompt.password(&format!(
+            "{} (input hidden)",
+            cloudflare_prompt_label(DEFAULT_CF_API_TOKEN_KEY)
+        ))?;
         let account = prompt.text_input(
             &cloudflare_prompt_label(DEFAULT_CF_ACCOUNT_ID_KEY),
             None,
@@ -62,7 +66,7 @@ pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<Stri
                 ]));
             }
             Err(error) => {
-                prompt.message(&format!("Cloudflare check failed: {error}. Try again."))?;
+                prompt.reject(&format!("Cloudflare check failed: {error}"))?;
             }
         }
     }
@@ -70,7 +74,7 @@ pub async fn collect_cloudflare(prompt: &mut dyn Prompt) -> Result<BTreeMap<Stri
 
 pub async fn configure_tunnel(prompt: &mut dyn Prompt, data: &NodeInitData) -> Result<WizardEvent> {
     let options = vec![
-        "Create a new Cloudflare Tunnel automatically (Recommended)".to_owned(),
+        format!("Create a new Cloudflare Tunnel automatically {TAG_RECOMMENDED}"),
         "Reuse an existing Cloudflare Tunnel".to_owned(),
         "Configure a tunnel manually (Bring Your Own)".to_owned(),
     ];
