@@ -11,15 +11,15 @@
 
 ## Executive Summary
 
-This document merges the overlapping items from the earlier triage summary, the consolidated backlog, and the follow-up audit of the five wizard JS modules into **46 deduplicated findings** (**1 Critical, 8 High, 15 Medium, 22 Low/Operational/Documentation**; **45 Open, 1 Resolved**). Replacing the prior `FINDINGS.md` with this file resolves **F-40**.
+This document merges the overlapping items from the earlier triage summary, the consolidated backlog, and the follow-up audit of the five wizard JS modules into **46 deduplicated findings** (**1 Critical, 8 High, 15 Medium, 22 Low/Operational/Documentation**; **33 Open, 13 Resolved**). Replacing the prior `FINDINGS.md` with this file resolves **F-40**.
 
 The highest-risk operational issues center on backup execution identity and permissions (`homelab-d` vs. `root` `hl-cli` runs), ephemeral `.env` lifecycle mismatches during `docker compose exec` and `docker compose down`, a destructive recursive `chown` in `scripts/install.sh`, missing manifest cache refresh on web wizard commit, volume editor data corruption, and the write-once mismatch between `secrets.js` and `secrets.rs`.
 
 | Severity / Category | Count | IDs |
 | --- | --- | --- |
-| Critical | 1 | F-01 |
-| High (incl. Operational / High) | 8 | F-02 – F-09 |
-| Medium (incl. Operational / Medium) | 15 | F-10 – F-24 |
+| Critical | 1 | F-01 (Resolved) |
+| High (incl. Operational / High) | 8 | F-02 - F-09 (F-02 - F-09 Resolved) |
+| Medium (incl. Operational / Medium) | 15 | F-10 - F-24 (F-10 - F-12 Resolved) |
 | Low / Operational / Documentation | 22 | F-25 – F-46 (F-40 Resolved) |
 | **Total** | **46** | **F-01 – F-46** |
 
@@ -28,7 +28,7 @@ The highest-risk operational issues center on backup execution identity and perm
 ## Findings
 
 ### F-01 [Critical] Backup runner cannot read restricted app data
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `homelab-d` systemd unit, `crates/hl-backup/src/snapshot.rs`
 - **Evidence:**
   - `homelab-d` runs as `User=homelab` (`999:987`) with an empty `CapabilityBoundingSet=` and `NoNewPrivileges=true`.
@@ -41,9 +41,10 @@ The highest-risk operational issues center on backup execution identity and perm
   2. Grant `CAP_DAC_READ_SEARCH` in both `CapabilityBoundingSet` and `AmbientCapabilities` on `homelab-d` and route all manual backups through the daemon.
   - *Option 2 caveat:* `sudo -u homelab hl-cli backup` does **not** inherit `homelab-d`'s ambient `CAP_DAC_READ_SEARCH`, so manual backups under Option 2 must go through `POST /api/backup` / the web UI (or a new daemon IPC endpoint).
 - **Verification:** Backups complete cleanly without `permission denied` errors or `root`-owned Restic artifacts (see F-09).
+- **Resolution (local):** `deploy/homelab-d.service` now sets `CapabilityBoundingSet=CAP_DAC_READ_SEARCH` and `AmbientCapabilities=CAP_DAC_READ_SEARCH` while keeping `User=homelab` and `NoNewPrivileges=true`; `crates/hl-backup/src/snapshot.rs` exit code `3` handling is unchanged. `docs/STARTUP.md`, `docs/OPERATIONS.md`, and `crates/hl-cli/src/cli.rs` now route manual backups through the daemon. `cargo test -p hl-backup -p homelab-d`, `cargo clippy -p hl-backup -p homelab-d --all-targets -- -D warnings`, `cargo check --workspace`, and `cargo test -p homelab-tests --test deploy_units` passed. Live verification on `m4tt3oserver` still requires installing the unit, `systemctl daemon-reload`, restarting `homelab-d`, confirming `CapEff`/`CapAmb` include `CAP_DAC_READ_SEARCH`, and running a daemon backup.
 
 ### F-02 [High] Backup pre-hook deletes `env_file` targets before `docker compose exec`
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/hl-backup/src/snapshot/hook.rs`
 - **Evidence:**
   - `consume_stack_env(layout, stack_name)?` reads and immediately deletes `/run/homelab-d/env/<stack>/*.env`.
@@ -52,9 +53,10 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Database backup pre-hooks can fail under Compose `v5.7.0` because required `env_file:` entries are already unlinked before `exec` runs.
 - **Remediation:** Keep a `StackEnvGuard` alive across `docker compose exec` instead of unlinking `.env` files beforehand, or pass `required: false` / verify how Compose `v5.7.0` handles missing `env_file:` entries on `exec`.
 - **Verification:** Pre-hook `docker compose exec` succeeds against a stack with both `env_file:` and `database_hook_service`, with `/run/homelab-d/env` empty at rest and cleaned up immediately afterward.
+- **Resolution (local):** `crates/hl-backup/src/snapshot/hook.rs` now reads stack `.env` files without unlinking them for `database_hook_service` hooks, leaving the caller's `StackEnvGuard` alive across `docker compose exec` and still consuming and removing env files for shell hooks; `tests/tests/backup_hook_env.rs` covers success, failure, and shell cleanup. `cargo test -p homelab-tests --test backup_hook_env --test backup_env --test backup_hook_credentials` passed. Live verification on Docker Compose `v5.7.0` against a stack with `env_file:` and `database_hook_service` remains pending on `m4tt3oserver`.
 
 ### F-03 [High] `stop` and `remove` run `docker compose down` without materializing `.env` files
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/lifecycle.rs`, `crates/homelab-d/src/web/stacks.rs`
 - **Evidence:**
   - `lifecycle.rs` only sets `needs_env = true` for `Up` and `Restart`.
@@ -63,17 +65,19 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Stopping or removing stacks via the web console can fail when Compose validates referenced `env_file:` paths.
 - **Remediation:** Materialize `StackEnvGuard` for `Down` as well, or confirm Compose `v5.7.0` tolerates missing `env_file:` entries and mark them `required: false` where appropriate.
 - **Verification:** `stop` and `remove` succeed with `/run/homelab-d/env` empty before and after execution.
+- **Resolution (local):** `crates/homelab-d/src/web/lifecycle.rs` includes `Down` in `needs_env` and shares `materialize_env_guard` with `crates/homelab-d/src/web/stacks.rs`, which now holds a `StackEnvGuard` across `compose down` and drops it on success and error; `tests/tests/web_console/lifecycle_stop.rs`, `tests/tests/web_console/stack_remove_env.rs`, and updated `tests/tests/web_console/stacks.rs` cover both paths. `cargo test -p homelab-tests --test web_console` passed (183 tests). Live Compose `v5.7.0` `stop`/`remove` verification remains pending on `m4tt3oserver`.
 
 ### F-04 [High] Recursive `chown` in `scripts/install.sh` breaks live app ownership
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `scripts/install.sh`
 - **Evidence:** `find "$ROOT" -path "$ACME_FILE" -prune -o -exec chown -h homelab:homelab {} +` overwrites ownership across all of `/srv/homelab/data/*` if re-run on a populated host.
 - **Impact:** Breaks Forgejo (`1000:1000` and `0:0`), Nextcloud (`33:33`), and MariaDB (`999:999`) ownership on re-runs.
 - **Remediation:** Exclude `/srv/homelab/data` (except `data/core-ingress/letsencrypt`) and scope recursive `chown` strictly to control-plane directories.
 - **Verification:** Re-running `scripts/install.sh` on a populated host leaves app data UID/GID ownership unchanged.
+- **Resolution (local):** `scripts/install.sh` now prunes all of `data/*` except the `data/core-ingress/letsencrypt` traversal path while keeping the ACME file excluded, and `tests/tests/deploy_units.rs` asserts the guards. `bash -n scripts/install.sh`, a temporary tree find dry run confirming app data is skipped, and `cargo test -p homelab-tests --test deploy_units` passed. Live re-run verification on `m4tt3oserver` remains pending.
 
 ### F-05 [High] Web wizard commit never refreshes daemon manifest cache and drops session early
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/wizard/commit.rs` (contrast with `crates/homelab-d/src/web/stacks.rs`)
 - **Evidence:**
   - After `engine.commit(&identity)`, `commit()` never calls `state.context.refresh_manifest().await`, unlike `stacks::remove`.
@@ -83,9 +87,10 @@ The highest-risk operational issues center on backup execution identity and perm
   - Any failure during `load_identity()` or `engine.commit()` loses the session (cannot be retried) and leaves `totp_seeds` and `admin_secrets` in memory.
 - **Remediation:** Call `state.context.refresh_manifest().await` after commit, validate/load identity before removing the session (or handle cleanup on error), and remove `totp_seeds` and `admin_secrets` on every exit path.
 - **Verification:** A newly committed stack appears immediately in `GET /api/stacks` without restarting `homelab-d`, and a simulated `load_identity()` failure preserves retryability or cleans up sensitive in-memory maps.
+- **Resolution (local):** `crates/homelab-d/src/web/wizard/commit.rs` clones the session engine for retry-safe commits, loads the identity before removing the session, refreshes the manifest after successful commit, and cleans `totp_seeds` and `admin_secrets` on success, discard, and init-gate rejection; `crates/hl-wizard/src/engine.rs` derives `Clone`, and `crates/homelab-d/src/web.rs` exposes test-only session secret counts and seeding. `tests/tests/web_console/wizard_commit.rs` and `tests/tests/web_console/wizard_commit_cleanup.rs` cover immediate `GET /api/stacks` visibility, identity-failure retry, commit cleanup, and discarded init cleanup. `cargo test -p homelab-d`, `cargo test -p hl-wizard`, `cargo test -p homelab-tests --test web_console` (187 tests), `cargo clippy -p homelab-d -p hl-wizard -p hl-web --all-targets -- -D warnings`, and `cargo check --workspace` passed. Live web console verification on `m4tt3oserver` remains pending.
 
 ### F-06 [High] Volume editor promotes Nextcloud placeholder rows into real submitted data
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/hl-web/src/ui/js/features/wizard/volumes.js`, `crates/hl-web/src/ui/js/features/wizard/data-fields.js`, `crates/hl-web/src/ui/js/features/wizard/form.js`
 - **Evidence:**
   - `volumes.js` sets `initialText = (existing && existing.value) || spec.value || spec.placeholder || ""`.
@@ -94,10 +99,11 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Every stack starts with two real Nextcloud mapping rows populated, and `collectServices()` injects `nextcloud` and `nextcloud_db` into the service dropdown.
 - **Remediation:** Remove `|| spec.placeholder` from `initialText` so non-prefilled stacks start empty (or load preset-specific default volumes explicitly).
 - **Verification:** Opening the volume editor for a non-Nextcloud stack shows zero pre-populated rows and only services belonging to that stack.
+- **Resolution (local):** `crates/hl-web/src/ui/js/wizard/volumes.js` no longer reads `spec.placeholder`, starts non-preset stacks with zero rows, and prefills rows only from structured preset `persistent_paths` when present; placeholder hint text remains unchanged. `tests/js/volumes.test.mjs` covers empty non-preset rendering and structured preset rows, and `tests/tests/web_console/wizard_ux.rs` guards against placeholder promotion. `node --test tests/js/*.test.mjs`, `node --check crates/hl-web/src/ui/js/wizard/volumes.js`, and `cargo test -p homelab-tests --test web_console` passed. Live browser verification on `m4tt3oserver` remains pending.
 
 ### F-07 [High] Volume editor silently shifts `gid` into `uid` and emits partial empty rows
-- **Status:** Open
-- **Affected:** `crates/hl-web/src/ui/js/features/wizard/volumes.js`
+- **Status:** Resolved (pending live verification)
+- **Affected:** `crates/hl-web/src/ui/js/wizard/volumes.js`, `crates/hl-web/src/ui/js/wizard/collect.js`
 - **Evidence:**
   - `serializeRow()` runs `COLUMNS.map((column) => values[column]).filter(Boolean).join(" ")`.
   - Leaving `uid` empty while setting `gid` compacts the row into 4 tokens, placing `gid` into the `uid` column; the same shifting occurs if `service`, `container_path`, or `host_subpath` is blank.
@@ -105,9 +111,10 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Silent volume specification corruption (wrong ownership IDs or malformed lines submitted to backend).
 - **Remediation:** Validate required columns (`service`, `container_path`, `host_subpath`), reject `gid` without `uid`, and stop using `.filter(Boolean)` to compact positional fields.
 - **Verification:** Incomplete rows and `gid`-only rows fail validation instead of shifting columns or emitting partial lines.
+- **Resolution (local):** `volumes.js` now serializes populated rows strictly by position for 3, 4, or 5 columns, omits blank added rows from the hidden textarea, and exposes `validate(container, hl)`; `collect.js` runs it on step submit and accepts the 4-column uid form. `tests/js/volumes.test.mjs` covers blank add rows, gid-without-uid rejection, partial-row errors, and 3/4/5-column serialization. `node --test tests/js/*.test.mjs`, `node --check` on modified JS, `cargo test -p homelab-tests --test web_console`, `cargo clippy -p hl-cli --all-targets -- -D warnings`, and `cargo check --workspace` passed. Live browser submit verification on `m4tt3oserver` remains pending.
 
 ### F-08 [High] `secrets.js` overwrite dialog contradicts write-once backend
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/secrets.rs`, `crates/hl-web/src/ui/js/features/secrets.js`
 - **Evidence:**
   - `POST /api/secrets/set` (`secrets::set`) is strictly write-once and returns HTTP `409` (`code: "key_exists"`, `"secret key '<key>' already exists; rotate it instead of overwriting"`), explaining the `409` observed at `20:07:09 UTC`.
@@ -117,9 +124,10 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Operators are misled into thinking `set` overwrites existing keys and have no supported path to update externally issued credentials.
 - **Remediation:** Update the `set` confirmation dialog to match write-once semantics (or add an explicit overwrite/update mode accepting a user-supplied value on `rotate` or a new endpoint), and handle `409 key_exists` cleanly in the UI. Also add `"key_exists"` guidance (see F-12).
 - **Verification:** UI copy matches backend semantics, and external secret replacement either works end-to-end or clearly instructs operators on the supported workflow.
+- **Resolution (local):** `secrets.js` confirmation now says "Store secret" and states write-once HTTP `409` behavior without overwrite claims; `409 key_exists` responses show an "Secret key already exists" banner telling operators the value was not overwritten, to use Rotate for daemon-generated secrets, and that replacing an existing key with a user-supplied external value is not supported by this endpoint. `secrets.rs` write-once behavior was left untouched. `tests/js/secrets.test.mjs` verifies the confirmation copy and mocked `409 key_exists` feedback; `node --test tests/js/*.test.mjs` and `node --check` passed. Replacing existing externally issued credentials such as `CF_API_TOKEN` with a user-supplied value remains unsupported until a dedicated API/update mode is approved. Live browser `409` UX verification on `m4tt3oserver` remains pending.
 
 ### F-09 [Operational / High] `root` `hl-cli` runs split backup, runtime, and data ownership
-- **Status:** Open (partially remediated on disk)
+- **Status:** Resolved (pending live verification)
 - **Affected:** `hl-cli`, `/srv/homelab/backups/restic/`, `/srv/homelab/runtime/stacks/{forgejo,nextcloud}/`, `/srv/homelab/data/nextcloud`
 - **Evidence:**
   - Running `sudo hl-cli backup` on `m4tt3oserver` left four `0400 root:root` files inside `/srv/homelab/backups/restic/` (at `20:22 UTC`).
@@ -129,9 +137,10 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Split ownership prevents the `homelab` daemon from reading or rotating repository/runtime files written as `root`.
 - **Remediation:** Audit all mutating `hl-cli` subcommands for root guards (matching `ensure_not_root` in `add.rs`) and enforce a single backup execution identity (see F-01).
 - **Verification:** Mutating `hl-cli` commands either refuse unexpected `root` execution or maintain consistent ownership across `/srv/homelab/backups/restic/` and `/srv/homelab/runtime/stacks/`.
+- **Resolution (local):** Added `crates/hl-cli/src/root_guard.rs` with pure `check_not_root_uid(uid)` and shared `ensure_not_root`; `lib.rs` now guards `add`, `resume`, `discard`, `apply`, `rollback`, `restore-bundle`, `secret set`, `secret rotate`, and `backup` (with F-01 daemon `POST /api/backup` / web console guidance in the refusal). Read-only commands (`status`, `plan`, `doctor`, `secret list`, `export-bundle`) and intentionally root-run commands (`init`, `bootstrap`, `wipe`) stay exempt; `add.rs` keeps a wrapper around the shared guard. `tests/tests/cli_workflow/root_guard.rs` covers `uid == 0` rejection, non-zero acceptance, guarded command classification, and backup guidance; `cargo test -p hl-cli`, `cargo test -p homelab-tests --test cli_workflow` (126 tests), `cargo clippy -p hl-cli --all-targets -- -D warnings`, and `cargo check --workspace` passed. On disk, the four Restic files (`20:22 UTC`) and two `compose.yml.previous` files (`20:28 UTC`) were already restored to `homelab:homelab`; pending live checks on `m4tt3oserver` are inspecting top-level `/srv/homelab/data/nextcloud` ownership and confirming `sudo hl-cli <mutating-cmd>` refuses to run.
 
 ### F-10 [Medium] 5xx error details are silently discarded from server-side logs
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/api_error.rs`, `crates/homelab-d/src/web/request_log.rs`, `crates/homelab-d/src/web/backup.rs`
 - **Evidence:**
   - `ApiError::from(...)` for `DaemonError`, `BackupError` (`hl_backup::BackupError`), `DockerError`, `SecretsError`, and `StorageError` puts the error message into the JSON response body without emitting `tracing::error!`.
@@ -140,9 +149,10 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Operators cannot diagnose backend `500` failures from journald alone.
 - **Remediation:** Emit `tracing::error!` (with redacted message and error code) whenever returning a 5xx response, and consider adding a request/correlation ID to tie HTTP responses to journald entries.
 - **Verification:** Triggering a 5xx failure logs a structured `ERROR` entry with the redacted failure detail and error code in journald.
+- **Resolution (local):** `crates/homelab-d/src/web/api_error.rs` now emits one structured `tracing::error!` event from `ApiError::into_response` for every 5xx response with `status`, `error_code`, `request_id`, and the unified redacted message, while 4xx responses stay below `ERROR`; `crates/homelab-d/src/web/request_log.rs` scopes a request ID per request, adds an `x-request-id` response header, and includes it in request logs. Added `tests/tests/web_console/api_error_logging.rs` and passed `cargo test -p homelab-d`, `cargo test -p homelab-tests --test web_console` (193 tests), `cargo clippy -p homelab-d --all-targets -- -D warnings`, and `cargo check --workspace`. Live verification on `m4tt3oserver` remains pending: trigger a 5xx (for example `POST /api/backup`), inspect `journalctl -u homelab-d` for the `error_code`, `request_id`, and redacted message, and compare with the response `x-request-id` header.
 
 ### F-11 [Medium] Secret redaction inconsistency in error responses
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/api_error.rs`, `guidance.rs`
 - **Evidence:**
   - `IntoResponse` runs `redact_opaque_ids(&self.message)` on `"detail"`, while `"error"` returns the raw unredacted `self.message`.
@@ -150,9 +160,10 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Inconsistent response redaction leaks unredacted text via `"error"`, obscures diagnostic IDs, and misses common non-hex secret encodings.
 - **Remediation:** Redact `"error"` with the same helper as `"detail"`, and refine redaction rules if hex IDs should be preserved or non-hex keys caught.
 - **Verification:** Both `"error"` and `"detail"` run through the same redaction function, and test cases cover SHA-256/Restic IDs plus base64 and `age1...` strings.
+- **Resolution (local):** Added `crates/homelab-d/src/web/api_error/redaction.rs` and removed `redact_opaque_ids` from `guidance.rs`; `ApiError::into_response` now computes one redacted message used for both `"error"` and `"detail"` and for the F-10 server log. Redaction masks bare 32+ hex runs, `AGE-SECRET-KEY-...`, `age1...`, high-entropy base64-like tokens, and armored age blocks while preserving context-qualified `sha256:<hex>`, Restic `data/<2hex>/<64hex>`, `index/<hex>`, `snapshots/<hex>`, `snapshot <hex>`, and `pack <hex>` diagnostics. `tests/tests/web_console/api_error.rs` covers identical fields, secret formats, and diagnostic preservation; local tests and clippy passed. Live verification on `m4tt3oserver` remains pending to confirm error bodies redact secrets while retaining diagnostic IDs.
 
 ### F-12 [Medium] Missing `guidance()` arms and overly broad status mappings
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/api_error.rs`, `crates/homelab-d/src/web/api_error/guidance.rs`, `crates/homelab-d/src/web/stacks.rs`
 - **Evidence:**
   - `"key_exists"` (`409`) and `"key_not_found"` (`404`) emitted by `secrets.rs` have no match arms in `guidance.rs`, falling back to generic `409`/`404` guidance.
@@ -161,6 +172,7 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Unhelpful fallback guidance and misclassified HTTP status codes obscure client vs. server faults and block the async runtime during catalog reads.
 - **Remediation:** Add `guidance()` arms for `"key_exists"` and `"key_not_found"`, map error variants by failure class rather than enum type alone, return `500` for `preset_catalog` read errors, and offload filesystem reads off the async executor.
 - **Verification:** Error responses for `key_exists`/`key_not_found` return specific guidance, and internal I/O errors map to 5xx.
+- **Resolution (local):** `crates/homelab-d/src/web/api_error/guidance.rs` now returns specific write-once guidance for `key_exists` and `key_not_found`; `crates/homelab-d/src/web/api_error/mapping.rs` classifies `BackupError`, `WizardError`, and nested `Core`/`Secrets`/`Ingress`/`Inspect` variants by failure class (validation/conflict -> 4xx, I/O/internal/subprocess -> 5xx) and `DaemonError::Backup` delegates to that mapping; `crates/homelab-d/src/web/stacks.rs` offloads `preset_catalog` to `spawn_blocking` and maps catalog read errors to `500`. `tests/tests/web_console/api_error.rs` covers guidance and mappings, `tests/tests/web_console/error_mapping.rs` now expects `500` for unreadable wizard journals, and `tests/tests/web_console/api_error.rs` covers `stacks::list` catalog failure returning `500`; local tests, clippy, and workspace check passed. Live verification on `m4tt3oserver` remains pending to confirm real `409 key_exists` and `404 key_not_found` responses show the specific guidance.
 
 ### F-13 [Medium] Backup cron schedule runs as a 24h interval from daemon start
 - **Status:** Open
