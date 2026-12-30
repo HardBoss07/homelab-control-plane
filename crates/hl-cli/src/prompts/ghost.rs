@@ -1,6 +1,6 @@
 //! Pure state machine and rendering for ghost-text terminal input.
 
-use hl_core::terminal_config::{PROMPT, Role, paint};
+use hl_core::terminal_config::{CHECK, PROMPT, Role, TAG_DEFAULT, TAG_HINT, paint};
 
 /// Outcome of pressing Enter in a ghost-text prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,22 +147,52 @@ impl GhostState {
         self.ghost_visible = false;
     }
 
-    /// Renders the prompt line, optionally applying ANSI dim-italic styling.
+    /// Renders the prompt line, optionally applying ANSI styling.
     #[must_use]
     pub fn render(&self, ansi: bool) -> String {
-        let mut line = format!("{} {} {}", PROMPT, self.label, self.buffer);
+        let mut line = format!("{} {}", PROMPT, self.label);
+        if !self.buffer.is_empty() {
+            line.push(' ');
+            line.push_str(&self.buffer);
+        } else if ansi {
+            line.push(' ');
+        }
         if !self.ghost_visible {
             return line;
         }
         let Some(ghost) = self.ghost.as_deref() else {
             return line;
         };
-        if ansi {
-            line.push_str(&paint(Role::Ghost, ghost, true));
+        let tag = if self.accept_ghost {
+            TAG_DEFAULT
         } else {
-            line.push_str(ghost);
+            TAG_HINT
+        };
+        if ansi {
+            if !self.buffer.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(&paint(Role::Ghost, ghost, true));
+            line.push(' ');
+            line.push_str(&paint(Role::Muted, tag, true));
+        } else {
+            let kind = if self.accept_ghost { "default" } else { "hint" };
+            line.push_str(&format!(" [{kind}: {ghost}]"));
         }
         line
+    }
+
+    /// Renders the collapsed line shown after a valid submission.
+    #[must_use]
+    pub fn submitted(&self, value: &str, ansi: bool) -> String {
+        let shown = if value.is_empty() { "(empty)" } else { value };
+        let check = CHECK.to_string();
+        let marker = if ansi {
+            paint(Role::Ok, &check, true)
+        } else {
+            check
+        };
+        format!("{marker} {} \u{00B7} {shown}", self.label)
     }
 
     /// Returns the number of terminal columns occupied by visible ghost text.
@@ -171,6 +201,14 @@ impl GhostState {
         if !self.ghost_visible {
             return 0;
         }
-        self.ghost.as_deref().map_or(0, |text| text.chars().count())
+        let Some(ghost) = self.ghost.as_deref() else {
+            return 0;
+        };
+        let tag = if self.accept_ghost {
+            TAG_DEFAULT
+        } else {
+            TAG_HINT
+        };
+        ghost.chars().count() + 1 + tag.chars().count()
     }
 }

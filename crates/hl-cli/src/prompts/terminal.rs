@@ -3,6 +3,10 @@
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result, bail};
+use hl_core::terminal_config::{
+    BOX_EMPTY, BOX_FULL, CHECK, CROSS, CURSOR, MASK, PROMPT, stderr_color_enabled,
+};
+use inquire::ui::{Color, ErrorMessageRenderConfig, RenderConfig, StyleSheet, Styled};
 
 use super::Validator;
 use super::ghost::{CsiAction, EnterAction, GhostState, classify_csi};
@@ -12,6 +16,80 @@ mod render;
 
 use raw::{RawMode, peek_byte, read_char, read_csi};
 use render::{Redraw, note};
+
+/// Owned render strings backing one shared `inquire` render configuration.
+pub(super) struct RenderStrings {
+    prompt: String,
+    cursor: String,
+    full: String,
+    empty: String,
+    check: String,
+    cross: String,
+    color: bool,
+}
+
+impl RenderStrings {
+    pub(super) fn new() -> Self {
+        Self {
+            prompt: PROMPT.to_string(),
+            cursor: CURSOR.to_string(),
+            full: BOX_FULL.to_string(),
+            empty: BOX_EMPTY.to_string(),
+            check: CHECK.to_string(),
+            cross: CROSS.to_string(),
+            color: stderr_color_enabled(false),
+        }
+    }
+
+    pub(super) fn config(&self) -> RenderConfig<'_> {
+        let base = if self.color {
+            RenderConfig::default_colored()
+        } else {
+            RenderConfig::empty()
+        };
+        let error = if self.color {
+            ErrorMessageRenderConfig::empty()
+                .with_prefix(Styled::new(self.cross.as_str()).with_fg(Color::LightRed))
+                .with_message(StyleSheet::empty().with_fg(Color::LightRed))
+        } else {
+            ErrorMessageRenderConfig::empty().with_prefix(Styled::new(self.cross.as_str()))
+        };
+        let cursor = Styled::new(self.cursor.as_str());
+        let full = Styled::new(self.full.as_str());
+        let empty = Styled::new(self.empty.as_str());
+        let check = Styled::new(self.check.as_str());
+        let prompt = Styled::new(self.prompt.as_str());
+        if self.color {
+            RenderConfig {
+                prompt_prefix: prompt.with_fg(Color::LightGreen),
+                answered_prompt_prefix: check.with_fg(Color::DarkGreen),
+                highlighted_option_prefix: cursor.with_fg(Color::LightCyan),
+                unhighlighted_option_prefix: Styled::new(" "),
+                selected_checkbox: full.with_fg(Color::DarkGreen),
+                unselected_checkbox: empty,
+                password_mask: MASK,
+                error_message: error,
+                ..base
+            }
+        } else {
+            RenderConfig {
+                prompt_prefix: prompt,
+                answered_prompt_prefix: check,
+                highlighted_option_prefix: cursor,
+                unhighlighted_option_prefix: Styled::new(" "),
+                selected_checkbox: full,
+                unselected_checkbox: empty,
+                password_mask: MASK,
+                error_message: error,
+                ..base
+            }
+        }
+    }
+}
+
+pub(super) fn terminal_columns() -> Option<usize> {
+    raw::terminal_columns()
+}
 
 /// Runs the live dim-italic ghost editor on a raw terminal.
 pub(super) fn run_ghost(state: &mut GhostState, validator: Option<Validator>) -> Result<String> {
@@ -72,7 +150,7 @@ pub(super) fn run_ghost(state: &mut GhostState, validator: Option<Validator>) ->
                         redraw.draw(state)?;
                         continue;
                     }
-                    print!("\r\n");
+                    print!("\r\x1b[2K{}\r\n", state.submitted(&value, true));
                     let _ = std::io::stdout().flush();
                     return Ok(value);
                 }
@@ -97,13 +175,7 @@ pub(super) fn run_ghost(state: &mut GhostState, validator: Option<Validator>) ->
 /// Runs the plain line reader used when output is not a color terminal.
 pub(super) fn run_plain(state: &mut GhostState, validator: Option<Validator>) -> Result<String> {
     loop {
-        print!("? {}", state.label());
-        if let Some(default) = state.default_value() {
-            print!(" [{default}]");
-        } else if let Some(hint) = state.hint() {
-            print!(" [{hint}]");
-        }
-        print!(" ");
+        print!("{} ", state.render(false));
         std::io::stdout().flush()?;
         let mut line = String::new();
         let read = std::io::stdin()
@@ -121,10 +193,11 @@ pub(super) fn run_plain(state: &mut GhostState, validator: Option<Validator>) ->
         if let Some(check) = validator
             && let Err(message) = check(&value)
         {
-            println!("{message}");
+            println!("{}", super::rejection_line(&message));
             state.restore_after_error(&value);
             continue;
         }
+        println!("{}", state.submitted(&value, false));
         state.restore_after_error(&value);
         return Ok(value);
     }

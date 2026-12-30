@@ -1,24 +1,11 @@
-//! Redraw tracking, connector rail notes, and cancel collapse for the editor.
+//! Redraw tracking, rejection notes, and cancel collapse for the editor.
 
 use std::io::Write;
 
 use anyhow::Result;
 
-use super::raw::terminal_columns;
 use crate::prompts::ghost::GhostState;
-use hl_core::terminal_config::{CONNECTOR, CROSS, Role, paint, rail_enabled, stdout_color_enabled};
-
-/// Draws the gray connector rail that sits left of a continuation line.
-fn rail() -> String {
-    let columns = std::env::var("COLUMNS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .or_else(terminal_columns);
-    if !rail_enabled(columns) {
-        return String::new();
-    }
-    format!("{} ", paint(Role::Rail, &CONNECTOR.to_string(), true))
-}
+use crate::prompts::rejection_line;
 
 /// Tracks the prompt block so redraws and cancels erase exactly the drawn lines.
 pub(super) struct Redraw {
@@ -71,17 +58,10 @@ impl Redraw {
     }
 }
 
-/// Prints an inline error continuation line with a cross marker.
+/// Prints an inline rejection continuation line.
 pub(super) fn note(message: &str) -> Result<()> {
     let mut output = std::io::stdout().lock();
-    let text = format!("{} {message}", CROSS);
-    let styled = paint(Role::Fail, &text, stdout_color_enabled(false));
-    let prefix = rail();
-    if prefix.is_empty() {
-        write!(output, "\r\n{styled}\r\n")?;
-    } else {
-        write!(output, "\r\n{prefix}{styled}\r\n")?;
-    }
+    write!(output, "\r\n{}\r\n", rejection_line(message))?;
     output.flush()?;
     Ok(())
 }

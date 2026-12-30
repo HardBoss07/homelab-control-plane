@@ -5,6 +5,20 @@ use hl_core::validation::{
     validate_stack_name,
 };
 
+fn clean(error: impl ToString) -> String {
+    let text = error.to_string();
+    let text = text
+        .strip_prefix("manifest validation failed: ")
+        .unwrap_or(&text)
+        .trim_end_matches('.')
+        .to_owned();
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_ascii_lowercase(), chars.as_str()),
+        None => text,
+    }
+}
+
 /// Rejects empty or non-ASCII node names.
 pub fn node_name(value: &str) -> Result<(), String> {
     let trimmed = value.trim();
@@ -25,22 +39,22 @@ pub fn root_domain(value: &str) -> Result<(), String> {
     if trimmed.is_empty() || trimmed.contains(char::is_whitespace) || !trimmed.contains('.') {
         return Err("root domain must be a dotted domain name".into());
     }
-    validate_hostname(trimmed).map_err(|error| error.to_string())
+    validate_hostname(trimmed).map_err(clean)
 }
 
 /// Requires an IPv4 address inside the Tailscale CGNAT range.
 pub fn tailscale_ip(value: &str) -> Result<(), String> {
-    validate_cgnat_ip(value.trim()).map_err(|error| error.to_string())
+    validate_cgnat_ip(value.trim()).map_err(clean)
 }
 
 /// Requires a lowercase stack directory name.
 pub fn stack_name(value: &str) -> Result<(), String> {
-    validate_stack_name(value.trim()).map_err(|error| error.to_string())
+    validate_stack_name(value.trim()).map_err(clean)
 }
 
 /// Requires an `https://` Git clone URL without embedded credentials.
 pub fn git_https_url(value: &str) -> Result<(), String> {
-    validate_git_https_url(value.trim()).map_err(|error| error.to_string())
+    validate_git_https_url(value.trim()).map_err(clean)
 }
 
 /// Requires a non-empty value after trimming.
@@ -60,7 +74,7 @@ pub fn subdomain(value: &str) -> Result<(), String> {
     if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
         return Err("subdomain cannot be empty or contain whitespace".into());
     }
-    validate_hostname(trimmed).map_err(|error| error.to_string())
+    validate_hostname(trimmed).map_err(clean)
 }
 
 /// Requires a decimal port in the range 1-65535.
@@ -69,7 +83,7 @@ pub fn port(value: &str) -> Result<(), String> {
         .trim()
         .parse::<u16>()
         .map_err(|_| "enter a port number between 1 and 65535".to_owned())?;
-    validate_port(parsed).map_err(|error| error.to_string())
+    validate_port(parsed).map_err(clean)
 }
 
 /// Accepts a blank value or a non-negative integer.

@@ -1,6 +1,7 @@
 use std::io::IsTerminal;
 
 use anyhow::{Context, Result};
+use hl_core::terminal_config::{CONNECTOR, CROSS, Role, paint, rail_enabled, stdout_color_enabled};
 use inquire::{Confirm, InquireError, MultiSelect, Password, Select, Text};
 use zeroize::Zeroizing;
 
@@ -9,9 +10,32 @@ mod terminal;
 pub mod validators;
 
 use ghost::GhostState;
+use terminal::RenderStrings;
 
 /// Validates a raw text answer before it is returned to the caller.
 pub type Validator = fn(&str) -> Result<(), String>;
+
+const HELP_SELECT: &str = "Up/Down to move, Enter to confirm";
+const HELP_MULTI: &str = "Space to toggle, Enter to confirm";
+const HELP_CONFIRM: &str = "y for yes, n for no";
+
+/// Renders one rejection line with the shared cross marker and optional rail.
+#[must_use]
+pub fn rejection_line(message: &str) -> String {
+    let color = stdout_color_enabled(false);
+    let marker = format!("{} {message}", CROSS);
+    let styled = paint(Role::Fail, &marker, color);
+    let columns = std::env::var("COLUMNS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .or_else(terminal::terminal_columns);
+    if color && rail_enabled(columns) {
+        let rail = paint(Role::Rail, &CONNECTOR.to_string(), color);
+        format!("{rail} {styled}")
+    } else {
+        styled
+    }
+}
 
 /// Terminal-independent prompt surface so commands can be tested with scripted answers.
 pub trait Prompt {
@@ -40,7 +64,7 @@ pub trait Prompt {
             };
             match check(&value) {
                 Ok(()) => return Ok(value),
-                Err(message) => self.message(&message)?,
+                Err(message) => self.reject(&message)?,
             }
         }
     }
@@ -67,6 +91,11 @@ pub trait Prompt {
     fn confirm_default(&mut self, label: &str, default: bool) -> Result<bool> {
         let _ = default;
         self.confirm(label)
+    }
+
+    /// Reports a validation or input rejection with the shared marker.
+    fn reject(&mut self, message: &str) -> Result<()> {
+        self.message(&rejection_line(message))
     }
 
     /// Shows informational output, such as a TOTP QR code.
@@ -103,29 +132,40 @@ impl Prompt for TerminalPrompt {
     }
 
     fn prefilled_text(&mut self, label: &str, initial: &str) -> Result<String> {
+        let strings = RenderStrings::new();
         Text::new(label)
             .with_initial_value(initial)
+            .with_render_config(strings.config())
+            .with_help_message("Enter to accept, or edit the value")
             .prompt()
             .map_err(|error| prompt_error("read", label, error))
     }
 
     fn password(&mut self, label: &str) -> Result<Zeroizing<String>> {
+        let strings = RenderStrings::new();
         let value = Password::new(label)
             .without_confirmation()
+            .with_render_config(strings.config())
             .prompt()
             .map_err(|error| prompt_error("read", label, error))?;
         Ok(Zeroizing::new(value))
     }
 
     fn select(&mut self, label: &str, options: &[String]) -> Result<usize> {
+        let strings = RenderStrings::new();
         let choice = Select::new(label, options.to_vec())
+            .with_render_config(strings.config())
+            .with_help_message(HELP_SELECT)
             .prompt()
             .map_err(|error| prompt_error("select", label, error))?;
         index_of(options, &choice)
     }
 
     fn multi_select(&mut self, label: &str, options: &[String]) -> Result<Vec<usize>> {
+        let strings = RenderStrings::new();
         let choices = MultiSelect::new(label, options.to_vec())
+            .with_render_config(strings.config())
+            .with_help_message(HELP_MULTI)
             .prompt()
             .map_err(|error| prompt_error("select", label, error))?;
         choices
@@ -135,14 +175,26 @@ impl Prompt for TerminalPrompt {
     }
 
     fn confirm(&mut self, label: &str) -> Result<bool> {
-        Confirm::new(label)
+        let strings = RenderStrings::new();
+        let display =
+            if label.contains("(Y/n)") || label.contains("(y/N)") || label.contains("(y/n)") {
+                label.to_owned()
+            } else {
+                format!("{label} (y/n)")
+            };
+        Confirm::new(&display)
+            .with_render_config(strings.config())
+            .with_help_message(HELP_CONFIRM)
             .prompt()
             .map_err(|error| prompt_error("confirm", label, error))
     }
 
     fn confirm_default(&mut self, label: &str, default: bool) -> Result<bool> {
+        let strings = RenderStrings::new();
         Confirm::new(label)
             .with_default(default)
+            .with_render_config(strings.config())
+            .with_help_message(HELP_CONFIRM)
             .prompt()
             .map_err(|error| prompt_error("confirm", label, error))
     }
