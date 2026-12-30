@@ -96,6 +96,10 @@ pub enum CliCommand {
         command: SecretCommand,
     },
     /// Run pre-hooks, Restic snapshot, staging purge, and retention.
+    ///
+    /// Manual backups for container-owned data must run through `homelab-d`
+    /// (`POST /api/backup` or the web console) because this process does not
+    /// inherit the daemon's ambient `CAP_DAC_READ_SEARCH` capability.
     Backup,
     /// Export an encrypted disaster recovery bundle.
     ExportBundle {

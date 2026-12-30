@@ -42,7 +42,9 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true
-CapabilityBoundingSet=
+# Backups read app data owned by container UIDs without chowning data dirs.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_DAC_READ_SEARCH
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 PrivateDevices=true
 ProtectKernelTunables=true

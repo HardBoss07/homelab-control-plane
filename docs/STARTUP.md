@@ -457,26 +457,13 @@ Follow [docs/OPERATIONS.md](OPERATIONS.md) for binary and unit upgrades, `/healt
 
 ### Backups and Bare-Metal Restore
 
-1. Run an immediate backup pass:
-
-```bash
-sudo -u homelab hl-cli backup
-```
+1. Run an immediate backup pass through the daemon: use the web console backup action or `POST /api/backup` with a current TOTP code.
 
 An `<all>` backup includes only data directories for stacks currently listed in `homelab.toml`, plus `data/core-ingress` and `staging`. Leftover `data/<stack>` directories from removed stacks stay on disk but are not included until the stack is added back to the manifest.
 
-Container workloads often create files owned by container UIDs such as `www-data` (33) or `999`. The unprivileged `homelab` user cannot read those files with plain discretionary permissions, so `restic` fails instead of silently dropping data. When a stack needs container-owned volumes backed up, grant only `CAP_DAC_READ_SEARCH` to `homelab-d` through a systemd drop-in:
+Container workloads often create files owned by container UIDs such as `www-data` (33) or `999`. The unprivileged `homelab` user cannot read those files with plain discretionary permissions, so `restic` fails instead of silently dropping data. The shipped `deploy/homelab-d.service` grants only `CAP_DAC_READ_SEARCH` through `CapabilityBoundingSet` and `AmbientCapabilities`, so backups run by the daemon can read those files without `chown`ing app data.
 
-```bash
-sudo install -d -m 0755 /etc/systemd/system/homelab-d.service.d
-sudo tee /etc/systemd/system/homelab-d.service.d/restic-read.conf >/dev/null <<'EOF'
-[Service]
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH
-AmbientCapabilities=CAP_DAC_READ_SEARCH
-EOF
-sudo systemctl daemon-reload
-sudo systemctl restart homelab-d
-```
+Manual backups for container-owned data must run through the daemon (`POST /api/backup` or the web console). An interactive `sudo -u homelab hl-cli backup` does not inherit `homelab-d`'s ambient `CAP_DAC_READ_SEARCH` capability, and running `hl-cli backup` as `root` leaves root-owned files in the Restic repository. If a host still runs an older unit without the capability, install the current `deploy/homelab-d.service`, then run `sudo systemctl daemon-reload` and `sudo systemctl restart homelab-d`.
 
 Do not use `--ignore-inode` or other options that skip unreadable files. A backup that exits zero while omitting unreadable files hides data loss. The daemon must still read its own runtime env directory; if a previous root invocation left `/run/homelab-d/env` owned by root, run `sudo chown -R homelab:homelab /run/homelab-d/env` or run `sudo hl-cli apply` with the current binary to repair it.
 

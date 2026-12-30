@@ -43,11 +43,7 @@ Run every command as root unless the step says otherwise. Keep a terminal open w
    sudo -u homelab git commit -m "pre-upgrade snapshot"
    ```
 
-4. Run a backup:
-
-   ```bash
-   sudo -u homelab hl-cli backup
-   ```
+4. Run a backup through the daemon: use the web console backup action or `POST /api/backup` with a current TOTP code. Do not run `sudo -u homelab hl-cli backup` for container-owned data because it does not inherit the daemon's ambient `CAP_DAC_READ_SEARCH`, and do not run `hl-cli backup` as `root` because it leaves root-owned files in the Restic repository.
 
 ### 1.2 Upgrade the binaries and the unit
 
@@ -292,7 +288,7 @@ Confirmation and safety properties:
 ### 3.9 Troubleshooting notes
 
 - **Web console plan returns permission denied for `/run/homelab-d/env/<stack>/<service>.env`:** A root `hl-cli apply` created the tmpfs env directory as `root:root`. Current builds hand ownership to `homelab`, but repair existing state with `sudo chown -R homelab:homelab /run/homelab-d/env` or rerun `sudo hl-cli apply` from the current binary.
-- **Restic backup cannot read container-owned files:** The failure reports `permission denied` for files under `/srv/homelab/data/<stack>` owned by container UIDs. Add the narrow `CAP_DAC_READ_SEARCH` systemd drop-in documented in [STARTUP.md](STARTUP.md) under Backups and Bare-Metal Restore, then reload and restart `homelab-d`. Do not skip unreadable files in the backup command.
+- **Restic backup cannot read container-owned files:** The failure reports `permission denied` for files under `/srv/homelab/data/<stack>` owned by container UIDs. Confirm the installed `homelab-d.service` grants only `CAP_DAC_READ_SEARCH` in `CapabilityBoundingSet` and `AmbientCapabilities` as documented in [STARTUP.md](STARTUP.md) under Backups and Bare-Metal Restore, then reload and restart `homelab-d`. Run manual backups through the daemon, not as `root` or an unprivileged `hl-cli backup`. Do not skip unreadable files in the backup command.
 - **Overlapping or garbled QR codes:** the half-block QR rendering used by `hl-cli init` and the wizard depends on a monospaced font whose character cell is about twice as tall as it is wide. If the terminal client does not provide that cell geometry (non-monospace font, custom scaling, or a multiplexer with resized cells), the half-block rows visually overlap. This is a client-side rendering property, not a server bug: switch to a standard monospace font or enlarge the terminal window, then re-run the step.
 - **`wipe must run as root`:** run with `sudo`, or use `--dry-run` to inspect the plan without root.
 - **Confirmation refused in a script:** pass `--confirm 'WIPE <node>'` together with `--i-know-there-is-no-undo`.
