@@ -9,6 +9,7 @@ pub mod host_checks;
 pub mod identity;
 pub mod prompts;
 pub mod rmem;
+pub mod root_guard;
 pub mod service_activation;
 pub mod util;
 pub mod wipe;
@@ -22,12 +23,18 @@ use crate::prompts::Prompt;
 
 /// Executes one parsed CLI command against a control plane root.
 pub async fn dispatch(cli: Cli, layout: PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
+    if let Some(spec) = root_guard::guard_spec(&cli.command) {
+        root_guard::ensure_not_root_with_guidance(
+            prompt,
+            spec.command,
+            spec.allow_root,
+            hl_core::host::process_is_root,
+            spec.guidance,
+        )?;
+    }
     match cli.command {
         CliCommand::Init => commands::init::run(&layout, prompt).await,
-        CliCommand::Add { allow_root } => {
-            commands::add::ensure_not_root(prompt, allow_root, hl_core::host::process_is_root)?;
-            commands::add::run(&layout, prompt).await
-        }
+        CliCommand::Add { .. } => commands::add::run(&layout, prompt).await,
         CliCommand::Resume {
             allow_external_restic,
         } => commands::session::resume(&layout, prompt, allow_external_restic).await,
