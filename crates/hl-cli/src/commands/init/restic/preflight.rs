@@ -71,7 +71,7 @@ pub fn preflight_restic_root(
         if !prompt.is_interactive() {
             bail!("{message}");
         }
-        prompt.message(&message)?;
+        prompt.reject(&message)?;
         return Ok(None);
     }
     if allow_external_restic {
@@ -137,9 +137,9 @@ pub fn prompt_restic_repository(
             if local_relative {
                 let _ = preflight_restic_root(layout, prompt, candidate, allow_external_restic)?;
             } else {
-                prompt.message(&format!(
-                    "Invalid Restic repository: {error}. Use an absolute local path \
-                     or a local:, s3:, b2:, rest:, sftp:, rclone:, gs:, or azure: URI."
+                prompt.reject(&format!(
+                    "invalid restic repository: {error}; use an absolute local path \
+                     or a local:, s3:, b2:, rest:, sftp:, rclone:, gs:, or azure: URI"
                 ))?;
             }
             continue;

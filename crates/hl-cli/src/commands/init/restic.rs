@@ -25,11 +25,11 @@ pub fn confirm_restic_password(prompt: &mut dyn Prompt) -> Result<Zeroizing<Stri
         let password = prompt.password("Restic repository password (input hidden)")?;
         let confirmation = prompt.password("Confirm Restic repository password (input hidden)")?;
         if password.is_empty() {
-            prompt.message("The Restic password is empty; enter a non-empty password.")?;
+            prompt.reject("the restic password is empty; enter a non-empty password")?;
             continue;
         }
         if password.as_str() != confirmation.as_str() {
-            prompt.message("The two entries do not match; enter the password twice again.")?;
+            prompt.reject("the two entries do not match; enter the password twice again")?;
             continue;
         }
         return Ok(password);

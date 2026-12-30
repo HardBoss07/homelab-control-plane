@@ -36,11 +36,7 @@ pub fn run(layout: &PathLayout, options: &DoctorOptions) -> Result<()> {
     let report = collect_checks(layout, options);
     let color = stdout_color_enabled(false);
     for check in &report {
-        let badge = paint(
-            status_role(check.status),
-            &format!("[{}]", check.status.label()),
-            color,
-        );
+        let badge = paint(status_role(check.status), check.status.label(), color);
         println!("{badge} {}: {}", check.name, check.detail);
     }
     if report

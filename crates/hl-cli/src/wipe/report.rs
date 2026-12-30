@@ -1,6 +1,6 @@
 //! Human-readable wipe plan and result rendering.
 
-use hl_core::terminal_config::{RULE_WIDTH, rule};
+use hl_core::terminal_config::{BADGE_FAIL, RULE_WIDTH, Role, paint, rule, stdout_color_enabled};
 
 use crate::prompts::Prompt;
 
@@ -102,8 +102,9 @@ pub fn print_report(prompt: &mut dyn Prompt, report: &WipeReport) -> Result<(), 
         report.skipped.len(),
         report.failures.len()
     ))?;
+    let badge = paint(Role::Fail, BADGE_FAIL, stdout_color_enabled(false));
     for failure in &report.failures {
-        prompt.message(&format!("  FAILED: {failure}"))?;
+        prompt.message(&format!("  {badge} {failure}"))?;
     }
     if let Some(cloudflare) = &report.cloudflare {
         prompt.message("\nCloudflare cleanup:")?;
@@ -117,7 +118,7 @@ pub fn print_report(prompt: &mut dyn Prompt, report: &WipeReport) -> Result<(), 
             prompt.message(&format!("  {line}"))?;
         }
         for failure in &cloudflare.failures {
-            prompt.message(&format!("  FAILED: {failure}"))?;
+            prompt.message(&format!("  {badge} {failure}"))?;
         }
         if !cloudflare.failures.is_empty() {
             prompt.message(

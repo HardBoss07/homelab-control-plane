@@ -1,7 +1,9 @@
 //! Read-only execution plan: ingress, Cloudflare DNS, and compose recreations.
 
 use anyhow::Result;
-use hl_core::terminal_config::{MARK_ADDED, MARK_CHANGED, MARK_REMOVED};
+use hl_core::terminal_config::{
+    MARK_ADDED, MARK_CHANGED, MARK_REMOVED, Role, paint, stdout_color_enabled,
+};
 use hl_core::{Manifest, PathLayout};
 use hl_secrets::VaultData;
 use serde::Serialize;
@@ -71,6 +73,10 @@ pub fn render(report: &PlanReport, json: bool) -> Result<String> {
     if json {
         return Ok(serde_json::to_string_pretty(report)?);
     }
+    let color = stdout_color_enabled(false);
+    let added = paint(Role::Ok, &MARK_ADDED.to_string(), color);
+    let changed = paint(Role::Warn, &MARK_CHANGED.to_string(), color);
+    let removed = paint(Role::Fail, &MARK_REMOVED.to_string(), color);
     let mut lines = Vec::new();
     lines.push(format!(
         "Traefik ingress: {} added, {} changed, {} removed",
@@ -82,13 +88,13 @@ pub fn render(report: &PlanReport, json: bool) -> Result<String> {
         lines.push("  dynamic.yml does not exist yet".to_owned());
     }
     for key in &report.ingress.routers_added {
-        lines.push(format!("  {MARK_ADDED} router {key}"));
+        lines.push(format!("  {added} router {key}"));
     }
     for key in &report.ingress.routers_changed {
-        lines.push(format!("  {MARK_CHANGED} router {key}"));
+        lines.push(format!("  {changed} router {key}"));
     }
     for key in &report.ingress.routers_removed {
-        lines.push(format!("  {MARK_REMOVED} router {key}"));
+        lines.push(format!("  {removed} router {key}"));
     }
 
     if report.dns.skipped {
@@ -124,14 +130,14 @@ pub fn render(report: &PlanReport, json: bool) -> Result<String> {
                 stack.missing_bind_dirs.len()
             ));
             for dir in &stack.missing_bind_dirs {
-                lines.push(format!("      {MARK_ADDED} {dir}"));
+                lines.push(format!("      {added} {dir}"));
             }
         }
     }
     lines.push(if report.changed {
-        "Plan: changes pending.".to_owned()
+        paint(Role::Warn, "Plan: changes pending.", color)
     } else {
-        "Plan: no changes.".to_owned()
+        paint(Role::Ok, "Plan: no changes.", color)
     });
     Ok(lines.join("\n"))
 }

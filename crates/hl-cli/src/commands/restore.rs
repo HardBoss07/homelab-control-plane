@@ -45,7 +45,7 @@ pub fn run(layout: &PathLayout, prompt: &mut dyn Prompt, inputs: &RestoreInputs)
     };
     let secret_key = read_secret(
         inputs.identity_file.as_deref(),
-        "Age identity secret key (AGE-SECRET-KEY-1...)",
+        "Age identity secret key (AGE-SECRET-KEY-1...) (input hidden)",
         prompt,
     )?;
     let identity = VaultIdentity::from_secret_key(secret_key.trim())

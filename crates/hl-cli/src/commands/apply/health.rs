@@ -1,6 +1,7 @@
 //! Manifest, drift, and container health reporting for apply workflows.
 
 use anyhow::Result;
+use hl_core::terminal_config::{Role, paint, stdout_color_enabled};
 use hl_core::{BYTES_PER_MIB, Manifest, PathLayout};
 use hl_docker::{ContainerMetrics, DockerEngine};
 use hl_ingress::{DriftStatus, check_local_drift};
@@ -68,21 +69,29 @@ pub async fn print_health_summary(
 /// Formats one container status line, including exit codes and health context.
 #[must_use]
 pub fn format_metric(metric: &ContainerMetrics) -> String {
+    let color = stdout_color_enabled(false);
     let status = if metric.status == "exited" {
         let code = metric
             .exit_code
             .map_or_else(|| "unknown".to_owned(), |value| value.to_string());
-        let verdict = if metric.exit_code == Some(0) {
-            "OK"
+        let (verdict, role) = if metric.exit_code == Some(0) {
+            ("OK", Role::Ok)
         } else {
-            "FAILED"
+            ("FAILED", Role::Fail)
         };
-        format!("exited ({code}) {verdict}")
+        format!("exited ({code}) {}", paint(role, verdict, color))
     } else {
         metric.status.clone()
     };
     let health = match metric.health.as_deref() {
-        Some(value) => format!("health={value}"),
+        Some(value) => {
+            let role = match value {
+                "healthy" => Role::Ok,
+                "unhealthy" => Role::Fail,
+                _ => Role::Warn,
+            };
+            format!("health={}", paint(role, value, color))
+        }
         None => "health=none (no Docker HEALTHCHECK configured)".to_owned(),
     };
     format!(

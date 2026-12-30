@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use hl_core::terminal_config::{BADGE_FAIL, BADGE_PASS, BADGE_SKIP, BADGE_WARN};
 use hl_core::{PathLayout, check_mode};
 use hl_secrets::SecretsError;
 
@@ -44,10 +45,10 @@ impl CheckStatus {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Pass => "PASS",
-            Self::Warn => "WARN",
-            Self::Fail => "FAIL",
-            Self::Skip => "SKIP",
+            Self::Pass => BADGE_PASS,
+            Self::Warn => BADGE_WARN,
+            Self::Fail => BADGE_FAIL,
+            Self::Skip => BADGE_SKIP,
         }
     }
 }

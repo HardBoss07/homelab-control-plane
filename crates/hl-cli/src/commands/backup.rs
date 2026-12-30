@@ -90,7 +90,8 @@ pub async fn bootstrap(
         Some("123456"),
         Some(validators::totp_code),
     )?;
-    let secret_key = prompt.password("Age identity secret key (AGE-SECRET-KEY-1...)")?;
+    let secret_key =
+        prompt.password("Age identity secret key (AGE-SECRET-KEY-1...) (input hidden)")?;
     let identity = VaultIdentity::from_secret_key(secret_key.trim())
         .context("the supplied age identity secret key is invalid")?;
 

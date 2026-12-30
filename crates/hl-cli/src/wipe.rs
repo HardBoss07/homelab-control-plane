@@ -71,7 +71,7 @@ pub async fn run(
         if !cleanup_cloudflare {
             cleanup_cloudflare = prompt.confirm_default(
                 "Also delete the Cloudflare Tunnel, DNS CNAMEs pointing to the tunnel, and \
-                 'homelab-' Access applications using the vault credentials? (default: No)",
+                 'homelab-' Access applications using the vault credentials?",
                 false,
             )?;
         }

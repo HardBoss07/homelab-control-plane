@@ -5,13 +5,19 @@ use hl_cli::cli::Cli;
 use hl_cli::error::CliError;
 use hl_cli::prompts::TerminalPrompt;
 use hl_core::PathLayout;
+use hl_core::terminal_config::{CROSS, Role, paint, stderr_color_enabled};
 
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Error: {error:?}");
+            let text = format!("Error: {error:?}");
+            if stderr_color_enabled(false) {
+                eprintln!("{}", paint(Role::Fail, &format!("{CROSS} {text}"), true));
+            } else {
+                eprintln!("{text}");
+            }
             ExitCode::from(exit_code(&error))
         }
     }

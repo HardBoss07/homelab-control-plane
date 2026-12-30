@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail};
 use hl_core::PathLayout;
+use hl_core::terminal_config::TAG_RECOMMENDED;
 use hl_secrets::{VaultData, save_vault};
 use hl_wizard::gates::generate_secret;
 use zeroize::Zeroizing;
@@ -68,10 +69,10 @@ fn rotate(layout: &PathLayout, prompt: &mut dyn Prompt) -> Result<()> {
         .get(index)
         .context("selected secret key disappeared")?
         .clone();
-    let modes = to_owned(&[
-        "Generate random value (recommended)",
-        "Enter value manually",
-    ]);
+    let modes = vec![
+        format!("Generate random value {TAG_RECOMMENDED}"),
+        "Enter value manually".to_owned(),
+    ];
     let value = if prompt.select("Rotation method", &modes)? == 0 {
         rotated_generated(prompt, &key)?
     } else {
@@ -115,11 +116,11 @@ fn prompt_secret_pair(prompt: &mut dyn Prompt, label: &str) -> Result<Zeroizing<
         let value = prompt.password(label)?;
         let confirmation = prompt.password(&format!("Confirm {label}"))?;
         if value.is_empty() {
-            prompt.message("The secret value is empty; enter a non-empty value.")?;
+            prompt.reject("the secret value is empty; enter a non-empty value")?;
             continue;
         }
         if value.as_str() != confirmation.as_str() {
-            prompt.message("The two entries do not match; enter the secret twice again.")?;
+            prompt.reject("the two entries do not match; enter the secret twice again")?;
             continue;
         }
         return Ok(value);
