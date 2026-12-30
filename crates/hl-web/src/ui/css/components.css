@@ -1,7 +1,7 @@
 /* Console component layer: tables, toasts, the confirmation modal, secret
 chips, status cards, badges, quick-range buttons, and the raw inspection
-panel. Loads after styles.css so these rules override the base layer, and
-reads the same bento-apple tokens from styles-tokens.css. */
+panel. Loads after css/base.css so these rules override the base layer, and
+reads the same bento-apple tokens from css/tokens.css. */
 
 /* Horizontal scroll wrapper for wide data tables. The container carries
    the id; at 640px and 375px the table scrolls inside the wrapper instead
@@ -58,8 +58,28 @@ both the accent and danger fills. */
   margin: 0 6px 4px 0;
 }
 /* Icon glyphs inside lifecycle buttons: a fixed 16px box keeps the button
-compact while the stroke inherits the button text color. */
-.stack-actions button svg { width: 16px; height: 16px; display: block; }
+compact while the mask inherits the button text color. The SVG files live
+under ui/assets/ and are served same-origin. */
+.stack-actions button svg,
+.stack-actions button .stack-icon {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+.stack-icon {
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+.stack-icon-start { -webkit-mask-image: url("/assets/icon-start.svg"); mask-image: url("/assets/icon-start.svg"); }
+.stack-icon-stop { -webkit-mask-image: url("/assets/icon-stop.svg"); mask-image: url("/assets/icon-stop.svg"); }
+.stack-icon-restart { -webkit-mask-image: url("/assets/icon-restart.svg"); mask-image: url("/assets/icon-restart.svg"); }
+.stack-icon-update { -webkit-mask-image: url("/assets/icon-update.svg"); mask-image: url("/assets/icon-update.svg"); }
+.stack-icon-remove { -webkit-mask-image: url("/assets/icon-remove.svg"); mask-image: url("/assets/icon-remove.svg"); }
 .stack-actions button.danger {
   background: var(--ds-danger);
   border-color: var(--ds-danger);

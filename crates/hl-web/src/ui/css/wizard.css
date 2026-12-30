@@ -1,5 +1,5 @@
 /* Wizard field controls: inline password actions and the structured volume
-mapping editor. Loads after styles-components.css so the row layout wins
+mapping editor. Loads after css/components.css so the row layout wins
 inside the onboarding form. */
 
 .password-input-row {

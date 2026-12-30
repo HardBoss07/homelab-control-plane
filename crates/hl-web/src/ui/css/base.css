@@ -1,6 +1,6 @@
 /* Console base layer: page skeleton, headings, labels, and the shared form
-controls. Design tokens live in styles-tokens.css, which loads before this
-file, and panel component rules live in styles-components.css, which loads
+controls. Design tokens live in css/tokens.css, which loads before this
+file, and panel component rules live in css/components.css, which loads
 after it so component overrides win. */
 
 body {
@@ -232,7 +232,7 @@ and the sign-in form. */
   gap: 8px;
 }
 /* Bento cell grid: the status cards form the multi-column mosaic. The
-tablet and phone breakpoints in styles-responsive.css collapse it to 2
+tablet and phone breakpoints in css/responsive.css collapse it to 2
 and 1 columns; every cell keeps the 1px edge and 18px radius tokens. */
 .bento-grid {
   display: grid;

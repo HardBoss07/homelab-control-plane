@@ -1,9 +1,9 @@
 /* Console state layer: hover, pressed, and data-state hooks mapped to the
-bento-apple tokens. Loads after styles-components.css, so these rules win
+bento-apple tokens. Loads after css/components.css, so these rules win
 over the base and component layers without touching either. Hover lifts a
 control with the component shadow; pressing removes the shadow so the
 control reads as pushed down; focus-visible keeps the 2px accent ring
-declared in styles.css. data-state carries the on/off contract for nav
+declared in css/base.css. data-state carries the on/off contract for nav
 tabs and alert banners, and colors the functional status dots that mark
 every health indicator. */
 
