@@ -3,16 +3,7 @@
 // guarantees every dependency is defined before this file runs.
 
 (function () {
-  const hl = window.hlCore;
-  const statusLine = document.getElementById("status");
-  if (!hl) {
-    if (statusLine) {
-      statusLine.textContent = "Console core failed to load.";
-      statusLine.className = "error";
-    }
-    return;
-  }
-  const modules = [
+  const MODULES = [
     "hlHelpers",
     "hlUiHelpers",
     "hlWizardForm",
@@ -28,11 +19,21 @@
     "hlRollback",
     "hlPanels",
   ];
-  const missing = modules.filter((name) => typeof window[name] !== "function");
+
+  const hl = window.hlCore;
+  const statusLine = document.getElementById("status");
+  if (!hl) {
+    if (statusLine) {
+      statusLine.textContent = "Console core failed to load.";
+      statusLine.className = "error";
+    }
+    return;
+  }
+  const missing = MODULES.filter((name) => typeof window[name] !== "function");
   if (missing.length) {
     hl.notify("Console modules failed to load: " + missing.join(", "), false);
     return;
   }
-  for (const name of modules) window[name](hl);
+  for (const name of MODULES) window[name](hl);
   hl.show("onboarding");
 })();

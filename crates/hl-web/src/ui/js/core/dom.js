@@ -1,7 +1,7 @@
 // Shared console core, DOM half: one toast at a time, tab-scoped error
 // banners, field highlighting, the confirmation dialog, and view
 // switching. The DOM builders (el, displayText, table, print) live in
-// core-dom-builders.js, which loads before this file.
+// core/dom-builders.js, which loads before this file.
 
 (function () {
   const TOAST_TTL_MS = 6000;
@@ -93,6 +93,54 @@
     if (node) node.classList.add("field-error");
   }
 
+  function buildConfirmField(spec) {
+    const label = el("label", "", spec.label);
+    const input = el("input");
+    input.type = spec.type || "text";
+    input.autocomplete = "off";
+    if (spec.totp) {
+      input.classList.add("totp");
+      input.inputMode = "numeric";
+      input.maxLength = 6;
+    }
+    input.addEventListener("input", () =>
+      input.classList.remove("field-error"),
+    );
+    return { label: label, entry: { spec: spec, node: input } };
+  }
+
+  function validateConfirmField(entry) {
+    const value = entry.node.value.trim();
+    if (entry.spec.require !== undefined && value !== entry.spec.require) {
+      entry.node.classList.add("field-error");
+      notify("The confirmation text must match exactly. Try again.", false);
+      return null;
+    }
+    if (entry.spec.totp && !TOTP_PATTERN.test(value)) {
+      entry.node.classList.add("field-error");
+      notify("TOTP codes are exactly 6 digits. Try again.", false);
+      return null;
+    }
+    return value;
+  }
+
+  function buildConfirmButtons(options, onConfirm, onCancel) {
+    const row = el("div", "row");
+    const confirmButton = el(
+      "button",
+      "danger",
+      options.confirmLabel || "Confirm",
+    );
+    confirmButton.type = "button";
+    const cancelButton = el("button", "secondary", "Cancel");
+    cancelButton.type = "button";
+    confirmButton.addEventListener("click", onConfirm);
+    cancelButton.addEventListener("click", onCancel);
+    row.appendChild(confirmButton);
+    row.appendChild(cancelButton);
+    return row;
+  }
+
   // Modal confirmation dialog. Each entry in options.fields renders one input;
   // `require` pins the exact value and `totp` enforces six digits. Resolves to
   // a name-to-value map on confirm, or null on cancel.
@@ -104,66 +152,34 @@
       if (options.message) box.appendChild(el("p", "muted", options.message));
       const fields = [];
       for (const spec of options.fields || []) {
-        box.appendChild(el("label", "", spec.label));
-        const input = el("input");
-        input.type = spec.type || "text";
-        input.autocomplete = "off";
-        if (spec.totp) {
-          input.classList.add("totp");
-          input.inputMode = "numeric";
-          input.maxLength = 6;
-        }
-        box.appendChild(input);
-        input.addEventListener("input", () =>
-          input.classList.remove("field-error"),
-        );
-        fields.push({ spec: spec, node: input });
+        const built = buildConfirmField(spec);
+        box.appendChild(built.label);
+        box.appendChild(built.entry.node);
+        fields.push(built.entry);
       }
-      const row = el("div", "row");
-      const confirmButton = el(
-        "button",
-        "danger",
-        options.confirmLabel || "Confirm",
-      );
-      confirmButton.type = "button";
-      const cancelButton = el("button", "secondary", "Cancel");
-      cancelButton.type = "button";
-      row.appendChild(confirmButton);
-      row.appendChild(cancelButton);
-      box.appendChild(row);
-      overlay.appendChild(box);
-      document.body.appendChild(overlay);
-
       const close = (accepted, values) => {
         overlay.remove();
         resolve(accepted ? values : null);
       };
-      confirmButton.addEventListener("click", () => {
+      const confirm = () => {
         for (const entry of fields) entry.node.classList.remove("field-error");
         const values = {};
         for (const entry of fields) {
-          const value = entry.node.value.trim();
-          if (
-            entry.spec.require !== undefined &&
-            value !== entry.spec.require
-          ) {
-            entry.node.classList.add("field-error");
-            notify(
-              "The confirmation text must match exactly. Try again.",
-              false,
-            );
-            return;
-          }
-          if (entry.spec.totp && !TOTP_PATTERN.test(value)) {
-            entry.node.classList.add("field-error");
-            notify("TOTP codes are exactly 6 digits. Try again.", false);
-            return;
-          }
+          const value = validateConfirmField(entry);
+          if (value === null) return;
           values[entry.spec.name] = value;
         }
         close(true, values);
-      });
-      cancelButton.addEventListener("click", () => close(false));
+      };
+      box.appendChild(
+        buildConfirmButtons(
+          options,
+          confirm,
+          () => close(false),
+        ),
+      );
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
       overlay.addEventListener("click", (event) => {
         if (event.target === overlay) close(false);
       });
@@ -200,7 +216,7 @@
     for (const target of targets) requestTokens[target] += 1;
   }
 
-  function show(view) {
+  function clearViewMessages() {
     // Clear stale inline errors, the previous status banner, the toast, and
     // any error banners so switching tabs never carries an outdated message
     // into the next view.
@@ -211,6 +227,9 @@
     clearToast();
     for (const node of document.querySelectorAll(".error-banner"))
       node.remove();
+  }
+
+  function activateView(view) {
     for (const section of document.querySelectorAll("main > section")) {
       section.classList.toggle("hidden", section.id !== "view-" + view);
     }
@@ -219,6 +238,11 @@
       button.classList.toggle("active", active);
       button.setAttribute("data-state", active ? "on" : "off");
     }
+  }
+
+  function show(view) {
+    clearViewMessages();
+    activateView(view);
     const refresher = refreshers[view];
     // auth.js owns the session state and exposes isAuthenticated on hlCore.
     if (refresher && window.hlCore.isAuthenticated()) refresher();

@@ -1,6 +1,6 @@
 // Shared console core, DOM builders: the element factory, display text
 // formatter, data table builder, and pretty JSON printer. Loaded right
-// after core-api.js and before core-dom.js, which consumes these builders
+// after core/api.js and before core/dom.js, which consumes these builders
 // for toasts, banners, and the confirmation dialog.
 
 (function () {
@@ -13,10 +13,16 @@
     return node;
   }
 
+  // Renders a value for table cells and fallback text fields.
   function displayText(value) {
     if (value === null || value === undefined) return "-";
     if (typeof value === "boolean") return value ? "yes" : "no";
     return String(value);
+  }
+
+  // Returns the string form of a value or the given fallback when nullish.
+  function displayOr(value, fallback) {
+    return value === null || value === undefined ? fallback : String(value);
   }
 
   function table(columns, rows) {
@@ -46,6 +52,7 @@
 
   window.hlCore.el = el;
   window.hlCore.displayText = displayText;
+  window.hlCore.displayOr = displayOr;
   window.hlCore.table = table;
   window.hlCore.print = print;
 })();

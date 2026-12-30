@@ -1,15 +1,11 @@
-// Shared action helpers attached to hlCore after helpers.js and before the
-// panel modules run: busy-guarded action execution, busy-guarded button
+// Shared action helpers attached to hlCore after core/helpers.js and before
+// the panel modules run: busy-guarded action execution, busy-guarded button
 // wiring, required stack selection, and the backup summary formatter shared
 // by the panels and status quick actions. Panels build the DOM with
 // textContent only.
 
 (function () {
   const BACKUP_DEFAULT_ACTOR = "web";
-
-  function displayOr(value, fallback) {
-    return value === null || value === undefined ? fallback : String(value);
-  }
 
   // Runs an action with its button marked busy, reports failures through the
   // shared toast system, and always clears the busy state.
@@ -40,16 +36,16 @@
   }
 
   // One backup summary sentence for every surface that shows a backup result.
-  function formatBackupSummary(value) {
+  function formatBackupSummary(hl, value) {
     return (
       "Backup complete: " +
-      displayOr(value.stacks_hooked, 0) +
+      hl.displayOr(value.stacks_hooked, 0) +
       " stack(s) hooked, retention " +
       (value.pruned ? "pruned" : "not pruned") +
       ", staging " +
       (value.staging_purged ? "purged" : "kept") +
       " by " +
-      displayOr(value.actor, BACKUP_DEFAULT_ACTOR) +
+      hl.displayOr(value.actor, BACKUP_DEFAULT_ACTOR) +
       "."
     );
   }
@@ -64,6 +60,8 @@
     hl.requireSelectedStack = function (selectId, field, message) {
       return requireSelectedStack(hl, selectId, field, message);
     };
-    hl.formatBackupSummary = formatBackupSummary;
+    hl.formatBackupSummary = function (value) {
+      return formatBackupSummary(hl, value);
+    };
   };
 })();
