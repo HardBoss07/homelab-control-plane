@@ -4,6 +4,7 @@ use anyhow::Result;
 use hl_cli::commands::add;
 use hl_core::Manifest;
 use hl_inspect::SAFE_PASSWORD_ALPHABET;
+use homelab_tests::strip_ansi;
 
 use super::common::{Reply, ScriptedPrompt, initialized};
 
@@ -58,7 +59,7 @@ async fn add_nextcloud_generates_and_saves_preset_secrets() -> Result<()> {
         Some("nextcloud".to_owned()),
         "preset flow must prompt for stack name after preset selection with the preset name as default"
     );
-    let messages = prompt.messages();
+    let messages = strip_ansi(&prompt.messages());
     assert!(messages.contains("Available vendored presets:"));
     assert!(
         messages.contains("This is your MariaDB root password (MYSQL_ROOT_PASSWORD)."),
@@ -156,13 +157,13 @@ async fn add_manual_secret_warns_and_marks_weak_values() -> Result<()> {
         Reply::Confirm(false),
     ]);
     add::run(layout, &mut prompt).await?;
-
+    let messages = strip_ansi(&prompt.messages());
     assert!(
-        prompt.messages().contains("Warning:"),
+        messages.contains("Warning:"),
         "short manual secrets must trigger a visible warning"
     );
     assert!(
-        prompt.messages().contains("[WARN] weak value"),
+        messages.contains("[WARN] weak value"),
         "weak manual secrets must be marked in the step summary"
     );
     let identity = hl_cli::identity::load_identity(layout)?;

@@ -2,6 +2,7 @@
 
 use hl_cli::prompts::ghost::{CsiAction, EnterAction, GhostState, classify_csi, utf8_lead_width};
 use hl_cli::prompts::validators;
+use homelab_tests::strip_ansi;
 
 #[test]
 fn default_ghost_renders_dim_italic_and_accepts_on_enter() {
@@ -93,24 +94,6 @@ fn plain_rendering_never_emits_ansi_escapes() {
     assert!(!rendered.contains('\u{1b}'));
     let hint = GhostState::new("Node name", Some("node-01"), false);
     assert_eq!(hint.render(false), "? Node name [hint: node-01]");
-}
-
-fn strip_ansi(text: &str) -> String {
-    let mut result = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\u{1b}' && chars.peek() == Some(&'[') {
-            chars.next();
-            for next in chars.by_ref() {
-                if next.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            result.push(ch);
-        }
-    }
-    result
 }
 
 #[test]

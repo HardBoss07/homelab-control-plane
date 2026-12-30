@@ -86,10 +86,25 @@ fn stderr_color_gate_requires_stderr_terminal_and_policy() {
 
 #[test]
 fn rejection_line_is_plain_when_stdout_is_piped() {
-    let line = rejection_line("value is required");
-    assert_eq!(line, "\u{2717} value is required");
-    assert!(!line.contains('\u{1b}'));
-    assert!(!line.contains('\u{2502}'));
+    if std::env::var_os("HL_TEST_PIPED_REJECTION_CASE").is_some() {
+        let line = rejection_line("value is required");
+        assert_eq!(line, "\u{2717} value is required");
+        assert!(!line.contains('\u{1b}'));
+        assert!(!line.contains('\u{2502}'));
+        return;
+    }
+    let test = "terminal_config_policy::rejection_line_is_plain_when_stdout_is_piped";
+    let output = std::process::Command::new(std::env::current_exe().expect("test executable path"))
+        .args(["--exact", test])
+        .env_remove("NO_COLOR")
+        .env("HL_TEST_PIPED_REJECTION_CASE", "1")
+        .output()
+        .expect("child test process");
+    assert!(
+        output.status.success(),
+        "child failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -129,20 +144,35 @@ fn paint_keeps_ghost_modifier_when_color_is_off() {
 
 #[test]
 fn piped_metric_rendering_has_no_ansi_escapes() {
-    let metric = ContainerMetrics {
-        id: "id".to_owned(),
-        name: "web".to_owned(),
-        status: "exited".to_owned(),
-        health: Some("unhealthy".to_owned()),
-        image: None,
-        image_digest: None,
-        started_at: None,
-        exit_code: Some(137),
-        cpu_percent: 0.0,
-        memory_bytes: 0,
-    };
-    let rendered = format_metric(&metric);
-    assert!(rendered.contains("exited (137) FAILED"), "{rendered}");
-    assert!(rendered.contains("health=unhealthy"), "{rendered}");
-    assert!(!rendered.contains('\u{1b}'), "{rendered}");
+    if std::env::var_os("HL_TEST_PIPED_METRIC_CASE").is_some() {
+        let metric = ContainerMetrics {
+            id: "id".to_owned(),
+            name: "web".to_owned(),
+            status: "exited".to_owned(),
+            health: Some("unhealthy".to_owned()),
+            image: None,
+            image_digest: None,
+            started_at: None,
+            exit_code: Some(137),
+            cpu_percent: 0.0,
+            memory_bytes: 0,
+        };
+        let rendered = format_metric(&metric);
+        assert!(rendered.contains("exited (137) FAILED"), "{rendered}");
+        assert!(rendered.contains("health=unhealthy"), "{rendered}");
+        assert!(!rendered.contains('\u{1b}'), "{rendered}");
+        return;
+    }
+    let test = "terminal_config_policy::piped_metric_rendering_has_no_ansi_escapes";
+    let output = std::process::Command::new(std::env::current_exe().expect("test executable path"))
+        .args(["--exact", test])
+        .env_remove("NO_COLOR")
+        .env("HL_TEST_PIPED_METRIC_CASE", "1")
+        .output()
+        .expect("child test process");
+    assert!(
+        output.status.success(),
+        "child failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
