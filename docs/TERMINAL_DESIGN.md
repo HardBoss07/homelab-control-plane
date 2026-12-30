@@ -14,7 +14,7 @@ change this document in the same change.
 
 | Concern | Module |
 | --- | --- |
-| Glyphs | `hl_core::terminal_config::glyphs` |
+| Glyphs, tags, badges, and rule helper | `hl_core::terminal_config::glyphs` |
 | Color roles and palettes | `hl_core::terminal_config::palette` |
 | Display policy | `hl_core::terminal_config::policy` |
 | Interaction timing | `hl_core::terminal_config::timing` |
@@ -30,12 +30,13 @@ characters, and multi-line sidebar characters in CLI scrollback prompts.
 
 | Token | Character | Code point | Purpose |
 | --- | --- | --- | --- |
-| `CHECK` | check | U+2713 | Successful result |
-| `CROSS` | cross | U+2717 | Failed result |
+| `CHECK` | check | U+2713 | Successful result or collapsed submitted prompt |
+| `CROSS` | cross | U+2717 | Failed result or rejection line |
 | `BOX_FULL` | filled box | U+25A0 | Selected radio or multi-select option |
 | `BOX_EMPTY` | empty box | U+25A1 | Unselected radio or multi-select option |
 | `CONNECTOR` | vertical bar | U+2502 | Connector rail left of a continuation line |
 | `PROMPT` | question mark | U+003F | Glyph before every interactive label |
+| `CURSOR` | single right angle quote | U+203A | Highlighted option pointer in `inquire` lists |
 | `MASK` | bullet | U+2022 | Mask character for secret values |
 | `RULE` | equals | U+003D | Horizontal banner rule character |
 | `MARK_ADDED` | plus | U+002B | Plan entry that is added |
@@ -46,11 +47,32 @@ characters, and multi-line sidebar characters in CLI scrollback prompts.
 `RULE` characters.
 
 Secret values are always masked with `MASK`. Raw secrets are never echoed or
-logged.
+logged. The `inquire` password prompt uses `MASK` for its input mask.
 
-Some glyph tokens are reserved and not yet referenced by a runtime surface:
-`CHECK`, `BOX_FULL`, `BOX_EMPTY`, and `MASK`. They stay in the shared module so
-future prompts and reports use the same code points.
+## Status badges and tags
+
+Status badges are bracketed uppercase ASCII tokens. Every surface uses the same
+badge strings instead of local labels or prose prefixes.
+
+| Token | Value | Purpose |
+| --- | --- | --- |
+| `BADGE_PASS` | `[PASS]` | Passing doctor check or successful action |
+| `BADGE_WARN` | `[WARN]` | Warning such as weak secret or degraded check |
+| `BADGE_FAIL` | `[FAIL]` | Failing check, missing prerequisite, or failed wipe action |
+| `BADGE_SKIP` | `[SKIP]` | Skipped check or action |
+
+`[FAIL]` is the single failure prefix for failing checks, missing
+prerequisites, and failed actions. Existing health verdict text such as
+`exited (137) FAILED` and `exited (0) OK` remains verbatim and uses `Role::Fail`
+or `Role::Ok` only for color.
+
+Tags annotate options and ghost text without changing the underlying value.
+
+| Token | Value | Purpose |
+| --- | --- | --- |
+| `TAG_RECOMMENDED` | `(recommended)` | Appended to recommended selectable options |
+| `TAG_DEFAULT` | `[default]` | Follows visible ghost default text in the live editor |
+| `TAG_HINT` | `[hint]` | Follows visible ghost hint text in the live editor |
 
 ## Color roles
 
@@ -66,7 +88,7 @@ ratatui surfaces.
 | `Info` | `\x1b[36m` | Informational output | 36 (Cyan) |
 | `Muted` | `\x1b[90m` | Secondary, de-emphasized text | 90 (DarkGray) |
 | `Accent` | `\x1b[35m` | Highlighted emphasis | 35 (Magenta) |
-| `Ghost` | `\x1b[2;3m` | Ghost default, dim and italic | 90 (DarkGray) |
+| `Ghost` | `\x1b[2;3m` | Ghost default text, dim and italic | 90 (DarkGray) |
 | `Rail` | `\x1b[38;5;242m` | Connector rail, gray | 90 (DarkGray) |
 
 `Rail` emits the 256-color gray `\x1b[38;5;242m` when `TERM` contains
@@ -92,9 +114,9 @@ indexes the deterministic stack palette.
 
 `MIN_RAIL_COLUMNS` is 60. `rail_enabled(columns)` returns false when `columns`
 is `Some(width)` with `width` below `MIN_RAIL_COLUMNS`, or when stdout is not a
-terminal or color is disabled. The ghost editor draws the connector rail on
-continuation and error note lines only, and omits it when the terminal is too
-narrow.
+terminal or color is disabled. The CLI rejection continuation line draws the
+connector rail only when the rail policy allows it and omits it when the
+terminal is too narrow.
 
 ## Stack palette
 
@@ -129,8 +151,15 @@ colors only when all three conditions hold:
 3. The caller passed no explicit disable flag, such as `--no-color`.
 
 `stdout_color_enabled(extra_disable)` requires `color_enabled(extra_disable)`
-and stdout attached to a terminal. Commands that write color to stdout, such as
-`hl-cli doctor`, use this helper so piped output stays plain text.
+and stdout attached to a terminal. Commands that write color to stdout, such
+as `hl-cli doctor`, `hl-cli plan`, `hl-log`, and `hl-tui`, use this helper so
+piped or redirected output stays plain text.
+
+`stderr_color_enabled(extra_disable)` requires `color_enabled(extra_disable)`
+and stderr attached to a terminal. Interactive `inquire` prompts write to
+stderr, and the shared `RenderConfig` for select, multi-select, text, and
+password prompts is gated on this helper. Error output written to stderr by
+`hl-cli` uses the same helper.
 
 `supports_256_color()` returns true only when `TERM` contains `256color`.
 
@@ -140,7 +169,8 @@ back to plain text.
 
 `ghost_terminal()` returns true only when colors are enabled and both stdin and
 stdout are attached to a terminal. The interactive ghost editor requires this
-condition. Otherwise the plain line reader runs.
+condition. Otherwise the plain line reader runs and emits no ANSI sequences.
+Piped or redirected stdout always stays plain text.
 
 `paint(role, text, color_enabled)` renders `text` with the role styling and
 honors the policy.
@@ -160,16 +190,38 @@ implement resize debouncing.
 
 ### hl-cli
 
-The CLI uses the module for prompt glyphs and roles. The ghost editor renders
-the prompt flush left with dim italic ghost text through `paint`, and draws the
-connector rail only on continuation lines when the rail policy allows it. On
-submit it preserves the completed prompt line and emits a newline. On cancel or
-EOF it erases the active prompt and emits a newline so a later error message
-starts on a clean line. The doctor command maps each check outcome onto a role
-and gates color on stdout being a terminal. The plan command sources the add,
-change, and remove markers. The wipe report sources the banner rule. The
-interactive prompt path is gated by `ghost_terminal()`, and machine readable
-output paths never take styling.
+The CLI uses the module for prompt glyphs, tags, badges, and roles. Ghost-text
+text prompts share one renderer:
+
+- The live editor renders the prompt flush left with dim italic ghost text and
+  a visible `TAG_DEFAULT` or `TAG_HINT` label. Enter accepts a ghost default
+  into the editable buffer before submission, while a ghost hint is never
+  accepted as a value.
+- A valid submission collapses to `CHECK label · value` and an empty value
+  collapses to `CHECK label · (empty)`.
+- The plain line reader renders `? label [default: value]` or
+  `? label [hint: value]` with no ANSI escapes.
+- Validation failures route through `Prompt::reject`, which prints the shared
+  `CROSS` marker line. The rejection line uses `Role::Fail` for color and an
+  optional `CONNECTOR` rail under the rail policy.
+
+The `inquire` prompts for select, multi-select, text, and password share one
+`RenderConfig` built from `PROMPT`, `CURSOR`, `BOX_FULL`, `BOX_EMPTY`, `CHECK`,
+`CROSS`, and `MASK`, gated on `stderr_color_enabled(false)`. Confirmation
+prompts show `(Y/n)` or `(y/N)` from the default value, or `(y/n)` without a
+default, without duplicating the suffix in prompt prose.
+
+`hl-cli add` batches step review into major groups with one summary and one
+confirmation per group. Answering no restarts that group. Secret summaries show
+the origin (`generated`, `entered`, or visible setting) and never print raw
+masked values. Weak manual secrets get `BADGE_WARN` in the summary.
+
+The doctor command maps each check outcome onto a canonical badge and role and
+gates color on stdout being a terminal. Host prerequisites use `BADGE_FAIL`.
+The plan command sources the add, change, and remove markers and colors them by
+role. The wipe report sources the banner rule and uses `BADGE_FAIL` for failed
+actions. The interactive prompt path is gated by `ghost_terminal()`, and
+machine readable output paths never take styling.
 
 ### hl-tui
 
@@ -177,20 +229,24 @@ The dashboard maps `Role::ansi_color()` onto theme-adaptive ratatui named
 colors: `Color::Green`, `Color::Yellow`, `Color::Red`, `Color::Cyan`,
 `Color::DarkGray`, and `Color::Magenta`. Exposure badges use the bright named
 colors `Color::LightRed`, `Color::LightYellow`, and `Color::LightCyan`. It
-honors `color_enabled(false)` and never emits raw ANSI escapes inside widgets.
-Layout, panes, borders, keymaps, the event loop, and navigation are unchanged.
+honors `stdout_color_enabled(false)` and never emits raw ANSI escapes inside
+widgets. Layout, panes, borders, keymaps, the event loop, and navigation are
+unchanged.
 
 ### hl-log
 
 The log tailer sources the stack palette, severity colors, timestamp color, and
-reset sequence from the module. Colored output is gated by `color_enabled`. The
-colored format is byte identical to the pre-centralization output.
+reset sequence from the module. Colored output is gated by
+`stdout_color_enabled(cli.no_color)`. The colored format is byte identical to
+the pre-centralization output.
 
 ## Invariants
 
-1. Single source of truth. Shared glyphs, colors, layout cutoffs, the
-   `NO_COLOR` policy, and interaction timing live in `terminal_config`. Some
-   tokens are reserved until a surface adopts them, as listed above.
+1. Single source of truth. Shared glyphs, tags, badges, colors, layout
+   cutoffs, the `NO_COLOR` policy, and interaction timing live in
+   `terminal_config`.
 2. BMP only. No emoji, no wide glyphs, no special fonts.
 3. Secret hygiene. Secrets are masked with `MASK` and never echoed or logged.
-4. Documentation sync. This document stays 1:1 with the config module.
+4. Strict piped no-color. When stdout is not a terminal or color is disabled,
+   human output contains no ANSI color escapes.
+5. Documentation sync. This document stays 1:1 with the config module.
