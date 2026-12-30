@@ -55,9 +55,10 @@ pub use rolling_tail::{ROLLING_TAIL_LIMIT_BYTES, read_bounded_tail};
 pub use safe_open::open_no_follow;
 pub use shell::{restic_prepare_commands, shell_quote};
 pub use terminal_config::{
-    BOX_EMPTY, BOX_FULL, CHECK, CONNECTOR, CROSS, MARK_ADDED, MARK_CHANGED, MARK_REMOVED, MASK,
-    MIN_RAIL_COLUMNS, PROMPT, RESET, RULE, RULE_WIDTH, Role, SEVERITY_DEBUG, SEVERITY_ERROR,
-    SEVERITY_INFO, SEVERITY_TRACE, SEVERITY_WARN, STACK_PALETTE, TIMESTAMP_COLOR, color_enabled,
-    ghost_terminal, paint, rail_enabled, rule, sgr_code, stack_palette, stdout_color_enabled,
-    supports_256_color,
+    BADGE_FAIL, BADGE_PASS, BADGE_SKIP, BADGE_WARN, BOX_EMPTY, BOX_FULL, CHECK, CONNECTOR, CROSS,
+    CURSOR, MARK_ADDED, MARK_CHANGED, MARK_REMOVED, MASK, MIN_RAIL_COLUMNS, PROMPT, RESET, RULE,
+    RULE_WIDTH, Role, SEVERITY_DEBUG, SEVERITY_ERROR, SEVERITY_INFO, SEVERITY_TRACE, SEVERITY_WARN,
+    STACK_PALETTE, TAG_DEFAULT, TAG_HINT, TAG_RECOMMENDED, TIMESTAMP_COLOR, color_enabled,
+    ghost_terminal, paint, rail_enabled, rule, sgr_code, stack_palette, stderr_color_enabled,
+    stdout_color_enabled, supports_256_color,
 };

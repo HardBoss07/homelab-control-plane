@@ -31,6 +31,14 @@ pub fn stdout_color_enabled(extra_disable: bool) -> bool {
     color_enabled(extra_disable) && std::io::stdout().is_terminal()
 }
 
+/// Returns true when ANSI colors should be written to stderr.
+///
+/// Interactive prompts write to stderr, so color requires both the color
+/// policy and stderr attached to a terminal.
+pub fn stderr_color_enabled(extra_disable: bool) -> bool {
+    color_enabled(extra_disable) && std::io::stderr().is_terminal()
+}
+
 /// Returns true when `TERM` advertises 256-color support.
 pub fn supports_256_color() -> bool {
     std::env::var("TERM").is_ok_and(|term| term.contains("256color"))

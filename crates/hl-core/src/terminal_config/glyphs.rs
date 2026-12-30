@@ -21,6 +21,9 @@ pub const CONNECTOR: char = '\u{2502}';
 /// Prompt glyph printed before every interactive label.
 pub const PROMPT: char = '?';
 
+/// Cursor marker printed before the highlighted selectable option (U+203A).
+pub const CURSOR: char = '\u{203A}';
+
 /// Mask character that replaces secret values in human-readable output.
 pub const MASK: char = '\u{2022}';
 
@@ -35,6 +38,27 @@ pub const MARK_CHANGED: char = '~';
 
 /// Marker printed for a plan entry that is removed.
 pub const MARK_REMOVED: char = '-';
+
+/// Tag appended to a recommended option label.
+pub const TAG_RECOMMENDED: &str = "(recommended)";
+
+/// Tag appended to a ghost default hint while the default is visible.
+pub const TAG_DEFAULT: &str = "[default]";
+
+/// Tag appended to a ghost hint while the hint is visible.
+pub const TAG_HINT: &str = "[hint]";
+
+/// Canonical status badge for a passing check or action.
+pub const BADGE_PASS: &str = "[PASS]";
+
+/// Canonical status badge for a warning.
+pub const BADGE_WARN: &str = "[WARN]";
+
+/// Canonical status badge for a failure.
+pub const BADGE_FAIL: &str = "[FAIL]";
+
+/// Canonical status badge for a skipped check or action.
+pub const BADGE_SKIP: &str = "[SKIP]";
 
 /// Width of a horizontal banner rule, in columns.
 pub const RULE_WIDTH: usize = 75;
