@@ -7,7 +7,7 @@ import vm from "node:vm";
 
 const sourcePath = path.resolve(
   import.meta.dirname,
-  "../../crates/hl-web/src/ui/apply-stream.js",
+  "../../crates/hl-web/src/ui/js/features/apply-stream.js",
 );
 const source = fs.readFileSync(sourcePath, "utf8");
 
