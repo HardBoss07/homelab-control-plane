@@ -12,7 +12,7 @@ use crate::session::WizardSession;
 use crate::temp_secrets;
 
 /// Persistence-aware wizard driver that journals every state transition.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WizardEngine {
     layout: PathLayout,
     session: WizardSession,
