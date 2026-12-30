@@ -39,7 +39,11 @@ async fn asset_etag_is_fnv1a_64_of_the_served_body() -> Result<()> {
 
     let response = app
         .clone()
-        .oneshot(Request::builder().uri("/styles.css").body(Body::empty())?)
+        .oneshot(
+            Request::builder()
+                .uri("/css/base.css")
+                .body(Body::empty())?,
+        )
         .await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
@@ -54,7 +58,7 @@ async fn asset_etag_is_fnv1a_64_of_the_served_body() -> Result<()> {
     let conditional = app
         .oneshot(
             Request::builder()
-                .uri("/styles.css")
+                .uri("/css/base.css")
                 .header(header::IF_NONE_MATCH, expected.as_str())
                 .body(Body::empty())?,
         )

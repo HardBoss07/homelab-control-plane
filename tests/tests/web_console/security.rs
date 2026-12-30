@@ -65,22 +65,25 @@ async fn console_responses_carry_security_headers_and_bound_nonce() -> Result<()
     let html = normalize_html(&body);
     let nonce_attr = format!("nonce=\"{nonce}\"");
     assert!(
-        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/app.js\""]),
-        "console must load /app.js with the bound CSP nonce"
+        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/js/core/app.js\""]),
+        "console must load /js/core/app.js with the bound CSP nonce"
     );
     assert!(
-        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/wizard-session.js\""]),
-        "console must load /wizard-session.js with the bound CSP nonce"
+        script_tag_carries(
+            &html,
+            &[nonce_attr.as_str(), "src=\"/js/wizard/session.js\""]
+        ),
+        "console must load /js/wizard/session.js with the bound CSP nonce"
     );
     assert!(
-        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/core-api.js\""]),
-        "console must load /core-api.js with the bound CSP nonce"
+        script_tag_carries(&html, &[nonce_attr.as_str(), "src=\"/js/core/api.js\""]),
+        "console must load /js/core/api.js with the bound CSP nonce"
     );
     // Prettier may self-close the void link with or without a space before `/>`.
     assert!(
-        html.contains("<link rel=\"stylesheet\" href=\"/styles.css\">")
-            || html.contains("<link rel=\"stylesheet\" href=\"/styles.css\"/>"),
-        "console must link the /styles.css stylesheet"
+        html.contains("<link rel=\"stylesheet\" href=\"/css/base.css\">")
+            || html.contains("<link rel=\"stylesheet\" href=\"/css/base.css\"/>"),
+        "console must link the /css/base.css stylesheet"
     );
     assert!(!body.contains("__CSP_NONCE__"));
     assert!(!body.contains("event-json"), "raw JSON editor must be gone");

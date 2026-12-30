@@ -32,14 +32,14 @@ async fn password_fields_render_show_hide_and_copy_controls() -> Result<()> {
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
     let html = asset(&app, "/").await?;
     for marker in [
-        "href=\"/styles-wizard.css\"",
-        "src=\"/wizard-field-controls.js\"",
-        "src=\"/wizard-volumes.js\"",
+        "href=\"/css/wizard.css\"",
+        "src=\"/js/wizard/field-controls.js\"",
+        "src=\"/js/wizard/volumes.js\"",
     ] {
         assert!(html.contains(marker), "index.html missing {marker}");
     }
 
-    let controls = normalize(&asset(&app, "/wizard-field-controls.js").await?);
+    let controls = normalize(&asset(&app, "/js/wizard/field-controls.js").await?);
     for marker in [
         "const reveal = input.type === \"password\";",
         "input.type = reveal ? \"text\" : \"password\";",
@@ -58,7 +58,7 @@ async fn password_fields_render_show_hide_and_copy_controls() -> Result<()> {
         );
     }
 
-    let special = normalize(&asset(&app, "/wizard-special.js").await?);
+    let special = normalize(&asset(&app, "/js/wizard/special.js").await?);
     for marker in [
         "input.type = spec.masked === false ? \"text\" : \"password\";",
         "window.hlWizardFieldControls.attachPasswordControls(input, hl)",
@@ -71,14 +71,14 @@ async fn password_fields_render_show_hide_and_copy_controls() -> Result<()> {
         );
     }
 
-    let form = normalize(&asset(&app, "/wizard-form.js").await?);
+    let form = normalize(&asset(&app, "/js/wizard/form.js").await?);
     for marker in [
         "spec.type === \"password\" ? \"password\"",
         "window.hlWizardFieldControls.attachPasswordControls(input, hl)",
     ] {
         assert!(
             form.contains(marker),
-            "wizard-form password field missing {marker}"
+            "/js/wizard/form.js password field missing {marker}"
         );
     }
     Ok(())
@@ -89,7 +89,7 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
 
-    let fields = asset(&app, "/wizard-data-fields.js").await?;
+    let fields = asset(&app, "/js/wizard/data-fields.js").await?;
     for marker in [
         "nextcloud /var/www/html var-www-html 33 33",
         "nextcloud_db /var/lib/mysql var-lib-mysql 999 999",
@@ -98,7 +98,7 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
         assert!(fields.contains(marker), "field spec missing {marker}");
     }
 
-    let volumes = normalize(&asset(&app, "/wizard-volumes.js").await?);
+    let volumes = normalize(&asset(&app, "/js/wizard/volumes.js").await?);
     for marker in [
         "const COLUMNS = [\"service\", \"container_path\", \"host_subpath\", \"uid\", \"gid\"];",
         "line.split(/\\s+/)",
@@ -123,23 +123,29 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
         assert!(volumes.contains(marker), "volume editor missing {marker}");
     }
 
-    let special = normalize(&asset(&app, "/wizard-special.js").await?);
+    let special = normalize(&asset(&app, "/js/wizard/special.js").await?);
     for marker in [
         "function renderVolumeMapping(fields)",
         "window.hlWizardVolumes.render(fields, spec)",
         "\"volume-mapping\": renderVolumeMapping",
     ] {
-        assert!(special.contains(marker), "wizard-special missing {marker}");
+        assert!(
+            special.contains(marker),
+            "/js/wizard/special.js missing {marker}"
+        );
     }
 
-    let collect = normalize(&asset(&app, "/wizard-collect.js").await?);
+    let collect = normalize(&asset(&app, "/js/wizard/collect.js").await?);
     for marker in [
         "const VOLUME_SPEC_PARTS = 3;",
         "parts.length !== VOLUME_SPEC_PARTS",
         "window.hlWizardVolumes.sync(fields)",
         "state.selectedServices = body.services.slice();",
     ] {
-        assert!(collect.contains(marker), "wizard-collect missing {marker}");
+        assert!(
+            collect.contains(marker),
+            "/js/wizard/collect.js missing {marker}"
+        );
     }
     Ok(())
 }
@@ -148,7 +154,7 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
 async fn backup_hook_prefills_selected_preset_hook() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
-    let special = normalize(&asset(&app, "/wizard-special.js").await?);
+    let special = normalize(&asset(&app, "/js/wizard/special.js").await?);
     for marker in [
         "function prefillBackupHook(fields)",
         "if (input && !input.value.trim()) input.value = preset.backup_hook;",
@@ -159,7 +165,7 @@ async fn backup_hook_prefills_selected_preset_hook() -> Result<()> {
             "backup-hook prefill missing {marker}"
         );
     }
-    let form = normalize(&asset(&app, "/wizard-form.js").await?);
+    let form = normalize(&asset(&app, "/js/wizard/form.js").await?);
     assert!(
         form.contains("window.hlWizardSpecial.prefillBackupHook(fields)"),
         "form must prefill the backup-hook input after rendering fields"

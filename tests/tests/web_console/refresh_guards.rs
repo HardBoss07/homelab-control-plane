@@ -6,8 +6,8 @@
 //! after the response, so an out-of-order response or a response that
 //! lands after sign out writes neither the DOM nor an error banner. Sign
 //! out invalidates every in-flight request before the session is revoked.
-//! The onboarding refresher is implemented in wizard-pending.js and
-//! registered by wizard-session.js, so the guard lives in the former.
+//! The onboarding refresher is implemented in js/wizard/pending.js and
+//! registered by js/wizard/session.js, so the guard lives in the former.
 
 use std::sync::Arc;
 
@@ -55,7 +55,7 @@ async fn refreshers_drop_stale_and_post_sign_out_responses() -> Result<()> {
 
     // The core owns the token registry: mint, check (latest token AND an
     // authenticated session), and invalidate-all hooks, all exported.
-    let core = script(app.clone(), "/core-dom.js").await?;
+    let core = script(app.clone(), "/js/core/dom.js").await?;
     for marker in [
         "window.hlCore.beginRequest = beginRequest;",
         "window.hlCore.isCurrentRequest = isCurrentRequest;",
@@ -65,48 +65,48 @@ async fn refreshers_drop_stale_and_post_sign_out_responses() -> Result<()> {
     ] {
         assert!(
             normalize_script(&core).contains(&normalize_script(marker)),
-            "/core-dom.js missing {marker}"
+            "/js/core/dom.js missing {marker}"
         );
     }
 
     // Sign out invalidates every in-flight request before revoking the
     // session, so no late render or banner can appear afterwards.
-    let auth = script(app.clone(), "/auth.js").await?;
+    let auth = script(app.clone(), "/js/auth/auth.js").await?;
     assert!(
         normalize_script(&auth).contains("hl.invalidateRequests();"),
-        "/auth.js signOut must invalidate in-flight requests"
+        "/js/auth/auth.js signOut must invalidate in-flight requests"
     );
 
     // The shared stack dropdown helper takes the caller token and drops
     // the select write when a newer refresh or sign-out supersedes it.
-    let helpers = script(app.clone(), "/helpers.js").await?;
+    let helpers = script(app.clone(), "/js/core/helpers.js").await?;
     assert!(
         normalize_script(&helpers).contains(&normalize_script(
             "hl.stackSelect = async function (selectId, optional, seq)"
         )),
-        "/helpers.js stackSelect must accept the caller token"
+        "/js/core/helpers.js stackSelect must accept the caller token"
     );
     assert!(
         normalize_script(&helpers).contains(&normalize_script(
             "if (!hl.isCurrentRequest(selectId, seq)) return;"
         )),
-        "/helpers.js stackSelect must drop stale writes"
+        "/js/core/helpers.js stackSelect must drop stale writes"
     );
 
     // Every refresher panel bails out early when signed out, captures a
     // token per DOM target before its await, and re-checks that token
-    // after the response. panels.js carries two refreshers (doctor and
-    // plan); wizard-pending.js carries the onboarding refresher.
+    // after the response. js/features/panels.js carries two refreshers (doctor and
+    // plan); js/wizard/pending.js carries the onboarding refresher.
     let panels: [(&str, &[&str]); 9] = [
-        ("/stacks.js", &["stacks", "stacks-presets"]),
-        ("/status.js", &["status"]),
-        ("/routes.js", &["routes"]),
-        ("/panels.js", &["doctor", "plan", "apply-stack"]),
-        ("/secrets.js", &["secrets", "secrets-stacks"]),
-        ("/journal.js", &["journal-stack"]),
-        ("/restore.js", &["restore-stack"]),
-        ("/rollback.js", &["rollback-stack"]),
-        ("/wizard-pending.js", &["wizard-pending"]),
+        ("/js/features/stacks.js", &["stacks", "stacks-presets"]),
+        ("/js/features/status.js", &["status"]),
+        ("/js/features/routes.js", &["routes"]),
+        ("/js/features/panels.js", &["doctor", "plan", "apply-stack"]),
+        ("/js/features/secrets.js", &["secrets", "secrets-stacks"]),
+        ("/js/features/journal.js", &["journal-stack"]),
+        ("/js/features/restore.js", &["restore-stack"]),
+        ("/js/features/rollback.js", &["rollback-stack"]),
+        ("/js/wizard/pending.js", &["wizard-pending"]),
     ];
     for (path, targets) in panels {
         let text = script(app.clone(), path).await?;

@@ -44,7 +44,7 @@ async fn theme_light_mode_is_gone_and_dark_tokens_are_strict() -> Result<()> {
             "console still carries {forbidden}"
         );
     }
-    let tokens = asset(&app, "/styles-tokens.css").await?;
+    let tokens = asset(&app, "/css/tokens.css").await?;
     assert!(tokens.contains("color-scheme: dark;"));
     assert!(tokens.contains("--ds-bg-page: #060607;"));
     for forbidden in ["prefers-color-scheme", "data-theme", "color-scheme: light"] {
@@ -53,7 +53,7 @@ async fn theme_light_mode_is_gone_and_dark_tokens_are_strict() -> Result<()> {
             "tokens still carry {forbidden}"
         );
     }
-    let styles = asset(&app, "/styles.css").await?;
+    let styles = asset(&app, "/css/base.css").await?;
     assert!(styles.contains("position: sticky;"));
     assert!(styles.contains("top: 0;"));
     assert!(styles.contains("z-index: 30;"));
@@ -68,7 +68,7 @@ async fn theme_light_mode_is_gone_and_dark_tokens_are_strict() -> Result<()> {
 async fn layout_wide_tables_chips_and_action_buttons_are_readable() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
-    let components = asset(&app, "/styles-components.css").await?;
+    let components = asset(&app, "/css/components.css").await?;
     for marker in [
         "min-width: 720px;",
         "white-space: nowrap;",
@@ -80,10 +80,10 @@ async fn layout_wide_tables_chips_and_action_buttons_are_readable() -> Result<()
     ] {
         assert!(components.contains(marker), "components missing {marker}");
     }
-    let tokens = asset(&app, "/styles-tokens.css").await?;
+    let tokens = asset(&app, "/css/tokens.css").await?;
     assert!(tokens.contains("--ds-danger: #ff6b6b;"));
     assert!(tokens.contains("--ds-on-danger: #0e0e10;"));
-    let styles = asset(&app, "/styles.css").await?;
+    let styles = asset(&app, "/css/base.css").await?;
     assert!(styles.contains("minmax(0, 1.6fr)"));
     Ok(())
 }
@@ -94,7 +94,7 @@ async fn toast_status_renders_once_and_clears_without_empty_box() -> Result<()> 
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
     let html = asset(&app, "/").await?;
     assert!(html.contains("id=\"toasts\" class=\"hidden\""));
-    let dom = asset(&app, "/core-dom.js").await?;
+    let dom = asset(&app, "/js/core/dom.js").await?;
     for marker in [
         "function clearToast()",
         "toastNode.remove()",
@@ -103,13 +103,13 @@ async fn toast_status_renders_once_and_clears_without_empty_box() -> Result<()> 
         "toastBox.classList.remove(\"hidden\")",
         "window.setTimeout(clearToast, TOAST_TTL_MS)",
     ] {
-        assert!(dom.contains(marker), "core-dom.js missing {marker}");
+        assert!(dom.contains(marker), "/js/core/dom.js missing {marker}");
     }
     assert!(
         !dom.contains("statusLine.textContent = message"),
         "notify must not mirror the toast into the plain status line"
     );
-    let components = asset(&app, "/styles-components.css").await?;
+    let components = asset(&app, "/css/components.css").await?;
     assert!(components.contains("#toasts:empty"));
     assert!(components.contains("#toasts.hidden"));
     Ok(())
@@ -134,48 +134,51 @@ async fn journal_level_status_exit_and_session_assets_are_wired() -> Result<()> 
             "journal level control missing {marker}"
         );
     }
-    let journal = asset(&app, "/journal.js").await?;
+    let journal = asset(&app, "/js/features/journal.js").await?;
     assert!(journal.contains("params.set(\"level\", level)"));
     assert!(journal.contains("level !== \"all\""));
 
-    let helpers = asset(&app, "/helpers.js").await?;
+    let helpers = asset(&app, "/js/core/helpers.js").await?;
     for marker in [
         "containerStatusText",
         "return \"exited (\" + code + \") \" + verdict;",
         "\"FAILED\"",
         "\"OK\"",
     ] {
-        assert!(helpers.contains(marker), "helpers.js missing {marker}");
+        assert!(
+            helpers.contains(marker),
+            "/js/core/helpers.js missing {marker}"
+        );
     }
 
-    let api = asset(&app, "/core-api.js").await?;
+    let api = asset(&app, "/js/core/api.js").await?;
     for marker in [
         "X-Homelab-Passive",
         "x-homelab-session-expires",
         "delete init.passive",
         "updateSessionExpiry",
     ] {
-        assert!(api.contains(marker), "core-api.js missing {marker}");
+        assert!(api.contains(marker), "/js/core/api.js missing {marker}");
     }
-    let logs = asset(&app, "/logs-panel.js").await?;
+    let logs = asset(&app, "/js/features/logs-panel.js").await?;
     assert!(logs.contains("passive: quiet"));
-    let auth = asset(&app, "/auth.js").await?;
+    let auth = asset(&app, "/js/auth/auth.js").await?;
     for marker in [
         "hlAuthActivity",
         "hlAuthScrub",
         "updateSessionExpiry",
         "Session expired after 30 minutes of inactivity.",
     ] {
-        assert!(auth.contains(marker), "auth.js missing {marker}");
+        assert!(auth.contains(marker), "/js/auth/auth.js missing {marker}");
     }
-    let activity = asset(&app, "/auth-activity.js").await?;
+    let activity = asset(&app, "/js/auth/activity.js").await?;
     for marker in ["SESSION_PATH", "pointerdown", "keydown", "deps.expired()"] {
         assert!(
             activity.contains(marker),
-            "auth-activity.js missing {marker}"
+            "/js/auth/activity.js missing {marker}"
         );
     }
-    let scrub = asset(&app, "/auth-scrub.js").await?;
+    let scrub = asset(&app, "/js/auth/scrub.js").await?;
     assert!(scrub.contains("hlAuthScrub"));
     assert!(scrub.contains("clear:"));
     Ok(())

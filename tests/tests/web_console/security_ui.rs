@@ -36,30 +36,36 @@ async fn console_scripts_apply_ui_regression_fixes() -> Result<()> {
     let env = TestEnv::new()?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
     let cases = [
-        ("/wizard-collect.js", "const VOLUME_SPEC_PARTS = 3;"),
-        ("/wizard-collect.js", "parts.length !== VOLUME_SPEC_PARTS"),
-        ("/wizard-session.js", "will be verified live.\", false)"),
-        ("/app.js", "if (!hl)"),
-        ("/stacks.js", "input.classList.remove(\"field-error\")"),
+        ("/js/wizard/collect.js", "const VOLUME_SPEC_PARTS = 3;"),
         (
-            "/core-dom.js",
+            "/js/wizard/collect.js",
+            "parts.length !== VOLUME_SPEC_PARTS",
+        ),
+        ("/js/wizard/session.js", "will be verified live.\", false)"),
+        ("/js/core/app.js", "if (!hl)"),
+        (
+            "/js/features/stacks.js",
+            "input.classList.remove(\"field-error\")",
+        ),
+        (
+            "/js/core/dom.js",
             "input.addEventListener(\"input\", () => input.classList.remove(\"field-error\"))",
         ),
         (
-            "/core-dom.js",
+            "/js/core/dom.js",
             "for (const entry of fields) entry.node.classList.remove(\"field-error\")",
         ),
-        ("/logs.js", "} finally {"),
+        ("/js/features/logs.js", "} finally {"),
         (
-            "/logs.js",
+            "/js/features/logs.js",
             "if (streamController === controller) streamController = null;",
         ),
-        ("/helpers.js", "hl.datetimeLocalToIso"),
-        ("/helpers.js", "hl.stackSelect"),
-        ("/status.js", "hl.registerRefresher(\"status\""),
-        ("/routes.js", "rawDetails"),
-        ("/restore.js", "confirmDialog"),
-        ("/rollback.js", "confirmDialog"),
+        ("/js/core/helpers.js", "hl.datetimeLocalToIso"),
+        ("/js/core/helpers.js", "hl.stackSelect"),
+        ("/js/features/status.js", "hl.registerRefresher(\"status\""),
+        ("/js/features/routes.js", "rawDetails"),
+        ("/js/features/restore.js", "confirmDialog"),
+        ("/js/features/rollback.js", "confirmDialog"),
     ];
     for (path, needle) in cases {
         let response = app
@@ -83,9 +89,9 @@ async fn console_scripts_avoid_shadowing_and_client_restic_gate() -> Result<()> 
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
 
     for (path, forbidden) in [
-        ("/status-cards.js", "const card = card("),
+        ("/js/features/status-cards.js", "const card = card("),
         (
-            "/wizard-collect.js",
+            "/js/wizard/collect.js",
             "body.restic_repository && !body.restic_password",
         ),
     ] {
@@ -111,7 +117,11 @@ async fn auth_js_scrubs_sensitive_inputs_on_sign_out() -> Result<()> {
 
     let response = app
         .clone()
-        .oneshot(Request::builder().uri("/auth.js").body(Body::empty())?)
+        .oneshot(
+            Request::builder()
+                .uri("/js/auth/auth.js")
+                .body(Body::empty())?,
+        )
         .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
@@ -133,7 +143,7 @@ async fn auth_js_scrubs_sensitive_inputs_on_sign_out() -> Result<()> {
     for id in sensitive_ids {
         assert!(
             normalized.contains(&format!("\"{id}\"")),
-            "/auth.js missing sensitive ID: {id}"
+            "/js/auth/auth.js missing sensitive ID: {id}"
         );
     }
 
@@ -149,14 +159,14 @@ async fn auth_js_scrubs_sensitive_inputs_on_sign_out() -> Result<()> {
     for id in non_sensitive_ids {
         assert!(
             !normalized.contains(&format!("\"{id}\"")),
-            "/auth.js should not clear non-sensitive ID: {id}"
+            "/js/auth/auth.js should not clear non-sensitive ID: {id}"
         );
     }
 
     // The clear loop must be present
     assert!(
         normalized.contains("input.value = \"\"") || normalized.contains("input.value=\"\""),
-        "/auth.js missing input.value = \"\" clear"
+        "/js/auth/auth.js missing input.value = \"\" clear"
     );
 
     Ok(())
@@ -168,26 +178,54 @@ async fn split_console_assets_are_embedded_and_served() -> Result<()> {
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
 
     for (path, marker) in [
-        ("/styles.css", "text/css"),
-        ("/styles-components.css", "text/css"),
-        ("/core-api.js", "text/javascript"),
-        ("/core-dom.js", "text/javascript"),
-        ("/wizard-data.js", "text/javascript"),
-        ("/stacks.js", "text/javascript"),
-        ("/secrets.js", "text/javascript"),
-        ("/panels.js", "text/javascript"),
-        ("/helpers.js", "text/javascript"),
-        ("/status.js", "text/javascript"),
-        ("/status-cards.js", "text/javascript"),
-        ("/routes.js", "text/javascript"),
-        ("/logs.js", "text/javascript"),
-        ("/journal.js", "text/javascript"),
-        ("/restore.js", "text/javascript"),
-        ("/rollback.js", "text/javascript"),
-        ("/app.js", "text/javascript"),
-        ("/wizard-form.js", "text/javascript"),
-        ("/wizard-collect.js", "text/javascript"),
-        ("/wizard-session.js", "text/javascript"),
+        ("/css/tokens.css", "text/css"),
+        ("/css/base.css", "text/css"),
+        ("/css/components.css", "text/css"),
+        ("/css/wizard.css", "text/css"),
+        ("/css/states.css", "text/css"),
+        ("/css/responsive.css", "text/css"),
+        ("/js/core/api.js", "text/javascript"),
+        ("/js/core/dom-builders.js", "text/javascript"),
+        ("/js/core/dom.js", "text/javascript"),
+        ("/js/core/constants.js", "text/javascript"),
+        ("/js/core/helpers.js", "text/javascript"),
+        ("/js/core/ui-helpers.js", "text/javascript"),
+        ("/js/core/app.js", "text/javascript"),
+        ("/js/features/status-dot.js", "text/javascript"),
+        ("/js/features/status-cards.js", "text/javascript"),
+        ("/js/features/status.js", "text/javascript"),
+        ("/js/features/stacks-actions.js", "text/javascript"),
+        ("/js/features/stacks.js", "text/javascript"),
+        ("/js/features/secrets.js", "text/javascript"),
+        ("/js/features/panels.js", "text/javascript"),
+        ("/js/features/apply-stream.js", "text/javascript"),
+        ("/js/features/routes.js", "text/javascript"),
+        ("/js/features/logs-panel-auto.js", "text/javascript"),
+        ("/js/features/logs-panel.js", "text/javascript"),
+        ("/js/features/logs.js", "text/javascript"),
+        ("/js/features/journal.js", "text/javascript"),
+        ("/js/features/restore.js", "text/javascript"),
+        ("/js/features/rollback.js", "text/javascript"),
+        ("/js/auth/activity.js", "text/javascript"),
+        ("/js/auth/scrub.js", "text/javascript"),
+        ("/js/auth/auth.js", "text/javascript"),
+        ("/js/wizard/data.js", "text/javascript"),
+        ("/js/wizard/data-fields.js", "text/javascript"),
+        ("/js/wizard/password.js", "text/javascript"),
+        ("/js/wizard/field-controls.js", "text/javascript"),
+        ("/js/wizard/volumes.js", "text/javascript"),
+        ("/js/wizard/form.js", "text/javascript"),
+        ("/js/wizard/special.js", "text/javascript"),
+        ("/js/wizard/source.js", "text/javascript"),
+        ("/js/wizard/validate.js", "text/javascript"),
+        ("/js/wizard/collect.js", "text/javascript"),
+        ("/js/wizard/pending.js", "text/javascript"),
+        ("/js/wizard/session.js", "text/javascript"),
+        ("/assets/icon-start.svg", "image/svg+xml"),
+        ("/assets/icon-stop.svg", "image/svg+xml"),
+        ("/assets/icon-restart.svg", "image/svg+xml"),
+        ("/assets/icon-update.svg", "image/svg+xml"),
+        ("/assets/icon-remove.svg", "image/svg+xml"),
     ] {
         let response = app
             .clone()
