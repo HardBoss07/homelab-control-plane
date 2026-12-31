@@ -22,6 +22,23 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
         .await
         .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
         .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let status_layout = state.layout().clone();
+    let status_stacks: Vec<(String, hl_core::StackConfig)> = manifest
+        .stacks
+        .iter()
+        .map(|(name, config)| (name.clone(), config.clone()))
+        .collect();
+    let statuses = match tokio::task::spawn_blocking(move || {
+        crate::health::collect_stack_states(&status_layout, &status_stacks)
+    })
+    .await
+    {
+        Ok(statuses) => statuses,
+        Err(error) => {
+            tracing::warn!(%error, "stack status inspection failed");
+            std::collections::HashMap::new()
+        }
+    };
     let stacks: Vec<Value> = manifest
         .stacks
         .iter()
@@ -60,6 +77,7 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
                 "preset_backup_hook": preset_hook,
                 "backup_hook_state": hook_state,
                 "update_mode": config.update.mode,
+                "status": statuses.get(name).map_or("unknown", String::as_str),
             })
         })
         .collect();
@@ -118,7 +136,7 @@ pub(super) async fn remove(
     // holds both locks across the write, which would invert the apply
     // endpoint's ingress-then-vault lock order and risk a deadlock.
     let updated = {
-        let _guard = state.vault_lock.lock().await;
+        let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
         state.context.refresh_manifest().await;
         let manifest = state.context.manifest_snapshot().await;
         let mut updated = (*manifest).clone();
@@ -131,11 +149,16 @@ pub(super) async fn remove(
             .map_err(|error| ApiError::from(DaemonError::Core(error)))?;
         let layout = state.layout().clone();
         let path = layout.manifest_path();
-        tokio::task::spawn_blocking(move || hl_core::atomic_write_str(&path, &text))
-            .await
-            .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
-            .map_err(ApiError::from)?;
-        hl_secrets::remove_stack_env(&layout, &stack).map_err(ApiError::from)?;
+        let remove_stack = stack.clone();
+        tokio::task::spawn_blocking(move || -> crate::error::DaemonResult<()> {
+            let _guard = vault_guard;
+            hl_core::atomic_write_str(&path, &text)?;
+            hl_secrets::remove_stack_env(&layout, &remove_stack)?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+        .map_err(ApiError::from)?;
         updated
     };
 
@@ -146,10 +169,11 @@ pub(super) async fn remove(
     let layout = state.layout().clone();
     let context = Arc::clone(&state.context);
     let _ingress_guard = state.context.ingress_lock().lock().await;
-    let vault_guard = state.vault_lock.lock().await;
+    let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
     let finalize_layout = layout.clone();
     let finalize_manifest = updated.clone();
     tokio::task::spawn_blocking(move || {
+        let _guard = vault_guard;
         context.with_vault_value(|vault| -> crate::error::DaemonResult<()> {
             hl_ingress::finalize_core_ingress(&finalize_layout, &finalize_manifest, vault)?;
             Ok(())
@@ -158,7 +182,6 @@ pub(super) async fn remove(
     .await
     .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
     .map_err(ApiError::from)?;
-    drop(vault_guard);
     drop(_ingress_guard);
     // Publish the persisted removal before the remote sync reads the manifest
     // snapshot, otherwise it would re-apply the deleted stack's routes.

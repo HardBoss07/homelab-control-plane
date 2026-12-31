@@ -69,7 +69,7 @@ pub struct WebState {
     pub(crate) totp_seeds: Mutex<sessions::TotpSeeds>,
     pub(crate) admin_secrets: Mutex<sessions::AdminSecrets>,
     pub(crate) totp_guard: TotpGuard,
-    pub(crate) vault_lock: Mutex<()>,
+    pub(crate) vault_lock: Arc<Mutex<()>>,
     pub(crate) apply_jobs: Arc<apply::ApplyJobManager>,
     auth_failures: AuthFailureStore,
     /// Bounded in-memory store of opaque cookie session tokens.
@@ -116,7 +116,7 @@ impl WebState {
             totp_seeds: Mutex::new(sessions::TotpSeeds::default()),
             admin_secrets: Mutex::new(sessions::AdminSecrets::default()),
             totp_guard,
-            vault_lock: Mutex::new(()),
+            vault_lock: Arc::new(Mutex::new(())),
             apply_jobs: Arc::new(apply::ApplyJobManager::new()),
             auth_failures,
             auth_sessions: Mutex::new(session_store::SessionStore::default()),
@@ -170,6 +170,13 @@ impl WebState {
         let now = crate::clock::now_unix();
         self.totp_seeds.lock().await.get_or_create(id, now);
         self.admin_secrets.lock().await.get_or_create(id, now);
+    }
+
+    /// Returns a clone of the vault lock handle for cancellation tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn vault_lock_handle(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.vault_lock)
     }
 }
 

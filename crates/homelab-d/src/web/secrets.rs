@@ -112,11 +112,12 @@ pub(super) async fn set(
     .await?;
 
     let layout = state.layout().clone();
-    let vault_guard = state.vault_lock.lock().await;
+    let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
     let stored = tokio::task::spawn_blocking({
         let scope = scope.clone();
         let key = key.clone();
         move || -> Result<bool, DaemonError> {
+            let _guard = vault_guard;
             let identity = hl_secrets::load_identity(&layout)?;
             let mut vault = hl_secrets::load_vault(&layout, &identity)?;
             if exists(&vault, &scope, &key) {
@@ -135,7 +136,6 @@ pub(super) async fn set(
     .await
     .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
     .map_err(ApiError::from)?;
-    drop(vault_guard);
     if !stored {
         return Err(ApiError::structured(
             StatusCode::CONFLICT,
@@ -184,11 +184,12 @@ pub(super) async fn rotate(
     .await?;
 
     let layout = state.layout().clone();
-    let vault_guard = state.vault_lock.lock().await;
+    let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
     let rotated = tokio::task::spawn_blocking({
         let scope = scope.clone();
         let key = key.clone();
         move || -> Result<bool, DaemonError> {
+            let _guard = vault_guard;
             let identity = hl_secrets::load_identity(&layout)?;
             let mut vault = hl_secrets::load_vault(&layout, &identity)?;
             if !exists(&vault, &scope, &key) {
@@ -208,7 +209,6 @@ pub(super) async fn rotate(
     .await
     .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
     .map_err(ApiError::from)?;
-    drop(vault_guard);
     if !rotated {
         return Err(ApiError::structured(
             StatusCode::NOT_FOUND,

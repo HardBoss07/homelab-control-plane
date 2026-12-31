@@ -100,6 +100,8 @@ mod stack_remove_env;
 mod stacks;
 #[path = "web_console/stacks_shape.rs"]
 mod stacks_shape;
+#[path = "web_console/stacks_status.rs"]
+mod stacks_status;
 #[path = "web_console/status.rs"]
 mod status;
 #[path = "web_console/tunnel_setup.rs"]
@@ -110,6 +112,8 @@ mod tunnel_setup_cloudflare;
 mod ui_followups;
 #[path = "web_console/update.rs"]
 mod update;
+#[path = "web_console/vault_lock_cancel.rs"]
+mod vault_lock_cancel;
 #[path = "web_console/wizard.rs"]
 mod wizard;
 #[path = "web_console/wizard_commit.rs"]

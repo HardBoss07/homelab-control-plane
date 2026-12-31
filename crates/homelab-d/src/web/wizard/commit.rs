@@ -43,11 +43,13 @@ pub(crate) async fn commit(
     }
     let identity = hl_secrets::load_identity(state.layout())
         .map_err(|error| ApiError::from(crate::error::DaemonError::Secrets(error)))?;
-    let vault_guard = state.vault_lock.lock().await;
-    let report = tokio::task::spawn_blocking(move || engine.commit(&identity))
-        .await
-        .map_err(|error| ApiError::from(crate::error::DaemonError::Task(error.to_string())))??;
-    drop(vault_guard);
+    let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
+    let report = tokio::task::spawn_blocking(move || {
+        let _guard = vault_guard;
+        engine.commit(&identity)
+    })
+    .await
+    .map_err(|error| ApiError::from(crate::error::DaemonError::Task(error.to_string())))??;
     state.wizards.lock().await.remove(&id);
     cleanup_session_secrets(&state, &id).await;
     for warning in &report.warnings {
