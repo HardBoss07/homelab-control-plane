@@ -80,7 +80,21 @@
       });
       beginSession(value);
       hl.notify("Wizard session started.", true);
-      refreshPending();
+      await refreshPending();
+    }
+
+    function commitOutput(value) {
+      const warnings = Array.isArray(value.warnings) ? value.warnings : [];
+      const lines = [];
+      if (warnings.length) {
+        lines.push("Commit completed with " + warnings.length + " warning(s):");
+        for (const warning of warnings) lines.push("- " + String(warning));
+        lines.push("");
+      }
+      lines.push(
+        "Vault and manifest committed for session " + value.session_id + ".",
+      );
+      return lines.join("\n");
     }
 
     async function abortSession() {
@@ -89,27 +103,33 @@
       hl.print("wizard-output", value);
       reset();
       hl.notify("Session discarded.", true);
-      refreshPending();
+      await refreshPending();
     }
 
     async function commitSession() {
       requireSession();
       const value = await hl.api(sessionPath("/commit"), { method: "POST" });
-      hl.print("wizard-output", value);
+      hl.print("wizard-output", commitOutput(value));
+      const warnings = Array.isArray(value.warnings) ? value.warnings : [];
       reset();
-      hl.notify("Session committed.", true);
-      refreshPending();
+      hl.notify(
+        warnings.length
+          ? "Session committed with " + warnings.length + " warning(s)."
+          : "Session committed.",
+        warnings.length === 0,
+      );
+      await refreshPending();
     }
 
     async function stepBack() {
       requireSession();
+      // Moving back re-renders the previous step, so clear any stale
+      // transient error banner before the request starts.
+      clearStepErrors();
       const value = await hl.api("/api/wizard/" + state.flow + "/step", {
         method: "POST",
         body: JSON.stringify({ session_id: state.sessionId, step: "back" }),
       });
-      // Moving back re-renders the previous step, so clear any stale
-      // transient error banner along with it.
-      clearStepErrors();
       render(value);
     }
 
@@ -222,6 +242,10 @@
       form.classList.add("hidden");
       document.getElementById("wizard-id").textContent = "none";
       document.getElementById("wizard-step").textContent = "none";
+      const debug = document.getElementById("wizard-debug");
+      if (debug) debug.classList.add("hidden");
+      const debugJson = document.getElementById("wizard-debug-json");
+      if (debugJson) debugJson.textContent = "";
       abortButton.disabled = true;
       commitButton.disabled = true;
     }

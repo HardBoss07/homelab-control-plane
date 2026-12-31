@@ -125,6 +125,7 @@
         const value = await hl.api("/api/stacks");
         if (!hl.isCurrentRequest("secrets-stacks", seq)) return;
         renderStackOptions(value.stacks || []);
+        refreshKeyHelper();
       } catch (error) {
         if (!hl.isCurrentRequest("secrets-stacks", seq)) return;
         hl.notifyError(error);

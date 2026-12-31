@@ -247,3 +247,41 @@ required = true
     );
     Ok(())
 }
+
+#[test]
+fn wizard_assets_reflect_commit_warning_reset_and_back_fixes() {
+    let form = include_str!("../../../crates/hl-web/src/ui/js/wizard/form.js");
+    assert!(
+        form.contains("Commit the session to write the vault and manifest."),
+        "form copy must describe vault and manifest commit only"
+    );
+    assert!(
+        !form.contains("Commit the session to apply it."),
+        "form copy must not claim deployment"
+    );
+    let session = include_str!("../../../crates/hl-web/src/ui/js/wizard/session.js");
+    for marker in [
+        "await refreshPending();",
+        "Commit completed with ",
+        "Vault and manifest committed for session ",
+        "if (debug) debug.classList.add(\"hidden\");",
+        "if (debugJson) debugJson.textContent = \"\";",
+    ] {
+        assert!(session.contains(marker), "session.js missing {marker}");
+    }
+    assert!(
+        !session.contains("Session committed.\", true"),
+        "commit must not unconditionally report a clean success"
+    );
+    let step_back = session
+        .split("async function stepBack()")
+        .nth(1)
+        .and_then(|rest| rest.split("async function postStep").next())
+        .unwrap_or("");
+    let clear_at = step_back.find("clearStepErrors();");
+    let request_at = step_back.find("hl.api(");
+    assert!(
+        matches!((clear_at, request_at), (Some(clear), Some(request)) if clear < request),
+        "stepBack must clear stale step errors before sending the request"
+    );
+}

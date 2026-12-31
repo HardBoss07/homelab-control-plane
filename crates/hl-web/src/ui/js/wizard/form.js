@@ -174,7 +174,7 @@
         hl.print(
           "wizard-output",
           value.complete
-            ? "Every step is complete. Commit the session to apply it."
+            ? "Every step is complete. Commit the session to write the vault and manifest."
             : "Current step: " +
                 (state.currentStep || "ready") +
                 ". Fill the fields below, then submit the step.",
@@ -207,7 +207,7 @@
           hl.el(
             "p",
             "muted",
-            "Every step is complete. Commit the session to apply it.",
+            "Every step is complete. Commit the session to write the vault and manifest.",
           ),
         );
       for (const spec of specs) fields.appendChild(field(spec, state, hl));

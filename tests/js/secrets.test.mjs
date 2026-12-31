@@ -28,6 +28,9 @@ function makeElement(tag) {
     },
     appendChild(child) {
       this.children.push(child);
+      if (this.tagName === "SELECT" && this.children.length === 1) {
+        this.value = child.value;
+      }
       return child;
     },
     replaceChildren() {
@@ -50,6 +53,7 @@ function loadSecrets(api) {
   };
   const wired = {};
   let lastConfirmation = null;
+  let refresher = null;
   const notifiedErrors = [];
   const notifications = [];
 
@@ -63,7 +67,9 @@ function loadSecrets(api) {
     wire(name, handler) {
       wired[name] = handler;
     },
-    registerRefresher() {},
+    registerRefresher(name, handler) {
+      if (name === "secrets") refresher = handler;
+    },
     validationError(field, message) {
       const error = new Error(message);
       error.field = field;
@@ -112,10 +118,59 @@ function loadSecrets(api) {
   getNode("secret-rotate-scope").value = "admin";
   return {
     wired,
+    nodes,
     notifiedErrors,
     notifications,
     confirmation: () => lastConfirmation,
+    refreshAll: () => refresher(),
   };
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function nextTick() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+for (const secretsFirst of [true, false]) {
+  test("rotate key helper populates when secrets resolve " + (secretsFirst ? "first" : "last"), async () => {
+    const secretsCall = deferred();
+    const stacksCall = deferred();
+    const panel = loadSecrets((url) =>
+      url === "/api/secrets" ? secretsCall.promise : stacksCall.promise,
+    );
+    panel.nodes.get("secret-rotate-scope").value = "stack";
+    const stackSelect = panel.nodes.get("secret-rotate-stack");
+    stackSelect.tagName = "SELECT";
+    stackSelect.value = "";
+    const refreshing = panel.refreshAll();
+    const secretsBody = {
+      admin: ["CF_API_TOKEN"],
+      stacks: [{ stack: "web_app", keys: ["APP_KEY"] }],
+    };
+    const stacksBody = { stacks: [{ name: "web_app" }] };
+    if (secretsFirst) {
+      secretsCall.resolve(secretsBody);
+      await nextTick();
+      stacksCall.resolve(stacksBody);
+    } else {
+      stacksCall.resolve(stacksBody);
+      await nextTick();
+      secretsCall.resolve(secretsBody);
+    }
+    await refreshing;
+    const helper = panel.nodes.get("secret-rotate-key-helper");
+    const values = helper.children.map((child) => child.value);
+    assert.deepEqual(values, ["", "APP_KEY"]);
+  });
 }
 
 test("set confirmation describes write-once storage, not overwrite", async () => {
