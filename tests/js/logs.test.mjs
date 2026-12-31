@@ -247,3 +247,56 @@ test("snapshot line formatting includes container when present", async () => {
     "2026-01-01T00:00:00Z web_app web_app-web-1 INFO hello",
   );
 });
+
+// F-37: loadSnapshot() is private, so the refresher hook (which returns
+// loadSnapshot(true)) is the public seam for asserting the promise flows out.
+test("loadSnapshot returns the hl.withBusy promise", async () => {
+  const nodes = new Map();
+  const getNode = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode());
+    return nodes.get(id);
+  };
+  let refresher = null;
+  const busyPromise = Promise.resolve();
+  const hl = {
+    wireQuickRanges() {},
+    registerRefresher(view, fn) {
+      assert.equal(view, "logs");
+      refresher = fn;
+    },
+    isAuthenticated: () => true,
+    datetimeLocalToIso: () => null,
+    withBusy(_button, _action) {
+      return busyPromise;
+    },
+    api: async () => ({ lines: [], stacks: [], truncated: false }),
+    notify() {},
+  };
+  const context = {
+    window: {
+      hlCore: hl,
+      hlLogsPanelAuto: () => ({
+        start() {},
+        stop() {},
+        pause() {},
+        resume() {},
+      }),
+    },
+    document: {
+      getElementById: getNode,
+      createElement: (tag) => makeNode(tag),
+    },
+    URLSearchParams,
+    navigator: {},
+    Promise,
+    Error,
+  };
+  vm.runInNewContext(panelSource, context, { filename: panelPath });
+  context.window.hlLogsPanel.init(hl, () => false);
+  assert.equal(typeof refresher, "function");
+  const result = refresher();
+  assert.ok(result instanceof Promise);
+  assert.equal(result, busyPromise);
+  await result;
+  assert.match(panelSource, /return hl\.withBusy\(snapshotButton/);
+});

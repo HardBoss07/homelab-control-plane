@@ -216,3 +216,14 @@ test("whitespace-only secret values are rejected before the API call", async () 
   assert.equal(panel.notifiedErrors.length, 1);
   assert.match(panel.notifiedErrors[0].message, /enter the secret value/);
 });
+
+test("admin rotate placeholder uses a generic example key name", async () => {
+  const panel = loadSecrets(async () => ({}));
+  const rotateScope = panel.nodes.get("secret-rotate-scope");
+  rotateScope.value = "admin";
+  rotateScope.listeners["change"]();
+  const keyInput = panel.nodes.get("secret-rotate-key");
+  assert.equal(keyInput.placeholder, "SECRET_KEY_NAME");
+  assert.doesNotMatch(keyInput.placeholder, /NEXTCLOUD/i);
+  assert.doesNotMatch(source, /NEXTCLOUD_ADMIN_PASSWORD/);
+});

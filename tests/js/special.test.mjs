@@ -116,3 +116,19 @@ test("required secret asterisk is aria-hidden decoration", () => {
   assert.equal(marker.className, "req");
   assert.equal(marker.attributes["aria-hidden"], "true");
 });
+
+test("required preset secret inputs set required and aria-required, optional ones do not", () => {
+  const special = loadSpecial([
+    { env_key: "REQ_KEY", label: "Required", required: true },
+    { env_key: "OPT_KEY", label: "Optional" },
+  ]);
+  const fields = makeNode("div");
+  special.renderers["scoped-secrets"](fields);
+  const requiredInput = fields.children[0].children[1].children[0];
+  const optionalInput = fields.children[1].children[1].children[0];
+  assert.equal(requiredInput.tagName, "INPUT");
+  assert.equal(requiredInput.required, true);
+  assert.equal(requiredInput.attributes["aria-required"], "true");
+  assert.ok(!optionalInput.required);
+  assert.equal(optionalInput.attributes["aria-required"], undefined);
+});

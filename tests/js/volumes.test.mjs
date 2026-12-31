@@ -10,6 +10,12 @@ const sourcePath = path.resolve(
   "../../crates/hl-web/src/ui/js/wizard/volumes.js",
 );
 const source = fs.readFileSync(sourcePath, "utf8");
+// serviceControl() is module-internal, so the harness exposes it through a
+// test-only copy of the source. The production file is never modified.
+const instrumentedSource = source.replace(
+  "window.hlWizardVolumes = {",
+  "window.hlWizardVolumesTestHook = { serviceControl: serviceControl };\n  window.hlWizardVolumes = {",
+);
 
 function matches(node, selector) {
   const data = /^\[data-([a-z-]+)="([^"]+)"\]$/.exec(selector);
@@ -90,8 +96,12 @@ function loadVolumes(options = {}) {
       hlWizardSource: { presetEntry: () => preset },
     },
   };
-  vm.runInNewContext(source, context, { filename: sourcePath });
-  return { volumes: context.window.hlWizardVolumes, hl: context.window.hlCore };
+  vm.runInNewContext(instrumentedSource, context, { filename: sourcePath });
+  return {
+    volumes: context.window.hlWizardVolumes,
+    hl: context.window.hlCore,
+    serviceControl: context.window.hlWizardVolumesTestHook.serviceControl,
+  };
 }
 
 function renderEditor(volumes, existingText = "") {
@@ -236,4 +246,73 @@ test("preset stack loads structured persistent paths into rows", () => {
     hidden.value,
     "nextcloud /var/www/html var-www-html 33 33\nnextcloud_db /var/lib/mysql var-lib-mysql 999 999",
   );
+});
+
+test("a service value outside the candidate list stays in its own row select", () => {
+  const { volumes } = loadVolumes({ selectedServices: ["web_app"] });
+  const { wrapper } = renderEditor(volumes, "web_app /data data");
+  const rows = wrapper.querySelectorAll('[data-role="volume-row"]');
+  assert.equal(rows.length, 1, "one initial row");
+  const firstSelect = rows[0].querySelector('[data-column="service"]');
+  // render() folds initial-row services into the shared candidate list, so a
+  // value outside that list can only be expressed by setting the select after
+  // render. serviceControl() must not push it back into the shared array.
+  firstSelect.value = "custom_svc";
+  const second = addRow(wrapper);
+  const third = addRow(wrapper);
+  assert.equal(firstSelect.value, "custom_svc");
+  const secondOptions = second.querySelector('[data-column="service"]').children.map((option) => option.value);
+  const thirdOptions = third.querySelector('[data-column="service"]').children.map((option) => option.value);
+  assert.equal(secondOptions.includes("custom_svc"), false, "added row must not inherit the out-of-list service");
+  assert.equal(thirdOptions.includes("custom_svc"), false, "added row must not inherit the out-of-list service");
+  assert.deepEqual(secondOptions, ["web_app"]);
+  assert.deepEqual(thirdOptions, ["web_app"]);
+  // serviceControl() must build a per-row copy of the shared candidate list and
+  // never mutate it, so an out-of-list value cannot leak into later rows.
+  assert.match(source, /const options = candidates\.slice\(\);/);
+  assert.doesNotMatch(source, /candidates\.push/);
+});
+
+test("serviceControl keeps an out-of-list custom service as an option and selects it", () => {
+  const { hl, serviceControl } = loadVolumes();
+  const candidates = ["web_app"];
+  const select = serviceControl(hl, "custom_svc", candidates);
+  const options = select.children.map((option) => option.value);
+  assert.equal(select.tagName, "SELECT");
+  assert.equal(select.dataset.column, "service");
+  assert.equal(select.attributes["aria-label"], "Service name for this volume mapping");
+  assert.deepEqual(options, ["web_app", "custom_svc"], "custom service is preserved as an extra option");
+  assert.equal(select.value, "custom_svc", "the custom value stays selected");
+  assert.deepEqual(candidates, ["web_app"], "the shared candidate list is never mutated");
+});
+
+test("every row control carries a non-empty aria-label", () => {
+  const preset = {
+    services: ["nextcloud", "nextcloud_db"],
+    persistent_paths: [
+      {
+        service: "nextcloud",
+        container_path: "/var/www/html",
+        host_subpath: "var-www-html",
+      },
+    ],
+  };
+  const { volumes } = loadVolumes({ presetName: "nextcloud", preset });
+  const { wrapper } = renderEditor(volumes);
+  addRow(wrapper);
+  const rows = wrapper.querySelectorAll('[data-role="volume-row"]');
+  assert.ok(rows.length >= 2, "preset row and one added row");
+  for (const row of rows) {
+    const controls = descendants(row).filter(
+      (node) => ["INPUT", "SELECT"].includes(node.tagName) && node.dataset.column,
+    );
+    assert.equal(controls.length, 5, "service, container_path, host_subpath, uid, gid");
+    for (const control of controls) {
+      const label = control.attributes["aria-label"];
+      assert.ok(
+        typeof label === "string" && label.trim().length > 0,
+        control.dataset.column + " control is missing an aria-label",
+      );
+    }
+  }
 });

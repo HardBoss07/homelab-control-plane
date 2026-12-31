@@ -62,6 +62,7 @@ function loadWizard(api) {
     getNode("wizard-back"),
     getNode("submit-step"),
     makeNode("button"),
+    getNode("load-pending"),
   ];
   const state = {
     sessionId: null,
@@ -72,6 +73,7 @@ function loadWizard(api) {
     selectedServices: [],
   };
   const output = { warnings: [], print: [], notify: [], notifyError: [] };
+  const collects = [];
   let refreshResolve = null;
   let refreshStarted = false;
   let refresher = null;
@@ -113,6 +115,7 @@ function loadWizard(api) {
           renders.push(value);
         },
         collect() {
+          collects.push({});
           return {};
         },
       },
@@ -148,6 +151,7 @@ function loadWizard(api) {
     },
     refresher: () => refresher,
     renders,
+    collects,
   };
 }
 
@@ -221,4 +225,73 @@ test("step back clears stale errors before sending the request", async () => {
   await wizard.getNode("wizard-back").listeners.click();
   assert.equal(clearedBeforeRequest, true);
   assert.equal(wizard.renders.length, 1);
+});
+
+test("abort prints a plain-text confirmation instead of raw JSON", async () => {
+  const wizard = loadWizard(async () => ({
+    session_id: "wiz-3",
+    discarded: true,
+  }));
+  wizard.state.sessionId = "wiz-3";
+  const outputNode = wizard.getNode("wizard-output");
+
+  const completion = wizard.getNode("abort-wizard").listeners.click();
+  while (!wizard.refreshStarted) await Promise.resolve();
+  wizard.resolveRefresh();
+  await completion;
+
+  const text = outputNode.textContent;
+  assert.match(text, /Session wiz-3 discarded\./);
+  assert.ok(!text.startsWith("{"), "abort output must not dump raw JSON");
+  assert.ok(!text.includes('"discarded"'), "abort output must not echo JSON keys");
+  assert.equal(wizard.state.sessionId, null);
+  const last = wizard.output.notify.at(-1);
+  assert.equal(last.message, "Session discarded.");
+  assert.equal(last.ok, true);
+});
+
+test("wizard-back starts disabled and load-pending is guarded", async () => {
+  const wizard = loadWizard(async () => ({ pending: [] }));
+  const back = wizard.getNode("wizard-back");
+  const loadPending = wizard.getNode("load-pending");
+
+  assert.equal(back.disabled, true, "#wizard-back starts disabled with no session");
+
+  const completion = loadPending.listeners.click();
+  assert.equal(wizard.refreshStarted, true, "load-pending click starts the pending refresh");
+  assert.equal(
+    loadPending.disabled,
+    true,
+    "#load-pending is disabled while the refresh is in flight",
+  );
+
+  wizard.resolveRefresh();
+  await completion;
+  assert.equal(loadPending.disabled, false, "#load-pending re-enables after the refresh");
+  assert.equal(
+    back.disabled,
+    true,
+    "#wizard-back stays disabled without an active session",
+  );
+});
+
+test("step submit returns early without collecting when currentStep is null", () => {
+  const apiCalls = [];
+  const wizard = loadWizard((path, options) => {
+    apiCalls.push({ path, options });
+    return Promise.resolve({ session_id: "wiz-4", step: "source-selection", details: {} });
+  });
+  // A session whose flow is already complete: the daemon would accept a
+  // commit, the form is hidden, and collect() has no field specs.
+  wizard.state.sessionId = "wiz-4";
+  wizard.state.flow = "add";
+  wizard.state.currentStep = null;
+
+  // handleStepSubmit is private, so drive it through the form submit listener.
+  const form = wizard.getNode("wizard-form");
+  form.listeners.submit({ preventDefault() {} });
+
+  assert.equal(wizard.collects.length, 0, "collect() must not run without a current step");
+  assert.equal(apiCalls.length, 0, "no step request may be posted without a current step");
+  assert.equal(wizard.output.notifyError.length, 0, "a complete session is not an error");
 });
