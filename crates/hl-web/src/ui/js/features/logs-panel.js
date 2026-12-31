@@ -209,7 +209,7 @@
         if (!window.hlCore.isAuthenticated()) return;
         const seq = ++snapshotSeq;
         if (!validatePattern()) return;
-        hl.withBusy(snapshotButton, async () => {
+        return hl.withBusy(snapshotButton, async () => {
           let value;
           try {
             value = await hl.api("/api/logs?" + logQuery(hl, elements), {

@@ -30,6 +30,9 @@
   // Columns whose content can grow unbounded: they clip with an ellipsis
   // instead of stretching the row.
   const TRUNCATED_COLUMNS = new Set(["secrets", "backup hook"]);
+  // Columns that hold long tokens (image digests, registry URLs): the cell
+  // wraps with .wrap-anywhere instead of relying on a column index in CSS.
+  const WRAP_COLUMNS = new Set(["image"]);
 
   // Muted placeholder for a table box: loading, empty, or failed states.
   function note(box, text, hl) {
@@ -46,13 +49,17 @@
 
   // Long secret lists and backup hooks get the truncate class plus a
   // title attribute carrying the full text, so the cell clips with an
-  // ellipsis instead of stretching the row.
+  // ellipsis instead of stretching the row. Long image refs get the
+  // wrap-anywhere class so they break across lines instead of overflowing.
   function dataCell(columns, index, text, hl) {
     const display = hl.displayText(text);
     const cell = hl.el("td", "", display);
     if (TRUNCATED_COLUMNS.has(columns[index])) {
       cell.classList.add("truncate");
       cell.title = display;
+    }
+    if (WRAP_COLUMNS.has(columns[index])) {
+      cell.classList.add("wrap-anywhere");
     }
     return cell;
   }
@@ -156,7 +163,11 @@
     hl.wire("load-stacks", loadStacks);
     hl.wire("load-presets", loadPresets);
     hl.wire("generate-password", generatePassword);
-    hl.registerRefresher("stacks", refreshAll);
+    // Switching to the stacks tab re-fetches both tables in the background.
+    // Keep that refresh silent so the count toasts do not repeat on every
+    // tab switch; the Refresh buttons below stay non-silent for explicit
+    // feedback.
+    hl.registerRefresher("stacks", () => refreshAll({ silent: true }));
 
     async function refreshAll(options) {
       const silent = Boolean(options && options.silent);
@@ -222,6 +233,10 @@
     }
 
     async function generatePassword() {
+      // The generator is a client-side convenience that POSTs to the API;
+      // keep it behind the same auth gate as the inventory loaders so an
+      // expired or signed-out session never fires a request.
+      if (!hl.isAuthenticated()) return;
       const input = document.getElementById("password-length");
       const length = validatePasswordLength(input, input.value.trim(), hl);
       if (length === undefined) return;

@@ -8,7 +8,7 @@
   const KEY_HELPER_PLACEHOLDER = "select a key to fill the Key field";
   // Example key names for the rotate Key placeholder: the admin vault holds
   // global service passwords, stack scope holds per-service keys.
-  const ROTATE_KEY_EXAMPLES = { admin: "NEXTCLOUD_ADMIN_PASSWORD", stack: "APP_API_KEY" };
+  const ROTATE_KEY_EXAMPLES = { admin: "SECRET_KEY_NAME", stack: "APP_API_KEY" };
   function secretTarget(body) {
     return body.stack ? body.key + " on stack " + body.stack : body.key;
   }
