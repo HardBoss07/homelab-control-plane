@@ -33,3 +33,4 @@ run-prompts.sh
 setup-harness.ps1
 MANUAL_OPS.md
 *.log
+bak.*
