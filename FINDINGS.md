@@ -11,7 +11,7 @@
 
 ## Executive Summary
 
-This document merges the overlapping items from the earlier triage summary, the consolidated backlog, and the follow-up audit of the five wizard JS modules into **46 deduplicated findings** (**1 Critical, 8 High, 15 Medium, 22 Low/Operational/Documentation**; **25 Open, 21 Resolved**). Replacing the prior `FINDINGS.md` with this file resolves **F-40**.
+This document merges the overlapping items from the earlier triage summary, the consolidated backlog, and the follow-up audit of the five wizard JS modules into **46 deduplicated findings** (**1 Critical, 8 High, 15 Medium, 22 Low/Operational/Documentation**; **11 Open, 35 Resolved**). Replacing the prior `FINDINGS.md` with this file resolves **F-40**.
 
 The highest-risk operational issues center on backup execution identity and permissions (`homelab-d` vs. `root` `hl-cli` runs), ephemeral `.env` lifecycle mismatches during `docker compose exec` and `docker compose down`, a destructive recursive `chown` in `scripts/install.sh`, missing manifest cache refresh on web wizard commit, volume editor data corruption, and the write-once mismatch between `secrets.js` and `secrets.rs`.
 
@@ -19,8 +19,8 @@ The highest-risk operational issues center on backup execution identity and perm
 | --- | --- | --- |
 | Critical | 1 | F-01 (Resolved) |
 | High (incl. Operational / High) | 8 | F-02 - F-09 (F-02 - F-09 Resolved) |
-| Medium (incl. Operational / Medium) | 15 | F-10 - F-24 (F-10 - F-20 Resolved) |
-| Low / Operational / Documentation | 22 | F-25 - F-46 (F-40 Resolved) |
+| Medium (incl. Operational / Medium) | 15 | F-10 - F-24 (F-10 - F-23 Resolved) |
+| Low / Operational / Documentation | 22 | F-25 - F-46 (F-25 - F-35, F-40 Resolved) |
 | **Total** | **46** | **F-01 - F-46** |
 
 ---
@@ -263,15 +263,16 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Resolution (local):** `crates/homelab-d/src/web.rs` stores `vault_lock` as `Arc<tokio::sync::Mutex<()>>`, and the set/rotate handlers in `secrets.rs`, both manifest removal and ingress finalize writes in `stacks.rs`, and `wizard/commit.rs` now acquire `lock_owned()` and move the owned guard into each `spawn_blocking` closure so cancellation cannot unlock early. `tests/tests/web_console/vault_lock_cancel.rs` verifies an aborted request keeps a second acquirer blocked until the blocking task finishes; local tests, clippy, and workspace check passed. No live-only check is required beyond deploying the updated daemon.
 
 ### F-21 [Medium] Audit log gaps on wizard commit and failed backups
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/wizard/commit.rs`, `crates/homelab-d/src/web/backup.rs`
 - **Evidence:** `wizard::commit` appends no audit event (and captures no `actor_header`), and `backup::run` only audits successes, not failed runs.
 - **Impact:** Incomplete audit trail for state-changing commits and failing backups.
 - **Remediation:** Capture `actor_header` and append an audit event in `wizard::commit`, and audit failed backup runs in `backup::run`.
 - **Verification:** Both wizard commits and failed web backups emit structured audit events.
+- **Resolution (local):** Added `AuditKind::WizardCommit` in `crates/hl-ipc/src/audit.rs` and a matching journal filter option in `crates/hl-web/src/ui/index.html`; `wizard/commit.rs` now captures `actor_header` and appends a `wizard-commit` event with actor, stack name, and warning count after manifest refresh. `backup/run` now audits failed runs as `backup` events with the actor and redacted error message via `ApiError::redacted_message()`. Added `tests/tests/web_console/audit_coverage.rs` covering both paths; `cargo test -p hl-ipc -p homelab-d`, `cargo test -p homelab-tests --test web_console` (204 passed), clippy, workspace check, and `cargo xtask arch` passed. Live verification on `m4tt3oserver` remains pending to inspect journald/events.jsonl after a wizard commit and a failed backup.
 
 ### F-22 [Medium] `stacks::remove` leaves vault secrets and risks partial state
-- **Status:** Open
+- **Status:** Resolved (pending live verification)
 - **Affected:** `crates/homelab-d/src/web/stacks.rs`
 - **Evidence:**
   - `remove()` stops containers before re-reading and validating the updated manifest.
@@ -280,9 +281,10 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** A post-`down` validation failure leaves containers stopped while the stack remains configured, and operators may misinterpret what Remove deletes.
 - **Remediation:** Re-read and validate the updated manifest before stopping containers, explicitly explain retained data/runtime/vault state in the Remove confirmation modal, and document or coordinate locking with CLI writers.
 - **Verification:** Confirmation modal states what is retained, and manifest validation failures abort before running `compose down`.
+- **Resolution (local):** `stacks.rs` now refreshes and validates the manifest with the stack removed before materializing env or running `compose down` and repeats the validated refresh before writing after stop; `stacks-actions.js` removal confirmation states that `data/<stack>`, `runtime/stacks/<stack>`, and vault secret keys are retained; `docs/STARTUP.md` documents retained state and the CLI writer lock caveat. Added `tests/tests/web_console/stacks.rs` pre-stop validation failure coverage and `tests/js/stacks-actions.test.mjs` confirmation copy coverage. `node --test tests/js/*.test.mjs` (25 passed), `cargo test -p homelab-tests --test web_console` (205 passed), clippy, workspace check, and `cargo xtask arch` passed. Live browser confirmation and removal checks remain pending on `m4tt3oserver`.
 
 ### F-23 [Medium] `verify_cloudflare` runs before checking wizard session
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Affected:** `crates/homelab-d/src/web/wizard/step.rs`
 - **Evidence:**
   - Submitting `CloudflareCredentials` triggers a live Cloudflare `verify_zone()` network call even if `session_id` is expired, missing, or belongs to a different flow.
@@ -290,6 +292,7 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Impact:** Unnecessary external API calls on invalid sessions and potential orphaned Cloudflare tunnels on late rejection.
 - **Remediation:** Validate `session_id` and flow state before calling `verify_zone()`, and clean up (or surface operator recovery instructions for) tunnels created before a Phase 3 rejection.
 - **Verification:** Invalid `session_id` requests fail immediately with zero outbound Cloudflare calls.
+- **Resolution (local):** `step.rs` now validates session existence, matching flow, and current `CloudflareSetup` step before calling `verify_cloudflare()`. Phase 3 rejections after tunnel creation now both log a warning and append operator recovery instructions naming the orphaned tunnel to the HTTP error message via `ApiError::append_message()`. Added `tunnel_setup_cloudflare.rs` coverage for missing session, wrong flow, and wrong step all returning before Cloudflare verification; `cargo test -p homelab-d`, `cargo test -p homelab-tests --test web_console` (206 passed), clippy, workspace check, and `cargo xtask arch` passed.
 
 ### F-24 [Operational / Medium] Accidental host UID/GID `999` collision on MariaDB data
 - **Status:** Open
@@ -300,59 +303,69 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Verification:** Backup mechanism works independently of host UID `999`, and host group access to `var-lib-mysql` is reviewed.
 
 ### F-25 [Low] Dead `"Deploy"` button reference in wizard hint
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** `data-fields.js` `auto_deploy` hint tells users to `"run Deploy from the Stacks panel, which asks for a current TOTP code"`, but `stacks.js` / `stacks-actions.js` only implement `start`, `stop`, `restart`, `update`, and `remove`.
 - **Remediation:** Update hint text to reference the actual available action(s).
+- **Resolution (local):** `crates/hl-web/src/ui/js/wizard/data-fields.js` now tells operators to use Start on the stack row or run Apply from the Apply panel after review. Added `tests/tests/web_console/wizard_copy.rs` (registered in `web_console.rs`) asserting the new copy and absence of the removed Deploy reference. `node --test tests/js/*.test.mjs` (25 passed), `node --check`, `cargo test -p homelab-tests --test web_console --offline wizard_copy`, clippy, workspace check, and `cargo xtask arch` passed.
 
 ### F-26 [Low] Dead toggle condition in `form.js`
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** `form.classList.toggle("hidden", !state.currentStep && specs.length > 0)` is always `false` when `!state.currentStep` because `data.FIELDS[null]` is `undefined` (`specs` is `[]`).
 - **Remediation:** Remove the dead condition or fix it to match the intended visibility logic.
+- **Resolution (local):** Split the shared field builders into `crates/hl-web/src/ui/js/wizard/form-fields.js` (registered in `assets.rs` and `index.html`) to bring `form.js` under the 250-line cap, and changed its visibility toggle to `form.classList.toggle("hidden", !state.currentStep)`. Added `tests/js/form.test.mjs` covering the visibility condition; `node --test tests/js/*.test.mjs` (26 passed), `node --check`, `cargo test -p homelab-tests --test web_console --offline wizard_ux`, clippy, workspace check, and `cargo xtask arch` passed.
 
 ### F-27 [Low] Stepping back to `service-selection` loses non-preset selections
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** `checksField()` in `form.js` only pre-checks `presetServices`, ignoring `state.selectedServices`.
 - **Remediation:** Restore checked state from `state.selectedServices` when populated.
+- **Resolution (local):** `checksField()` now in `form-fields.js` uses `state.selectedServices` when non-empty and falls back to preset service defaults otherwise. Added `tests/js/form.test.mjs` coverage for restored manual selections and preset fallback; `node --test tests/js/*.test.mjs` (27 passed), `node --check`, workspace check, and `cargo xtask arch` passed.
 
 ### F-28 [Low] Password input missing `autocomplete="new-password"`
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** Unlike `special.js`, `textInput()` in `form.js` sets no `autocomplete` attribute on password fields.
 - **Remediation:** Set `autocomplete="new-password"` on password inputs in `form.js`.
+- **Resolution (local):** `textInput()` in `crates/hl-web/src/ui/js/wizard/form.js` now sets `input.autocomplete = "new-password"` for password fields. Added a `tests/js/form.test.mjs` regression assertion; `node --test tests/js/*.test.mjs` (28 passed), `node --check`, workspace check, and `cargo xtask arch` passed.
 
 ### F-29 [Low] Hint renders above password inputs
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** `renderSecretField()` in `special.js` appends `.hint` before creating `.password-input-row` and moving `input` inside it, placing the hint above the input instead of below it.
 - **Remediation:** Append `.hint` after `.password-input-row`.
+- **Resolution (local):** `renderSecretField()` in `crates/hl-web/src/ui/js/wizard/special.js` now appends `.hint` after the password input row. Added `tests/js/special.test.mjs` asserting hint ordering; `node --test tests/js/*.test.mjs` (29 passed), `node --check`, workspace check, and `cargo xtask arch` passed.
 
 ### F-30 [Low] Non-password generatable fields lack flex row and place `Generate` below `.hint`
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** In `special.js`, when `input.type !== "password"` and `spec.generatable` is true, `wrapper.appendChild(generateButton(...))` runs *after* appending `.hint`, placing the button physically beneath the hint text rather than beside the input.
 - **Remediation:** Wrap the input and `Generate` button in a consistent flex row container above `.hint`.
+- **Resolution (local):** `renderSecretField()` in `crates/hl-web/src/ui/js/wizard/special.js` now wraps non-password generatable inputs and their Generate button in `.password-input-row` above the hint. Added `tests/js/special.test.mjs` coverage asserting the row contains input and Generate in order before the hint; `node --test tests/js/*.test.mjs` (30 passed), `node --check`, workspace check, and `cargo xtask arch` passed.
 
 ### F-31 [Low] Accessibility mismatch on required asterisk
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** `renderSecretField()` in `special.js` appends `<span class="req">*</span>` without `aria-hidden="true"`, unlike `form.js`.
 - **Remediation:** Add `aria-hidden="true"` to the asterisk span in `special.js`.
+- **Resolution (local):** `renderSecretField()` in `crates/hl-web/src/ui/js/wizard/special.js` now sets `aria-hidden="true"` on the required marker span. Added `tests/js/special.test.mjs` assertion; `node --test tests/js/*.test.mjs` (31 passed), `node --check`, workspace check, and `cargo xtask arch` passed.
 
 ### F-32 [Low] Backup hook hint contradicts auto-fill behavior
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** `data-fields.js` says `"a button above fills this field with it"`, while `form.js` calls `prefillBackupHook()` unconditionally on render whenever the input is blank, making the button useful only after clearing it manually.
 - **Remediation:** Align the hint copy with auto-fill behavior or restrict prefilling to explicit button click.
+- **Resolution (local):** `crates/hl-web/src/ui/js/wizard/data-fields.js` now states that a recommended preset hook is filled automatically and the button restores it after editing. Added `tests/tests/web_console/wizard_copy.rs` coverage; `node --test tests/js/*.test.mjs` (31 passed), `node --check`, `cargo test -p homelab-tests --test web_console --offline wizard_copy`, clippy, workspace check, and `cargo xtask arch` passed.
 
 ### F-33 [Low] Stale textarea wording in `volume-mapping` hint
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:** `data-fields.js` hint says `"One mapping per line: ..."` even though `volumes.js` replaces the textarea with a row editor.
 - **Remediation:** Update hint wording to match the row editor UI.
+- **Resolution (local):** The `volume-mapping` hint in `crates/hl-web/src/ui/js/wizard/data-fields.js` now describes the row editor fields (service, container path, host subpath, optional uid/gid). Added `tests/tests/web_console/wizard_copy.rs` coverage; `node --test tests/js/*.test.mjs` (31 passed), `node --check`, `cargo test -p homelab-tests --test web_console --offline wizard_copy`, clippy, workspace check, and `cargo xtask arch` passed.
 
 ### F-34 [Low] Whitespace and `uid`/`gid`/space-path validation gaps
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Evidence:**
   - `secrets.js` checks `if (!value)` without `.trim()`, letting whitespace-only values hit server `400`.
   - `volumes.js` sets `inputMode="numeric"` on `uid`/`gid` without integer validation and uses `split(/\s+/)`, which breaks paths containing spaces.
 - **Remediation:** Trim before checking emptiness in `secrets.js`; validate integer `uid`/`gid` and handle spaces in paths (or reject them explicitly with clear feedback) in `volumes.js`.
+- **Resolution (local):** `secrets.js` now rejects whitespace-only values with `value.trim()` before calling the API while preserving the submitted value otherwise. `volumes.js` validation now rejects whitespace in service/path columns with an explicit message and requires `uid`/`gid` to be whole numbers in `0..=4294967295`. Added `tests/js/secrets.test.mjs` whitespace coverage and `tests/js/volumes-validation.test.mjs` edge-case coverage; `node --test tests/js/*.test.mjs` (33 passed), `node --check`, workspace check, and `cargo xtask arch` passed.
 
 ### F-35 [Low] Secrets clear, sign-out scrub, and inventory lifecycle defects
-- **Status:** Open
+- **Status:** Resolved (local verification)
 - **Affected:** `crates/hl-web/src/ui/js/auth/auth.js`, `crates/hl-web/src/ui/js/features/secrets.js`, `crates/homelab-d/src/web/secrets.rs`, `stacks.js`
 - **Evidence:**
   - `SESSION_SENSITIVE_INPUT_IDS` in `auth.js` omits `#password-output` (where `stacks.js` writes generated passwords); verify whether `hlAuthScrub.clear()` handles it (see Unverified Items).
@@ -361,6 +374,7 @@ The highest-risk operational issues center on backup execution identity and perm
   - `secrets.rs` `list()` calls `hl_secrets::with_vault` without acquiring `state.vault_lock`.
   - `secrets.rs` `rotate()` audit message says `"run apply to rematerialize .env files"`, misstating the ephemeral `.env` lifecycle.
 - **Remediation:** Add `#password-output` to `SESSION_SENSITIVE_INPUT_IDS`, clear `#secrets-list`/`#secrets-output` directly in `secrets.js` `clear()`, keep `window.hlSecrets.clear` safe prior to init, acquire `state.vault_lock` in `secrets.rs` `list()`, and update the `rotate()` audit message.
+- **Resolution (local):** Added `password-output` to `SESSION_SENSITIVE_INPUT_IDS` in `auth.js`; `secrets.js` now has a top-level DOM scrub attached as `window.hlSecrets.clear` before init and called directly from the initialized `clear()` to empty `#secrets-list` and `#secrets-output`; `secrets.rs` `list()` now holds `state.vault_lock` across the blocking vault read; and the rotate audit message now says to restart or redeploy affected stacks to materialize the scoped `.env`. Added `tests/js/secrets-clear.test.mjs` and `tests/tests/web_console/secret_lifecycle.rs` (registered in `web_console.rs`); `node --test tests/js/*.test.mjs` (36 passed), `node --check`, full `web_console` test suite (211 passed), clippy, workspace check, and `cargo xtask arch` passed.
 
 ### F-36 [Low] Fragile TOTP error substring match
 - **Status:** Open
