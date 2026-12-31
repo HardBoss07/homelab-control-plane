@@ -62,3 +62,48 @@ test("action button appends the masked icon graphic span", () => {
   assert.equal(button.attributes["aria-label"], "start nextcloud");
   assert.equal(button.title, "start nextcloud");
 });
+
+test("restart title explains that rotated secrets require Start or Apply", () => {
+  const factory = loadFactory();
+  const hl = {
+    api: async () => ({}),
+    confirmDialog: async () => null,
+    notify() {},
+    withBusy: async () => {},
+  };
+  const actions = factory(hl, () => {});
+  const button = actions.actionButton("nextcloud", "restart");
+  assert.equal(button.attributes["aria-label"], "restart nextcloud");
+  assert.match(button.title, /does not reload rotated secrets/i);
+  assert.match(button.title, /env_file/);
+  assert.match(button.title, /Start \(up\) or Apply/);
+});
+
+test("successful lifecycle action refreshes rows silently", async () => {
+  const factory = loadFactory();
+  const calls = [];
+  const notifications = [];
+  const refreshes = [];
+  const hl = {
+    api: async (path) => {
+      calls.push(path);
+      return { stack: "nextcloud", action: "started" };
+    },
+    confirmDialog: async () => null,
+    notify(message, ok) {
+      notifications.push({ message, ok });
+    },
+    withBusy: async (button, work) => work(),
+  };
+  const actions = factory(hl, (options) => {
+    refreshes.push(options);
+  });
+  const button = actions.actionButton("nextcloud", "start");
+  await button.listeners.click();
+  assert.deepEqual(calls, ["/api/stacks/nextcloud/start"]);
+  assert.equal(refreshes.length, 1);
+  assert.equal(refreshes[0].silent, true);
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].message, "Stack nextcloud started.");
+  assert.doesNotMatch(notifications[0].message, /stack\(s\) listed/);
+});

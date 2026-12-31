@@ -231,7 +231,9 @@
           the event journal with the sanitized X-Homelab-Actor header (default
           web). Start and restart are web-only lifecycle actions; both
           materialize the stack scoped .env for the compose run and remove it
-          afterward.
+          afterward. Restart restarts containers in place and does not reload
+          rotated secrets or updated env_file values; use Start (up) or Apply
+          to recreate containers.
         </p>
         <button id="load-stacks" type="button">Refresh stacks</button>
         <div id="stacks-table" class="table-scroll">

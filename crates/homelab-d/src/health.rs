@@ -1,5 +1,8 @@
 //! Container health inspection used by the post-deploy health gate.
 
+mod state;
+pub use state::{classify_state_output, collect_stack_states, docker_stack_state};
+
 use std::path::PathBuf;
 
 use hl_core::{BYTES_PER_MIB, PathLayout, StackConfig, previous_path};

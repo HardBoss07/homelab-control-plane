@@ -17,6 +17,7 @@
     "volumes",
     "backup hook",
     "update",
+    "status",
     "actions",
   ];
   const PRESET_COLUMNS = [
@@ -64,6 +65,21 @@
     return null;
   }
 
+  function statusCell(status, hl) {
+    const value = String(status || "unknown").toLowerCase();
+    const tone =
+      value === "running" || value === "healthy"
+        ? "badge-ok"
+        : value === "unhealthy"
+          ? "badge-error"
+          : value === "stopped" || value === "unknown"
+            ? "badge-info"
+            : "badge-warn";
+    const cell = hl.el("td");
+    cell.appendChild(hl.el("span", "badge " + tone, value));
+    return cell;
+  }
+
   function stackRow(stack, lifecycle, hl) {
     const row = hl.el("tr");
     const values = [
@@ -80,12 +96,15 @@
     ];
     for (const [index, text] of values.entries())
       row.appendChild(dataCell(STACK_COLUMNS, index, text, hl));
-    const actions = hl.el("td", "stack-actions");
+    row.appendChild(statusCell(stack.status, hl));
+    const cell = hl.el("td");
+    const actions = hl.el("div", "stack-actions");
     for (const action of ["start", "stop", "restart"])
       actions.appendChild(lifecycle.actionButton(stack.name, action));
     actions.appendChild(lifecycle.updateButton(stack.name));
     actions.appendChild(lifecycle.removeButton(stack.name));
-    row.appendChild(actions);
+    cell.appendChild(actions);
+    row.appendChild(cell);
     return row;
   }
 
@@ -139,8 +158,9 @@
     hl.wire("generate-password", generatePassword);
     hl.registerRefresher("stacks", refreshAll);
 
-    async function refreshAll() {
-      await Promise.allSettled([loadStacks(), loadPresets()]);
+    async function refreshAll(options) {
+      const silent = Boolean(options && options.silent);
+      await Promise.allSettled([loadStacks({ silent }), loadPresets({ silent })]);
     }
 
     function renderStacks(stacks) {
@@ -154,10 +174,11 @@
       tableBox.replaceChildren(node);
     }
 
-    async function loadStacks() {
+    async function loadStacks(options) {
       if (!hl.isAuthenticated()) return;
+      const silent = Boolean(options && options.silent);
       const seq = hl.beginRequest("stacks");
-      note(tableBox, "Loading stacks...", hl);
+      if (!silent) note(tableBox, "Loading stacks...", hl);
       try {
         const value = await hl.api("/api/stacks");
         if (!hl.isCurrentRequest("stacks", seq)) return;
@@ -167,7 +188,7 @@
           return;
         }
         renderStacks(stacks);
-        hl.notify(stacks.length + " stack(s) listed.", true);
+        if (!silent) hl.notify(stacks.length + " stack(s) listed.", true);
       } catch (error) {
         if (!hl.isCurrentRequest("stacks", seq)) return;
         note(tableBox, "Stacks failed to load.", hl);
@@ -184,15 +205,16 @@
       presetBox.replaceChildren(node);
     }
 
-    async function loadPresets() {
+    async function loadPresets(options) {
       if (!hl.isAuthenticated()) return;
+      const silent = Boolean(options && options.silent);
       const seq = hl.beginRequest("stacks-presets");
       try {
         const value = await hl.api("/api/presets");
         if (!hl.isCurrentRequest("stacks-presets", seq)) return;
         const presets = value.presets || [];
         renderPresets(presets);
-        hl.notify(presets.length + " preset(s) listed.", true);
+        if (!silent) hl.notify(presets.length + " preset(s) listed.", true);
       } catch (error) {
         if (!hl.isCurrentRequest("stacks-presets", seq)) return;
         hl.notifyError(error);

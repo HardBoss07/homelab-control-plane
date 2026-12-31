@@ -11,13 +11,13 @@ window.hlStacksActions = function (hl, refreshStacks) {
 
   // Builds one icon button. The icon span is aria-hidden and carries no name
   // of its own, so aria-label and title announce the action to assistive tech.
-  function iconButton(icon, label, className) {
+  function iconButton(icon, label, className, title) {
     if (!ICONS.includes(icon)) return null;
     const button = document.createElement("button");
     button.type = "button";
     button.className = className;
     button.setAttribute("aria-label", label);
-    button.title = label;
+    button.title = title || label;
     const graphic = document.createElement("span");
     graphic.className = "stack-icon stack-icon-" + icon;
     graphic.setAttribute("aria-hidden", "true");
@@ -31,13 +31,21 @@ window.hlStacksActions = function (hl, refreshStacks) {
       { method: "POST" },
     );
     hl.notify("Stack " + value.stack + " " + value.action + ".", true);
+    await refreshStacks({ silent: true });
   }
 
   function actionButton(stack, action) {
+    const title =
+      action === "restart"
+        ? "restart " +
+          stack +
+          ": restarts containers in place and does not reload rotated secrets or updated env_file values. Use Start (up) or Apply to recreate containers."
+        : undefined;
     const button = iconButton(
       action,
       action + " " + stack,
       action === "stop" ? "danger" : "",
+      title,
     );
     button.addEventListener("click", () =>
       hl.withBusy(button, () => runStackAction(stack, action)),
@@ -61,6 +69,7 @@ window.hlStacksActions = function (hl, refreshStacks) {
       ? "updated to " + value.digest
       : "already current";
     hl.notify("Stack " + value.stack + " " + label + ".", true);
+    await refreshStacks({ silent: true });
   }
 
   function updateButton(stack) {
@@ -97,7 +106,7 @@ window.hlStacksActions = function (hl, refreshStacks) {
       },
     );
     hl.notify("Stack " + value.stack + " removed.", true);
-    refreshStacks();
+    await refreshStacks();
   }
 
   function removeButton(stack) {
