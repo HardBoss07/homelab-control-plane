@@ -14,6 +14,8 @@ mod api_error_logging;
 mod apply;
 #[path = "web_console/apply_sse.rs"]
 mod apply_sse;
+#[path = "web_console/audit_coverage.rs"]
+mod audit_coverage;
 #[path = "web_console/auth_concurrency.rs"]
 mod auth_concurrency;
 #[path = "web_console/auth_persistence.rs"]
@@ -76,6 +78,8 @@ mod rollback_actor;
 mod routes_shape;
 #[path = "web_console/secret_gating.rs"]
 mod secret_gating;
+#[path = "web_console/secret_lifecycle.rs"]
+mod secret_lifecycle;
 #[path = "web_console/security.rs"]
 mod security;
 #[path = "web_console/security_access.rs"]
@@ -120,6 +124,8 @@ mod wizard;
 mod wizard_commit;
 #[path = "web_console/wizard_commit_cleanup.rs"]
 mod wizard_commit_cleanup;
+#[path = "web_console/wizard_copy.rs"]
+mod wizard_copy;
 #[path = "web_console/wizard_master_key.rs"]
 mod wizard_master_key;
 #[path = "web_console/wizard_snapshot.rs"]

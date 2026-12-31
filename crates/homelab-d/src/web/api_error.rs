@@ -50,6 +50,17 @@ impl ApiError {
         &self.message
     }
 
+    /// Returns the handler message with secret-bearing tokens redacted.
+    pub(crate) fn redacted_message(&self) -> String {
+        redact_sensitive(&self.message)
+    }
+
+    /// Appends operator recovery detail to the error message.
+    pub(crate) fn append_message(mut self, suffix: &str) -> Self {
+        self.message.push_str(suffix);
+        self
+    }
+
     pub(crate) fn forbidden(message: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, message)
     }

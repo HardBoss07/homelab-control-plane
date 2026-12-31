@@ -52,31 +52,22 @@ pub(super) async fn run(
     }
     verify_totp(&state, code.trim()).await?;
 
-    let report = {
-        // One backup at a time. The same lock guards the scheduler pass and
-        // the update pre-backup, so two runs never race the staging purge.
-        let _guard = state.context.backup_lock().lock().await;
-        let credentials = state
-            .context
-            .require_backup_credentials()
-            .await
-            .map_err(|error| match error {
-                DaemonError::Ipc(detail) => {
-                    ApiError::conflict("missing_backup_credentials", detail)
-                }
-                other => ApiError::from(other),
-            })?;
-        let layout = state.layout().clone();
-        let runner = state.context.backup_runner().clone();
-        tokio::task::spawn_blocking(move || {
-            hl_backup::run_backup(&layout, &manifest, &credentials, runner.as_ref())
-        })
-        .await
-        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
-        .map_err(ApiError::from)?
+    let actor = actor_header(&headers);
+    let report = match run_backup(&state, &manifest).await {
+        Ok(report) => report,
+        Err(error) => {
+            let detail = format!("operator backup failed: {}", error.redacted_message());
+            if let Err(audit_error) = state
+                .context
+                .audit()
+                .append(&AuditEvent::new(AuditKind::Backup, None, detail).with_actor(&actor))
+            {
+                tracing::error!(%audit_error, "failed to record failed backup audit event");
+            }
+            return Err(error);
+        }
     };
 
-    let actor = actor_header(&headers);
     state.context.audit().append(
         &AuditEvent::new(
             AuditKind::Backup,
@@ -96,4 +87,33 @@ pub(super) async fn run(
         "actor": actor,
         "backup": true,
     })))
+}
+
+async fn run_backup(
+    state: &Arc<WebState>,
+    manifest: &hl_core::Manifest,
+) -> Result<hl_backup::BackupReport, ApiError> {
+    // One backup at a time. The same lock guards the scheduler pass and
+    // the update pre-backup, so two runs never race the staging purge.
+    let _guard = state.context.backup_lock().lock().await;
+    let credentials =
+        state
+            .context
+            .require_backup_credentials()
+            .await
+            .map_err(|error| match error {
+                DaemonError::Ipc(detail) => {
+                    ApiError::conflict("missing_backup_credentials", detail)
+                }
+                other => ApiError::from(other),
+            })?;
+    let layout = state.layout().clone();
+    let manifest = manifest.clone();
+    let runner = state.context.backup_runner().clone();
+    tokio::task::spawn_blocking(move || {
+        hl_backup::run_backup(&layout, &manifest, &credentials, runner.as_ref())
+    })
+    .await
+    .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+    .map_err(ApiError::from)
 }

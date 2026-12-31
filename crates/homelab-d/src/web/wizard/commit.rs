@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as RoutePath, State};
+use axum::http::HeaderMap;
 use serde_json::{Value, json};
 
 use super::{init_identity_available, init_identity_error};
+use crate::audit::{AuditEvent, AuditKind};
 use crate::clock::now_unix;
-use crate::web::{ApiError, WebState};
+use crate::web::{ApiError, WebState, actor_header};
 
 /// Removes in-memory secrets bound to a wizard session id.
 async fn cleanup_session_secrets(state: &WebState, id: &str) {
@@ -19,6 +21,7 @@ async fn cleanup_session_secrets(state: &WebState, id: &str) {
 pub(crate) async fn commit(
     State(state): State<Arc<WebState>>,
     RoutePath(id): RoutePath<String>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     // Clone the engine under the session lock so a failed identity load or
     // commit leaves the live session in place for retry. commit_session
@@ -31,7 +34,12 @@ pub(crate) async fn commit(
             .ok_or_else(|| ApiError::not_found(format!("wizard session '{id}' is not active")))?
             .clone()
     };
-    if engine.session().flow_label() == "init-node" && !init_identity_available(&state) {
+    let flow = engine.session().flow_label();
+    let stack = engine
+        .session()
+        .add_stack_data()
+        .and_then(|data| data.stack_name.clone());
+    if flow == "init-node" && !init_identity_available(&state) {
         let engine =
             state.wizards.lock().await.remove(&id).ok_or_else(|| {
                 ApiError::not_found(format!("wizard session '{id}' is not active"))
@@ -56,6 +64,18 @@ pub(crate) async fn commit(
         tracing::warn!(warning = %warning, "wizard commit warning");
     }
     state.context.refresh_manifest().await;
+    let actor = actor_header(&headers);
+    let detail = format!(
+        "wizard session '{id}' committed ({flow}, {} warning(s))",
+        report.warnings.len()
+    );
+    if let Err(error) = state
+        .context
+        .audit()
+        .append(&AuditEvent::new(AuditKind::WizardCommit, stack, detail).with_actor(&actor))
+    {
+        tracing::error!(%error, "failed to record wizard commit audit event");
+    }
     Ok(Json(json!({
         "session_id": id,
         "committed": true,

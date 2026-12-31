@@ -32,6 +32,7 @@ pub enum AuditKind {
     SecretChanged,
     Auth,
     Apply,
+    WizardCommit,
 }
 
 /// One newline-delimited JSON audit record.
