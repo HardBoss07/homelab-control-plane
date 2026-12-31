@@ -342,7 +342,7 @@ Follow the prompts:
 - **Exposure tier:**
 - `public`: `https://<subdomain>.<domain>` via Cloudflare Tunnel + Traefik.
 - `zero-trust`: `https://<subdomain>.<domain>` protected by Cloudflare Access.
-- `tailscale`: `https://<subdomain>.<domain>` reachable exclusively over Tailscale (`100.64.0.0/10`) with a DNS-01 TLS certificate.
+- `tailscale`: `https://<subdomain>.<domain>` reachable exclusively over Tailscale (`100.64.0.0/10`) with a DNS-01 TLS certificate. The control plane publishes no public DNS record and configures no Tailscale Split DNS for this tier; see Section 6.1 for client-side name resolution.
 - `internal`: Isolated on internal Docker networks with no external route.
 
 When you select `public` or `zero-trust`, the wizard checks the vault for the Cloudflare admin credentials (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CF_TUNNEL_ID`) before advancing. If they are missing, it pauses the stack flow, runs the admin credential sub-flow, verifies the token against the Cloudflare API, saves it, and resumes.
@@ -370,6 +370,46 @@ sudo -u homelab hl-cli apply
 ```bash
 sudo -u homelab hl-cli status
 ```
+
+### 6.1 Access `tailscale`-Tier Stacks Without Public DNS
+
+A `tailscale`-tier stack serves `https://<subdomain>.<root-domain>` on the node's Tailscale address. The control plane creates no public Cloudflare record for this tier and configures no Tailscale Split DNS, so a client on the tailnet gets `NXDOMAIN` until it can resolve the hostname. Use one of the two options below.
+
+**Option 1: hosts file entry (one device at a time).**
+
+Get the node's Tailscale IP with `tailscale ip -4` on the node, then add one line to the hosts file of the client device:
+
+| Platform | File                                           | Privilege     |
+| :------- | :--------------------------------------------- | :------------ |
+| Windows  | `C:\Windows\System32\drivers\etc\hosts`        | Administrator |
+| Linux    | `/etc/hosts`                                   | root          |
+
+Line format: `<tailscale-ip> <subdomain>.<root-domain>`
+
+For a node with Tailscale IP `100.72.232.96` and a `forgejo` stack under root domain `m4tt3o.dev`, the line is:
+
+```text
+100.72.232.96 forgejo.m4tt3o.dev
+```
+
+Open `https://forgejo.m4tt3o.dev/` from that device. The DNS-01 certificate covers this exact hostname, so TLS verification passes. Every other device on the tailnet still needs its own entry, or Option 2.
+
+**Option 2: Tailscale Split DNS (whole tailnet).**
+
+1. Run a DNS server inside the tailnet that serves the root domain, for example AdGuard Home, Pi-hole, or CoreDNS with a zone file for `<root-domain>`.
+2. Add that server as a nameserver for `<root-domain>` in the Tailscale admin console DNS settings.
+3. Add an address record that maps each stack hostname to the node's Tailscale IP, for example `forgejo.m4tt3o.dev` A `100.72.232.96`.
+4. Enable DNS override on each device, for example `tailscale set --accept-dns=true`, so the tailnet nameserver wins over the local resolver.
+
+Every device on the tailnet then resolves `https://<subdomain>.<root-domain>` without a hosts edit.
+
+Verify from a tailnet device:
+
+```bash
+curl -fsS https://forgejo.m4tt3o.dev/
+```
+
+Expected result: the stack answers, for example the Forgejo install page on a first run. [VERIFY_LIVE.md](VERIFY_LIVE.md) defines the probe contract for each exposure tier.
 
 ---
 
@@ -400,7 +440,7 @@ The web `init` wizard verifies Cloudflare with `CF_API_TOKEN`, `CF_ACCOUNT_ID`, 
 
 The AdminCredentials step generates `WEB_API_TOKEN` and `GITHUB_WEBHOOK_SECRET` server side. The same values stay available across step responses until you commit, abort, or the session expires, and the step requires both to be confirmed stored before it advances. When a Restic repository is set, the step also requires `RESTIC_PASSWORD`. Because `homelab-d` runs unprivileged (`User=homelab`, `ProtectSystem=strict`, `NoNewPrivileges=true`), it cannot create a repository directory or install a systemd drop-in the way `hl-cli` does with sudo. For a local repository path, run the host preparation commands the step prints (`install -d -m 0700 '<path>'` and `chown homelab:homelab '<path>'`). A repository outside the managed root also needs write access granted through the systemd drop-in `/etc/systemd/system/homelab-d.service.d/restic-path.conf` with `[Service]` and `ReadWritePaths=<path>`, followed by a systemd reload. The AccessEmails step validates every address with the same rules as `hl-cli`, and an empty list is rejected unless you explicitly confirm it: an empty list is fail-closed, because `control.<your-domain>` then denies all requests until emails are configured.
 
-Stack lifecycle start, stop, and restart are web-only operator actions. Start and restart materialize the stack scoped `.env` file under the console vault lock before running Compose and remove it when the Compose run exits, matching the deploy guard behavior. Removing a stack re-reads and validates `homelab.toml` before stopping containers and again before writing the removal; it keeps `data/<stack>`, `runtime/stacks/<stack>`, and the stack keys in `vault.age`, and the console confirmation states those retained items. CLI manifest writers do not take the daemon vault lock, so avoid concurrent `hl-cli` manifest edits during a console removal. `POST /api/rollback/{stack}` accepts an optional `no_start: true` body field that re-renders the stack Compose file for the recorded digest and pins it without starting containers, matching `hl-cli rollback --no-start`. A rollback that changes the Compose strategy removes the other strategy's stale Compose file and snapshot, leaving exactly one live layout on disk. The Rollback panel exposes this as the Pin only (no start) checkbox.
+Stack lifecycle start, stop, and restart are web-only operator actions. Start, stop, and restart materialize the stack scoped `.env` file under the console vault lock before running Compose and remove it when the Compose run exits, matching the deploy guard behavior. Removing a stack re-reads and validates `homelab.toml` before stopping containers and again before writing the removal; it keeps `data/<stack>`, `runtime/stacks/<stack>`, and the stack keys in `vault.age`, and the console confirmation states those retained items. CLI manifest writers do not take the daemon vault lock, so avoid concurrent `hl-cli` manifest edits during a console removal. `POST /api/rollback/{stack}` accepts an optional `no_start: true` body field that re-renders the stack Compose file for the recorded digest and pins it without starting containers, matching `hl-cli rollback --no-start`. A rollback that changes the Compose strategy removes the other strategy's stale Compose file and snapshot, leaving exactly one live layout on disk. The Rollback panel exposes this as the Pin only (no start) checkbox.
 
 `GET /healthz` stays loopback-only on every listener. Requests from Tailscale, the Docker bridge, or the public proxy path receive `403 Forbidden`; only `http://127.0.0.1:8443/healthz` answers `200 OK`.
 

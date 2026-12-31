@@ -43,7 +43,7 @@ Run every command as root unless the step says otherwise. Keep a terminal open w
    sudo -u homelab git commit -m "pre-upgrade snapshot"
    ```
 
-4. Run a backup through the daemon: use the web console backup action or `POST /api/backup` with a current TOTP code. Do not run `sudo -u homelab hl-cli backup` for container-owned data because it does not inherit the daemon's ambient `CAP_DAC_READ_SEARCH`, and do not run `hl-cli backup` as `root` because it leaves root-owned files in the Restic repository.
+4. Run a backup through the daemon: use the web console backup action or `POST /api/backup` with a current TOTP code (see Section 6.6 for the full TOTP requirement split). Do not run `sudo -u homelab hl-cli backup` for container-owned data because it does not inherit the daemon's ambient `CAP_DAC_READ_SEARCH`, and do not run `hl-cli backup` as `root` because it leaves root-owned files in the Restic repository.
 
 ### 1.2 Upgrade the binaries and the unit
 
@@ -189,7 +189,7 @@ Export the bundle BEFORE you remove any binaries or state. The exporter runs fro
 sudo -u homelab hl-cli export-bundle --output /tmp/homelab-recovery.age
 ```
 
-The command prompts for a recovery bundle passphrase (twice, for confirmation) and a current TOTP code, then collects `config/` and `secrets/` (the manifest, the vault, and the sealed identity material) into one authenticated `.age` bundle written atomically to the output path. The default output is `homelab-recovery.age` in the working directory; pass an explicit `--output` path such as `/tmp/homelab-recovery.age` so the file lands in a predictable location. Store the bundle offline together with your `AGE-SECRET-KEY-1...` identity backup.
+The command prompts for a recovery bundle passphrase (twice, for confirmation) and a current TOTP code (see Section 6.6), then collects `config/` and `secrets/` (the manifest, the vault, and the sealed identity material) into one authenticated `.age` bundle written atomically to the output path. The default output is `homelab-recovery.age` in the working directory; pass an explicit `--output` path such as `/tmp/homelab-recovery.age` so the file lands in a predictable location. Store the bundle offline together with your `AGE-SECRET-KEY-1...` identity backup.
 
 ### 3.2 Stop and remove the services
 
@@ -347,3 +347,27 @@ The `hl-ingress` Cloudflare HTTP client sets explicit timeouts: `CF_CONNECT_TIME
 ### 6.5 Auth Failure Persistence
 
 The web console auth failure store persists to `runtime/web-auth.json` through an atomic write (temp sibling, fsync, rename, parent-directory fsync) at mode `0600`. A revision guard prevents an older revision from overwriting a newer one, and a failed write is retried on the next event. The loopback `/healthz` probe reports persistence freshness as an additive `auth_persistence` object with `lagging`, `last_write_failed`, `current_revision`, and `persisted_revision`. `lagging` is true while the persisted revision trails memory or the last write failed, and clears automatically once persistence catches up. Cooldown lockouts (5 failures, 60 second cooldown, `AUTH_MAX_FAILURES` and `AUTH_COOLDOWN_SECS`) are decided on a monotonic clock, while the persisted `locked_until` stays in unix seconds.
+
+### 6.6 Operator TOTP Requirements (CLI vs. Web)
+
+Both entry points verify the same 6-digit TOTP code against the encrypted admin seed created by `hl-cli init`. The CLI verifies through `hl_secrets::TotpGuard` (`require_admin_totp` in `crates/hl-cli/src/commands/secret.rs`), and the daemon verifies through `verify_totp` in `crates/homelab-d/src/web.rs`. The split below is intentional and grounded in the current code.
+
+Operations that require a current 6-digit TOTP code:
+
+| Operation | How the code is supplied | Source |
+| :--- | :--- | :--- |
+| `hl-cli export-bundle` | Prompts for the bundle passphrase (twice), then prompts for the TOTP code before writing the bundle. | `crates/hl-cli/src/commands/backup.rs` (`export_bundle`) |
+| `hl-cli bootstrap` | Prompts for the passphrase, the TOTP code, and the age identity secret key. | `crates/hl-cli/src/commands/backup.rs` (`bootstrap`) |
+| `hl-cli restore-bundle` | Reads the TOTP code from `--totp-file`, or prompts when omitted. | `crates/hl-cli/src/commands/restore.rs` |
+| `hl-cli secret set` and `hl-cli secret rotate` (Admin scope) | Prompts for the TOTP code before any admin-scope vault mutation. Stack scope requires no TOTP. | `crates/hl-cli/src/commands/secret.rs` (`require_admin_totp`) |
+| Web `POST /api/backup` | The `totp` field in the JSON body. The manifest policy check runs first, so unconfigured or disabled backups reject without consuming a code. | `crates/homelab-d/src/web/backup.rs` |
+| Web `POST /api/secrets/set` and `POST /api/secrets/rotate` (admin scope) | The `totp` field in the JSON body. Stack scope skips the second factor to match the `hl-cli` secret commands. | `crates/homelab-d/src/web/secrets.rs` (`resolve_scope_and_gate_admin`) |
+| Web stack update, rollback, per-stack restore, and stack remove | The `code` field in the JSON body. | `crates/homelab-d/src/web/update.rs`, `rollback.rs`, `restore.rs`, `stacks.rs` |
+
+Operations that are prompt-free and require no TOTP code:
+
+- `hl-cli backup`: runs locally for the operator and the documented non-interactive scheduled pass, where a TOTP prompt would break automation. Cross-process serialization of the staging purge happens inside `hl_backup::run_backup`. Manual backups for container-owned data should still run through the daemon (Section 1.1), because this process does not inherit the daemon's ambient `CAP_DAC_READ_SEARCH`.
+- `hl-cli secret list` and the web secret inventory (`GET /api/secrets`): read-only key listings only, no TOTP.
+- Web per-stack snapshot listing (`GET /api/stacks/{stack}/snapshots`): read-only, no TOTP.
+
+Rule of thumb: mutating operations that are remotely reachable through `homelab-d` (backup run, admin secret set or rotate, stack update, rollback, restore, remove) and bundle export or restore all require a fresh 6-digit TOTP code. The local `hl-cli backup` and read-only listings do not.
