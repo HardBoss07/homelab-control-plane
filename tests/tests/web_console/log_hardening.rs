@@ -303,3 +303,66 @@ async fn log_stream_refreshes_redactor_after_vault_rotation() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn log_snapshot_redacts_oversized_line_across_three_chunks() -> Result<()> {
+    let env = TestEnv::new()?;
+    let mut vault = VaultData::new();
+    vault.set_stack_secret("web_app", "API_TOKEN", "boundary-secret-7f3a");
+    vault.set_stack_secret("web_app", "DB_PASSWORD", "trailing-secret-9b2c");
+    let context = context(&env, Arc::new(ImageDeployer::default()))?.with_vault(vault);
+    let logs = env.layout().runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+
+    // A single newline-free line above three 64 KiB read chunks, close to
+    // 200 KiB. The earlier-chunk marker sits in the head of chunk 1. The
+    // boundary secret starts 6 bytes before the chunk 1 / chunk 2 cut at
+    // byte 65536, so it straddles the read boundary. The trailing marker and
+    // trailing secret sit inside the final chunk. Backward scanning must drop
+    // the head, redact both secrets before truncation, and keep the tail.
+    const CHUNK: usize = 64 * 1024;
+    let mut line = String::from("2026-01-01T00:00:00Z INFO EARLIER-CHUNK-MARKER ");
+    let pad = CHUNK - 6 - line.len();
+    line.push_str(&"f".repeat(pad));
+    line.push_str("boundary-secret-7f3a");
+    let tail = " trailing-secret-9b2c TAIL-MARKER";
+    let target = 200 * 1024;
+    line.push_str(&"f".repeat(target - line.len() - tail.len()));
+    line.push_str(tail);
+    std::fs::write(logs.join("web_app.log"), line)?;
+
+    let (status, body) = call(
+        &app(context),
+        request("GET", "/api/logs?stack=web_app", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let message = body["lines"][0]["message"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("log message missing"))?;
+    assert!(
+        !message.contains("EARLIER-CHUNK-MARKER"),
+        "bytes before the trailing cap must be dropped: {message}"
+    );
+    assert!(
+        !message.contains("boundary-secret-7f3a"),
+        "the full boundary secret must not leak: {message}"
+    );
+    assert!(
+        !message.contains("bounda") && !message.contains("ry-secret-7f3a"),
+        "neither half of the straddling boundary secret may leak: {message}"
+    );
+    assert!(
+        message.contains("TAIL-MARKER"),
+        "the trailing bytes of the oversized line must be kept: {message}"
+    );
+    assert!(
+        !message.contains("trailing-secret-9b2c"),
+        "the trailing secret must not appear in plaintext: {message}"
+    );
+    assert!(
+        message.contains("[REDACTED]"),
+        "the redaction placeholder must be present: {message}"
+    );
+    Ok(())
+}

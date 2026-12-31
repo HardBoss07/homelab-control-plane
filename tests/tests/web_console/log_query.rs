@@ -198,7 +198,12 @@ async fn all_services_snapshot_merges_stacks_chronologically() -> Result<()> {
         ]
     );
     assert_eq!(body["truncated"], false);
-    assert_eq!(body["stacks"], serde_json::json!(["alpha", "beta"]));
+    assert_eq!(
+        body["stacks"],
+        serde_json::json!(["alpha", "beta", "web_app"]),
+        "the manifest-configured web_app stack stays in the inventory even \
+         before its first log line exists"
+    );
 
     let (status, body) = call(
         &app,

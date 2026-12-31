@@ -150,6 +150,51 @@ fn append(path: &std::path::Path, text: &str) -> Result<()> {
 }
 
 #[tokio::test]
+async fn log_inventory_lists_configured_stacks_without_log_files() -> Result<()> {
+    let env = TestEnv::new()?;
+    let logs = env.layout().runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+    std::fs::write(
+        logs.join("alpha.log"),
+        "2026-01-01T00:00:00Z INFO alpha\n",
+    )?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    // `web_app` is configured in the shared test manifest but has no `.log`
+    // file yet, so the inventory must still list it for the console dropdown.
+    let (status, body) = call(
+        &app,
+        request("GET", "/api/logs?lines=5", Some("test-token"), None)?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["stacks"], serde_json::json!(["alpha", "web_app"]));
+    assert_eq!(body["truncated"], false);
+
+    // Filtering to a configured stack without a log file is a valid query and
+    // simply yields no lines.
+    let (status, body) = call(
+        &app,
+        request(
+            "GET",
+            "/api/logs?stack=web_app&lines=5",
+            Some("test-token"),
+            None,
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body["lines"]
+            .as_array()
+            .is_some_and(|lines| lines.is_empty()),
+        "a configured stack without a log file yields no lines"
+    );
+    assert_eq!(body["stacks"], serde_json::json!(["alpha", "web_app"]));
+    Ok(())
+}
+
+#[tokio::test]
 async fn log_stream_handles_partial_lines_and_truncation() -> Result<()> {
     use tower::ServiceExt;
 
