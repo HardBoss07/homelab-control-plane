@@ -11,7 +11,7 @@
 
 ## Executive Summary
 
-This document merges the overlapping items from the earlier triage summary, the consolidated backlog, and the follow-up audit of the five wizard JS modules into **46 deduplicated findings** (**1 Critical, 8 High, 15 Medium, 22 Low/Operational/Documentation**; **11 Open, 35 Resolved**). Replacing the prior `FINDINGS.md` with this file resolves **F-40**.
+This document merges the overlapping items from the earlier triage summary, the consolidated backlog, and the follow-up audit of the five wizard JS modules into **46 deduplicated findings** (**1 Critical, 8 High, 15 Medium, 22 Low/Operational/Documentation**; **2 Open, 44 Resolved**). Replacing the prior `FINDINGS.md` with this file resolves **F-40**. Documenting the `tailscale`-tier name resolution steps resolves **F-39** on the documentation side; the live DNS or hosts change and the Forgejo install remain pending. Documenting the CLI vs. Web TOTP split in `docs/OPERATIONS.md` Section 6.6 resolves **F-41**. Setting `input.required` and `aria-required` on required preset secret inputs in `special.js` resolves **F-42** locally; live browser verification on `m4tt3oserver` remains pending. Adding descriptive `aria-label` attributes to every volume mapping row control in `volumes.js` resolves the `volumes.js` sub-item of **F-43** locally; the `form.js` label associations were already fixed in `form-fields.js`, and live browser verification on `m4tt3oserver` remains pending. Adding `min="1"` and `max="65535"` bounds to `published_port` and locking the port only when a discovered port exists in `form.js` resolves the `published_port` sub-item of **F-44** locally; the `tunnel-setup` mode-switch state leak was already fixed by the earlier mode-select rework, and live browser verification on `m4tt3oserver` remains pending. Adding an early return in `handleStepSubmit()` in `session.js` when `state.currentStep` is null resolves the `currentStep` guard sub-item of **F-45** locally; the `#wizard-back` and `#load-pending` guards were already fixed by the busy-state rework, and live browser verification on `m4tt3oserver` remains pending. Building a per-row shallow copy of the shared candidate list in `serviceControl()` in `volumes.js` resolves **F-46** locally; live browser verification on `m4tt3oserver` remains pending.
 
 The highest-risk operational issues center on backup execution identity and permissions (`homelab-d` vs. `root` `hl-cli` runs), ephemeral `.env` lifecycle mismatches during `docker compose exec` and `docker compose down`, a destructive recursive `chown` in `scripts/install.sh`, missing manifest cache refresh on web wizard commit, volume editor data corruption, and the write-once mismatch between `secrets.js` and `secrets.rs`.
 
@@ -19,8 +19,8 @@ The highest-risk operational issues center on backup execution identity and perm
 | --- | --- | --- |
 | Critical | 1 | F-01 (Resolved) |
 | High (incl. Operational / High) | 8 | F-02 - F-09 (F-02 - F-09 Resolved) |
-| Medium (incl. Operational / Medium) | 15 | F-10 - F-24 (F-10 - F-23 Resolved) |
-| Low / Operational / Documentation | 22 | F-25 - F-46 (F-25 - F-35, F-40 Resolved) |
+| Medium (incl. Operational / Medium) | 15 | F-10 - F-24 (F-10 - F-23 Resolved; F-24 Open) |
+| Low / Operational / Documentation | 22 | F-25 - F-46 (F-25 - F-35, F-37 - F-46 Resolved; F-36 Open) |
 | **Total** | **46** | **F-01 - F-46** |
 
 ---
@@ -382,7 +382,7 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Remediation:** Emit a dedicated backend error code (such as `"invalid_totp"`) and match on `code` in `session.js`.
 
 ### F-37 [Low] API client, table layout, toast, and minor UI defects
-- **Status:** Open
+- **Status:** Resolved (local; pending live verification on m4tt3oserver)
 - **Affected:** `api.js`, `logs-panel.js`, `stacks.js`, `components.css`, `session.js`, `logs/inventory.rs`, `secrets.js`
 - **Evidence:**
   - `api.js` `buildInit()` checks `init.headers["Content-Type"]` case-sensitively, and `parseResponseBody()` silently turns invalid 2xx JSON into `{}`.
@@ -393,21 +393,24 @@ The highest-risk operational issues center on backup execution identity and perm
   - `logs/inventory.rs` only lists stacks that already have `.log` files, hiding newly configured stacks from the dropdown.
   - `secrets.js` hardcodes `"NEXTCLOUD_ADMIN_PASSWORD"` as the admin rotate placeholder example.
 - **Remediation:** Address each minor cleanup independently alongside related module edits (see Unverified Items for verifying HTML `.table-scroll` wrappers).
+- **Resolution (local):** All sub-items are fixed locally, including the final one: `secrets.js` now uses the generic `"SECRET_KEY_NAME"` example for the admin rotate Key placeholder instead of `"NEXTCLOUD_ADMIN_PASSWORD"`, and `tests/js/secrets.test.mjs` pins the generic placeholder. Verified: `node --test tests/js/*.test.mjs` (50 passed), `node --check` on `secrets.js`. Live browser verification on `m4tt3oserver` remains pending.
 
 ### F-38 [Low] Cloudflare key hint consistency
-- **Status:** Open
-- **Affected:** `data-fields.js`, `crates/homelab-d/src/web/wizard/step.rs`
+- **Status:** Resolved (local verification)
+- **Affected:** `data-fields.js`, `validate.js`, `crates/homelab-d/src/web/wizard/step.rs`
 - **Evidence:**
   - `cloudflare-setup` in `data-fields.js` asks for 3 keys (`CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`).
-  - `cloudflare-credentials` in `data-fields.js` asks for 4 keys (adding `CF_TUNNEL_ID`).
-  - `verify_cloudflare()` in `step.rs` checks only `CF_API_TOKEN`, `CF_ACCOUNT_ID`, and `CF_ZONE_ID`.
+  - `cloudflare-credentials` in `data-fields.js` asked for 4 keys (adding `CF_TUNNEL_ID`), and `CF_REQUIRED_KEYS` in `validate.js` enforced the same 4 keys on the client.
+  - `verify_cloudflare()` in `step.rs` checks only `CF_API_TOKEN`, `CF_ACCOUNT_ID`, and `CF_ZONE_ID`; `into_event()` passes the submitted secrets through with `verified: true` and does not require `CF_TUNNEL_ID`.
 - **Remediation:** Confirm `into_event()` matches `data-fields.js` (see Unverified Items) and align the required keys and hint text across both steps.
+- **Resolution (local):** `CF_TUNNEL_ID` is not required by the credential step; it is optional here and is collected later by the separate `tunnel-setup` step. The `cloudflare-credentials` placeholder and hint in `data-fields.js` now list only `CF_API_TOKEN`, `CF_ACCOUNT_ID`, and `CF_ZONE_ID`, and `CF_REQUIRED_KEYS` in `validate.js` now enforces exactly those three keys so the client mirror matches `verify_cloudflare()`. Added `tests/js/cloudflare-keys.test.mjs` to pin the three-key contract. Verified: `node --test tests/js/*.test.mjs` (47 passed), `node --check` on both modules, `cargo test -p homelab-d --offline`, `cargo test -p homelab-tests --test web_console --offline` (212 passed, including `web_cloudflare_setup_requires_three_keys_not_tunnel_id`), `cargo clippy -p homelab-d --all-targets -- -D warnings`, `cargo check --workspace --offline`, and `cargo xtask arch`.
 
 ### F-39 [Operational / Low] Tailscale-only DNS discoverability for `forgejo.m4tt3o.dev`
-- **Status:** Open
+- **Status:** Resolved (docs; pending live DNS/hosts and Forgejo install on m4tt3oserver)
 - **Affected:** Tailscale / DNS config, wizard/console UX
 - **Evidence:** Routing and isolation work as designed (`HTTP 200` on `100.72.232.96:443`, `404` on `websecure`), but `NXDOMAIN` occurs because no Tailscale Split DNS or Cloudflare record exists for `forgejo.m4tt3o.dev`.
 - **Remediation:** Add a private DNS record or Windows hosts entry and complete Forgejo's initial install wizard, or have the console/wizard display the required `hosts` / DNS instruction after adding a `tailscale`-tier stack.
+- **Resolution (docs):** `docs/STARTUP.md` Section 6.1 now documents how to reach `tailscale`-tier stacks without Split DNS or Cloudflare records: a per-device hosts entry mapping `<tailscale-ip> <subdomain>.<root-domain>` on Windows and Linux, or tailnet-wide Tailscale Split DNS with a nameserver and an address record for `forgejo.m4tt3o.dev`. The `tailscale` exposure-tier bullet in Section 6 cross-references the new section. Documentation only; no Rust, JS, CSS, HTML, or shell code changed. Live steps remain pending on `m4tt3oserver`: apply the hosts entry or Split DNS nameserver and record, then complete the Forgejo initial install wizard. A console or wizard hint that prints the resolution instruction after a `tailscale`-tier add remains a separate code task outside this change.
 
 ### F-40 [Documentation / Low] Stale `FINDINGS.md` artifact
 - **Status:** Resolved (by replacing `FINDINGS.md` with this report)
@@ -415,48 +418,54 @@ The highest-risk operational issues center on backup execution identity and perm
 - **Remediation:** Replaced with this compiled report.
 
 ### F-41 [Documentation / Low] CLI vs. Web TOTP parity undocumented
-- **Status:** Open
+- **Status:** Resolved (local)
 - **Affected:** `crates/homelab-d/src/web/backup.rs`, `hl-cli backup`
 - **Evidence:** `hl-cli backup` is prompt-free by design, while web `POST /api/backup` requires a 6-digit TOTP code (matching `hl-cli backup export` and admin secret mutations); this does not change CLI behavior.
 - **Remediation:** Document this split clearly if intentional, or align CLI and web TOTP requirements.
+- **Resolution (local):** The split is intentional, so it is now documented instead of aligned. `docs/OPERATIONS.md` Section 6.6 "Operator TOTP Requirements (CLI vs. Web)" lists every operation that requires a current 6-digit TOTP code (`hl-cli export-bundle`, `hl-cli bootstrap`, `hl-cli restore-bundle`, `hl-cli secret set`/`rotate` in Admin scope, web `POST /api/backup`, web admin-scope `POST /api/secrets/set` and `/rotate`, web stack update, rollback, restore, and remove) and every prompt-free operation (`hl-cli backup`, `hl-cli secret list`, web secret inventory and snapshot listing), with source references verified against `crates/hl-cli/src/commands/backup.rs`, `crates/hl-cli/src/commands/secret.rs`, `crates/hl-cli/src/commands/restore.rs`, `crates/homelab-d/src/web/backup.rs`, `crates/homelab-d/src/web/secrets.rs`, and `crates/homelab-d/src/web.rs`. Sections 1.1 and 3.1 cross-reference the new section. Documentation only; no Rust, JS, CSS, HTML, or shell code changed.
 
 ### F-42 [Low] `special.js` omits `input.required = true` on required preset secrets
-- **Status:** Open
+- **Status:** Resolved (local; pending live verification on m4tt3oserver)
 - **Affected:** `crates/hl-web/src/ui/js/features/wizard/special.js`
 - **Evidence:** `renderSecretField()` draws the red `*` marker when `spec.required` is true, but `secretInput()` never sets `input.required = true` (or `aria-required`). In contrast, `form.js` explicitly enforces `required = true` on its text, select, and textarea controls.
 - **Remediation:** Set `input.required = true` (when `spec.required` is true) in `secretInput()` so native constraint validation matches the visual marker and `form.js`.
+- **Resolution (local):** `secretInput()` in `crates/hl-web/src/ui/js/wizard/special.js` now sets `input.required = true` and `input.setAttribute("aria-required", "true")` when `spec.required` is true, so native constraint validation matches the visual `*` marker and `form.js`. Added a targeted test in `tests/js/special.test.mjs` confirming required preset secrets set both attributes while optional secrets set neither; `node --test tests/js/*.test.mjs` (51 passed) and `node --check crates/hl-web/src/ui/js/wizard/special.js` passed. Live browser verification on `m4tt3oserver` remains pending.
 
 ### F-43 [Low] Missing `<label>` associations across `form.js` and `volumes.js`
-- **Status:** Open
+- **Status:** Resolved (local; pending live verification on m4tt3oserver)
 - **Affected:** `crates/hl-web/src/ui/js/features/wizard/form.js`, `crates/hl-web/src/ui/js/features/wizard/volumes.js`
 - **Evidence:**
   - Unlike `special.js` (which sets `label.htmlFor = input.id`), `form.js`'s `appendLabel()` sets no `htmlFor`, and `linesField`/`selectField`/`textInput`/checkbox controls have no `id` (and are not wrapped in `<label>`).
   - `checksField` also lacks `<fieldset>`/`<legend>` or `aria-required` despite `spec.required: true`.
   - In `volumes.js`, `.volume-head` headers are plain `<span>` elements and row controls have no `<label>` or `aria-label` (only the Remove button does).
 - **Remediation:** Assign stable `id` + `htmlFor` pairs in `form.js`, wrap `checksField` in `<fieldset>`/`<legend>`, and add `aria-label` attributes (or proper column associations) to row inputs in `volumes.js`.
+- **Resolution (local):** The `form.js` sub-items were already fixed in `crates/hl-web/src/ui/js/wizard/form-fields.js`: `appendLabel()` links labels via `htmlFor` to stable `wizard-field-<name>` ids on text, select, lines, and checkbox controls, and `checksField()` renders a `fieldset`/`legend` with `aria-required` for required check groups. The `volumes.js` sub-item is now fixed: `serviceControl()` and `buildRow()` set descriptive `aria-label` attributes on every row control (service, container_path, host_subpath, uid, gid), so screen readers announce each column without relying on the `.volume-head` header spans. Added a targeted test in `tests/js/volumes.test.mjs` asserting all row controls carry non-empty `aria-label` values; `node --test tests/js/*.test.mjs` (54 passed) and `node --check crates/hl-web/src/ui/js/wizard/volumes.js` passed. Live browser verification on `m4tt3oserver` remains pending.
 
 ### F-44 [Low] `tunnel-setup` mode switching state leak and `published_port` edge case
-- **Status:** Open
+- **Status:** Resolved (local; pending live verification on m4tt3oserver)
 - **Affected:** `crates/hl-web/src/ui/js/features/wizard/form.js`, `crates/hl-web/src/ui/js/features/wizard/data-fields.js`
 - **Evidence:**
   - In `attachTunnelModeSelect()`, if `GET /api/wizard/<id>/tunnels` fails when switching to `reuse`, `modeSelect.value` stays `"reuse"` while `tunnel_id` remains a text `<input>`. Switching back to `create` or `manual` builds a fresh bare `<input type="text" data-name="tunnel_id">`, and all four `tunnel-setup` fields stay visible regardless of selected `mode`.
   - For a preset stack with no discovered ports, `input.readOnly = Boolean(state.presetName)` combined with `spec.required: true` renders an uneditable, empty required `published_port` field. `published_port` also sets no `min`/`max` (`1`-`65535`).
 - **Remediation:** Revert or clearly indicate failure state on `tunnel-setup` fetch error, preserve attributes / toggle field visibility by `mode`, only set `readOnly` on `published_port` when a port was actually discovered, and add `min="1"` / `max="65535"`.
+- **Resolution (local):** The `tunnel-setup` sub-item was already fixed by the earlier mode-select rework: `attachTunnelModeSelect()` in `crates/hl-web/src/ui/js/wizard/form.js` reverts the mode select on a failed reuse fetch, ignores stale responses via a request counter, swaps the tunnel id control between select and input while preserving id, `aria-label`, and `dataset.name`, and toggles field visibility per mode; `tests/js/tunnel-mode.test.mjs` covers all of those behaviors. The `published_port` sub-item is now fixed: `textInput()` in `crates/hl-web/src/ui/js/wizard/form.js` sets `min="1"` and `max="65535"` attributes on the port field, matching `validatePort()` in `validate.js`, and sets `input.readOnly` to `true` only when `state.presetName` is set and a discovered port value actually exists, so a preset stack with no discovered ports keeps the required field editable. Added targeted tests in `tests/js/form.test.mjs` covering the min/max bounds, preset lock with a discovered port, and preset with no discovered ports staying editable; `node --test tests/js/*.test.mjs` (63 passed) and `node --check crates/hl-web/src/ui/js/wizard/form.js` passed. Live browser verification on `m4tt3oserver` remains pending.
 
 ### F-45 [Low] `#wizard-back` enabled without session, `#load-pending` unguarded, and missing `currentStep` guard
-- **Status:** Open
+- **Status:** Resolved (local; pending live verification on m4tt3oserver)
 - **Affected:** `crates/hl-web/src/ui/js/features/wizard/session.js`
 - **Evidence:**
   - Only `abortButton` and `commitButton` are disabled when `!state.sessionId`; `#wizard-back` stays clickable and hits `requireSession()`.
   - `guarded()` excludes `#load-pending`, so clicking it mid-flight can replace `#wizard-pending button` nodes during an active request.
   - `handleStepSubmit()` does not guard `if (!state.currentStep) return;` before calling `collect()`.
 - **Remediation:** Disable `#wizard-back` when `!state.sessionId`, include `#load-pending` in `guarded()` (or disable it while busy), and return early in `handleStepSubmit()` when `!state.currentStep`.
+- **Resolution (local):** The `#wizard-back` and `#load-pending` sub-items were already fixed by the busy-state rework: `session.js` disables `#wizard-back` at startup and in `reset()` until a session starts, and the `guarded()` selector now includes `#load-pending`, so the button disables while any wizard action is in flight. The `currentStep` sub-item is now fixed: `handleStepSubmit()` returns early when `!state.currentStep`, before `collect()` runs, so a stale submit event on a completed session no longer builds or posts a step payload. Added a targeted test in `tests/js/wizard.test.mjs` driving the form submit listener with a complete session and asserting `collect()` never runs and no step request is posted; `node --test tests/js/*.test.mjs` (65 passed) and `node --check crates/hl-web/src/ui/js/wizard/session.js` passed. Live browser verification on `m4tt3oserver` remains pending.
 
 ### F-46 [Low] `volumes.js` `serviceControl()` mutates the shared `candidates` array
-- **Status:** Open
+- **Status:** Resolved (local; pending live verification on m4tt3oserver)
 - **Affected:** `crates/hl-web/src/ui/js/features/wizard/volumes.js`
 - **Evidence:** `if (value && !candidates.includes(value)) candidates.push(value);` modifies `candidates` in place, leaking an unknown service name from one row into subsequent rows' dropdowns and future `"Add mapping"` rows.
 - **Remediation:** Build a shallow copy (`const options = value && !candidates.includes(value) ? [...candidates, value] : candidates;`) per row instead of mutating `candidates`.
+- **Resolution (local):** `serviceControl()` now builds a per-row shallow copy of the shared candidate list (`const options = candidates.slice();`) and appends an out-of-list service value to that copy, so the select-building loop iterates `options` and never mutates the shared `candidates` array. `collectServices()` already folds every initial-row service into the candidate list, so the mutating branch is defensive in the current flow, but the copy hardens it against future regressions. Added a targeted test in `tests/js/volumes.test.mjs` asserting an out-of-list service value stays in its own row select and does not leak into subsequently added rows, plus a source-level guard pinning the non-mutating copy; `node --test tests/js/*.test.mjs` (66 passed) and `node --check crates/hl-web/src/ui/js/wizard/volumes.js` passed. Live browser verification on `m4tt3oserver` remains pending.
 
 ---
 
