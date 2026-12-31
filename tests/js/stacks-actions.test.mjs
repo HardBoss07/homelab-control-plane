@@ -107,3 +107,25 @@ test("successful lifecycle action refreshes rows silently", async () => {
   assert.equal(notifications[0].message, "Stack nextcloud started.");
   assert.doesNotMatch(notifications[0].message, /stack\(s\) listed/);
 });
+
+test("remove confirmation explains retained data, runtime, and vault keys", async () => {
+  const factory = loadFactory();
+  let options = null;
+  const hl = {
+    api: async () => ({}),
+    confirmDialog: async (captured) => {
+      options = captured;
+      return null;
+    },
+    notify() {},
+    withBusy: async (button, work) => work(),
+  };
+  const actions = factory(hl, () => {});
+  const button = actions.removeButton("nextcloud");
+  await button.listeners.click();
+  assert.ok(options);
+  assert.match(options.message, /removes its scoped \.env file/);
+  assert.match(options.message, /data\/<stack>/);
+  assert.match(options.message, /runtime\/stacks\/<stack>/);
+  assert.match(options.message, /vault secret keys are retained/);
+});

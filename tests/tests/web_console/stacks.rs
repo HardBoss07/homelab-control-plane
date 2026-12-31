@@ -119,3 +119,31 @@ async fn stack_removal_compose_failure_keeps_manifest_and_cleans_env() -> Result
     assert_no_removal_audit(layout)?;
     Ok(())
 }
+
+#[tokio::test]
+async fn stack_removal_validation_failure_aborts_before_compose_down() -> Result<()> {
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let seed = setup(&env)?;
+    let mut invalid = manifest();
+    invalid.node.domain = "bad_domain".to_owned();
+    std::fs::remove_file(layout.manifest_path())?;
+    let daemon_context =
+        homelab_d::DaemonContext::new(layout.clone(), invalid, Arc::new(ImageDeployer::default()))?;
+    let app = app(daemon_context);
+
+    let (status, body) = call(
+        &app,
+        request(
+            "POST",
+            "/api/stacks/web_app/remove",
+            Some("test-token"),
+            Some(json!({ "code": current_code(&seed)?, "confirm": "web_app" })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "validation_failed");
+    assert_no_removal_audit(layout)?;
+    Ok(())
+}

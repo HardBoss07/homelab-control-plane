@@ -84,7 +84,7 @@ window.hlStacksActions = function (hl, refreshStacks) {
     const values = await hl.confirmDialog({
       title: "Remove stack " + stack,
       message:
-        "This stops every container of the stack, deletes it from the manifest, and removes its scoped .env file.",
+        "This stops every container of the stack, deletes it from the manifest, and removes its scoped .env file. Data under data/<stack>, runtime files under runtime/stacks/<stack>, and vault secret keys are retained.",
       fields: [
         {
           name: "confirm",

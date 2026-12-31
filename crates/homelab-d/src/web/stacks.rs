@@ -120,6 +120,10 @@ pub(super) async fn remove(
         .ok_or_else(|| DaemonError::UnknownStack(stack.clone()))?;
     verify_totp(&state, &body.code).await?;
 
+    // Re-read and validate the manifest without this stack before stopping
+    // containers so a concurrent edit or invalid manifest aborts first.
+    updated_manifest_without(&state, &stack).await?;
+
     // Stop containers first so a failed compose down never rewrites the manifest.
     let env_guard = super::lifecycle::materialize_env_guard(&state, &stack, &config).await?;
     let invocation = crate::deploy::resolve_invocation(state.layout(), &stack, &config);
@@ -137,13 +141,7 @@ pub(super) async fn remove(
     // endpoint's ingress-then-vault lock order and risk a deadlock.
     let updated = {
         let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
-        state.context.refresh_manifest().await;
-        let manifest = state.context.manifest_snapshot().await;
-        let mut updated = (*manifest).clone();
-        updated.stacks.remove(&stack);
-        updated
-            .validate()
-            .map_err(|error| ApiError::validation("stack", error.to_string()))?;
+        let updated = updated_manifest_without(&state, &stack).await?;
         let text = updated
             .to_toml_string()
             .map_err(|error| ApiError::from(DaemonError::Core(error)))?;
@@ -210,4 +208,19 @@ pub(super) async fn remove(
     Ok(Json(
         json!({ "stack": stack, "removed": true, "actor": actor }),
     ))
+}
+
+/// Refreshes the manifest and validates it with one stack removed.
+async fn updated_manifest_without(
+    state: &WebState,
+    stack: &str,
+) -> Result<hl_core::Manifest, ApiError> {
+    state.context.refresh_manifest().await;
+    let manifest = state.context.manifest_snapshot().await;
+    let mut updated = (*manifest).clone();
+    updated.stacks.remove(stack);
+    updated
+        .validate()
+        .map_err(|error| ApiError::validation("stack", error.to_string()))?;
+    Ok(updated)
 }
