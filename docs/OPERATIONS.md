@@ -330,7 +330,7 @@ Every log read path keeps a bounded rolling tail and never loads a whole file or
 - The shared cap is `hl_core::rolling_tail::ROLLING_TAIL_LIMIT_BYTES` (`64 * 1024` bytes, 64 KiB), applied through `hl_core::rolling_tail::read_bounded_tail`.
 - `hl-backup` keeps the trailing 64 KiB of each command stream it runs. The compatibility alias is `hl_backup::OUTPUT_TAIL_LIMIT_BYTES`.
 - `hl-log` keeps the trailing 64 KiB of the followed process stderr. The compatibility alias is `hl_log::STDERR_TAIL_LIMIT`.
-- The web endpoints `/api/logs` and `/api/logs/stream` scan backward in 64 KiB chunks (`SNAPSHOT_CHUNK_BYTES`) and cap each line at 64 KiB after redaction (`MAX_SNAPSHOT_LINE_BYTES`). The stream reader caps each poll read at 64 KiB (`MAX_SSE_READ_BYTES`). A newline-free run longer than 256 KiB (`MAX_SSE_LINE_BYTES`) is dropped instead of emitted.
+- The web endpoints `/api/logs` and `/api/logs/stream` redact each full line before applying the shared 64 KiB trailing-byte cap (`MAX_LOG_LINE_BYTES`). Oversized lines keep their trailing bytes instead of being dropped. The snapshot scans backward in 64 KiB chunks (`SNAPSHOT_CHUNK_BYTES`); the stream reader caps each poll read at 64 KiB (`MAX_SSE_READ_BYTES`) and refreshes its redactor when the vault file identity changes.
 
 ### 6.2 Stack Name and Log Path Sanitization
 
