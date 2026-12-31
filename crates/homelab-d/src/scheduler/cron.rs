@@ -35,6 +35,8 @@ const MONTHS_IN_YEAR: i64 = 12;
 const FEBRUARY: i64 = 2;
 const MONTH_PART_THRESHOLD: i64 = 10;
 const DAY_OFFSET: i64 = 1;
+/// Bound for searching the next matching minute (covers leap-day schedules).
+const MAX_SCAN_MINUTES: u64 = DAYS_PER_WEEK * 366 * 24 * 60;
 
 /// Returns true when `expression` matches the UTC minute containing `timestamp`.
 #[must_use]
@@ -44,6 +46,30 @@ pub fn is_due(expression: &str, timestamp: u64) -> bool {
         tracing::warn!(%expression, "unrecognized update schedule");
         return false;
     }
+    matches_fields(&fields, timestamp)
+}
+
+/// Returns the first matching UTC minute strictly after `timestamp`.
+#[must_use]
+pub fn next_due_after(expression: &str, timestamp: u64) -> Option<u64> {
+    let fields: Vec<&str> = expression.split_whitespace().collect();
+    if fields.len() != CRON_FIELDS {
+        return None;
+    }
+    let mut candidate = timestamp
+        .checked_div(SECONDS_PER_MINUTE)?
+        .checked_add(1)?
+        .checked_mul(SECONDS_PER_MINUTE)?;
+    for _ in 0..MAX_SCAN_MINUTES {
+        if matches_fields(&fields, candidate) {
+            return Some(candidate);
+        }
+        candidate = candidate.checked_add(SECONDS_PER_MINUTE)?;
+    }
+    None
+}
+
+fn matches_fields(fields: &[&str], timestamp: u64) -> bool {
     let (minute, hour, day, month, weekday) = utc_parts(timestamp);
     field_matches(fields[0], minute, MINUTE_MIN, MINUTE_MAX)
         && field_matches(fields[1], hour, HOUR_MIN, HOUR_MAX)
