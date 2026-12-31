@@ -174,17 +174,16 @@ async fn log_stream_redacts_secret_across_read_boundary() -> Result<()> {
 }
 
 #[tokio::test]
-async fn log_stream_drops_oversized_line_and_keeps_following_line() -> Result<()> {
+async fn log_stream_keeps_trailing_bytes_of_oversized_line() -> Result<()> {
     let env = TestEnv::new()?;
     let context = context(&env, Arc::new(ImageDeployer::default()))?;
     let logs = env.layout().runtime_dir().join("logs");
     std::fs::create_dir_all(&logs)?;
-    // One newline-free run of 250 KiB plus 10 KiB and a newline forms a
-    // 260 KiB line, above the 256 KiB MAX_SSE_LINE_BYTES cap. The short line
-    // that follows must still be emitted.
-    let mut content = "z".repeat(250 * 1024);
-    content.push_str(&"y".repeat(10 * 1024));
-    content.push('\n');
+    // A line above the shared 64 KiB cap keeps its trailing bytes instead
+    // of being dropped, and the short line that follows still arrives.
+    let mut content = String::from("2026-01-01T00:00:00Z INFO HEAD-MARKER ");
+    content.push_str(&"z".repeat(250 * 1024));
+    content.push_str(" TAIL-MARKER\n");
     content.push_str("after-oversized-line\n");
     std::fs::write(logs.join("web_app.log"), content)?;
 
@@ -202,8 +201,105 @@ async fn log_stream_drops_oversized_line_and_keeps_following_line() -> Result<()
     let mut seen = String::new();
     read_until(&mut stream, &mut seen, "after-oversized-line").await?;
     assert!(
-        !seen.contains("zzzzzzzzzz"),
-        "an oversized line must be dropped instead of emitted"
+        seen.contains("TAIL-MARKER"),
+        "the trailing bytes of an oversized line must be emitted"
+    );
+    assert!(
+        !seen.contains("HEAD-MARKER"),
+        "bytes before the trailing cap must be truncated"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn log_stream_emits_snapshot_format_with_stack_and_container() -> Result<()> {
+    let env = TestEnv::new()?;
+    let logs = env.layout().runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+    std::fs::write(
+        logs.join("web_app.log"),
+        "web_app-web-1 | 2026-01-01T00:00:00Z INFO matching-line\n",
+    )?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+
+    let (status, body) = call(
+        &app,
+        request(
+            "GET",
+            "/api/logs?stack=web_app&level=INFO",
+            Some("test-token"),
+            None,
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["lines"][0]["stack"], "web_app");
+    assert_eq!(body["lines"][0]["container"], "web_app-web-1");
+
+    let response = app
+        .oneshot(request(
+            "GET",
+            "/api/logs/stream?stack=web_app&level=INFO",
+            Some("test-token"),
+            None,
+        )?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut stream = response.into_body().into_data_stream();
+    let mut seen = String::new();
+    read_until(&mut stream, &mut seen, "matching-line").await?;
+    assert!(
+        seen.contains("2026-01-01T00:00:00Z web_app web_app-web-1 INFO"),
+        "stream output must match snapshot fields: {seen}"
+    );
+    assert!(!seen.contains("[INFO]"), "stream must not use old brackets");
+    Ok(())
+}
+
+#[tokio::test]
+async fn log_stream_refreshes_redactor_after_vault_rotation() -> Result<()> {
+    use hl_secrets::VaultIdentity;
+    use std::io::Write;
+
+    let env = TestEnv::new()?;
+    let layout = env.layout();
+    let identity = VaultIdentity::generate();
+    hl_cli::identity::save_identity(layout, &identity)?;
+    let mut vault = VaultData::new();
+    vault.set_stack_secret("web_app", "API_TOKEN", "first-secret");
+    hl_secrets::save_vault(layout, &identity, &vault)?;
+    let logs = layout.runtime_dir().join("logs");
+    std::fs::create_dir_all(&logs)?;
+    let path = logs.join("web_app.log");
+    std::fs::write(&path, "2026-01-01T00:00:00Z INFO first-secret\n")?;
+    let context = context(&env, Arc::new(ImageDeployer::default()))?.use_ephemeral_secrets();
+    let app = app(context);
+    let response = app
+        .oneshot(request(
+            "GET",
+            "/api/logs/stream?stack=web_app&level=INFO",
+            Some("test-token"),
+            None,
+        )?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut stream = response.into_body().into_data_stream();
+    let mut seen = String::new();
+    read_until(&mut stream, &mut seen, "[REDACTED]").await?;
+
+    let mut rotated = VaultData::new();
+    rotated.set_stack_secret("web_app", "API_TOKEN", "second-secret");
+    hl_secrets::save_vault(layout, &identity, &rotated)?;
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+    file.write_all(b"2026-01-01T00:00:01Z INFO second-line second-secret\n")?;
+    read_until(&mut stream, &mut seen, "second-line").await?;
+    assert!(
+        !seen.contains("second-secret"),
+        "rotated secrets must be redacted without reconnecting: {seen}"
+    );
+    assert!(
+        !seen.contains("first-secret"),
+        "initial secret must always be redacted"
     );
     Ok(())
 }

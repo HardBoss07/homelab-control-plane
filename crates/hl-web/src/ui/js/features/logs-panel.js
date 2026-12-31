@@ -23,12 +23,10 @@
   }
 
   function formatLogLine(line) {
-    return [
-      line.timestamp || EMPTY_CELL,
-      line.stack,
-      line.severity,
-      line.message,
-    ].join(" ");
+    const parts = [line.timestamp || EMPTY_CELL, line.stack];
+    if (line.container) parts.push(line.container);
+    parts.push(line.severity, line.message);
+    return parts.join(" ");
   }
 
   function createRetryButton(resultLine) {

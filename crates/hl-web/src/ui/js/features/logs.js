@@ -40,6 +40,28 @@
     return failure;
   }
 
+  async function streamResponseFailure(hl, response) {
+    const text = await response.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = {};
+    }
+    const message =
+      data.error ||
+      hl.parseErrorBody(response, text, response.status) ||
+      response.status + " " + response.statusText;
+    const failure = new Error(message);
+    failure.code = data.code || null;
+    failure.field = data.field || null;
+    failure.title = data.title || null;
+    failure.detail = data.detail || null;
+    failure.remediation = data.remediation || null;
+    failure.status = response.status;
+    return failure;
+  }
+
   async function consumeStream(response, output, controller) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -130,8 +152,7 @@
           signal: controller.signal,
         });
         if (response.type === "opaqueredirect") throw streamFailure();
-        if (!response.ok)
-          throw new Error(response.status + " " + response.statusText);
+        if (!response.ok) throw await streamResponseFailure(hl, response);
         const activeController = await consumeStream(
           response,
           output,
