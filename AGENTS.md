@@ -60,7 +60,7 @@ AI coding agents and human contributors must follow these engineering rules stri
 
 1. **Single Responsibility Principle (SRP):**
 
-- Keep every Rust source file focused on one cohesive responsibility and at or below 250 lines of code.
+- Keep every Rust source file focused on one cohesive responsibility and at or below 250 lines of code. The 250-line cap excludes all test files and all `.mjs`, `.js`, `.css`, and `.html` files.
 - Split large modules into submodules before they exceed 250 lines.
 
 2. **Module File Naming:**
