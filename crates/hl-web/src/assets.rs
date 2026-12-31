@@ -97,6 +97,8 @@ pub const WIZARD_PASSWORD_JS: &str = include_str!("ui/js/wizard/password.js");
 pub const WIZARD_FIELD_CONTROLS_JS: &str = include_str!("ui/js/wizard/field-controls.js");
 /// Structured volume mapping row editor and serializer.
 pub const WIZARD_VOLUMES_JS: &str = include_str!("ui/js/wizard/volumes.js");
+/// Shared field builders for the guided wizard form. Loads before WIZARD_FORM_JS.
+pub const WIZARD_FORM_FIELDS_JS: &str = include_str!("ui/js/wizard/form-fields.js");
 /// Guided wizard step fields, special-case blocks, and the tunnel selector.
 pub const WIZARD_FORM_JS: &str = include_str!("ui/js/wizard/form.js");
 /// Special-case step renderers for TOTP, master key, and admin credentials.
@@ -179,6 +181,7 @@ pub(crate) const ASSETS: &[StaticAsset] = &[
     entry("/js/wizard/password.js", JS, WIZARD_PASSWORD_JS),
     entry("/js/wizard/field-controls.js", JS, WIZARD_FIELD_CONTROLS_JS),
     entry("/js/wizard/volumes.js", JS, WIZARD_VOLUMES_JS),
+    entry("/js/wizard/form-fields.js", JS, WIZARD_FORM_FIELDS_JS),
     entry("/js/wizard/form.js", JS, WIZARD_FORM_JS),
     entry("/js/wizard/special.js", JS, WIZARD_SPECIAL_JS),
     entry("/js/wizard/source.js", JS, WIZARD_SOURCE_JS),

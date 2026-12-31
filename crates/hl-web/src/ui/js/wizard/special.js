@@ -144,10 +144,11 @@
     const input = secretInput(spec);
     label.htmlFor = input.id;
     wrapper.appendChild(label);
-    if (spec.required) label.appendChild(hl.el("span", "req", "*"));
-    wrapper.appendChild(input);
-    if (spec.description)
-      wrapper.appendChild(hl.el("div", "hint", spec.description));
+    if (spec.required) {
+      const marker = hl.el("span", "req", "*");
+      marker.setAttribute("aria-hidden", "true");
+      label.appendChild(marker);
+    }
     if (input.type === "password") {
       const row = hl.el("div", "password-input-row");
       const controls = window.hlWizardFieldControls.attachPasswordControls(
@@ -159,8 +160,15 @@
       row.appendChild(controls);
       wrapper.appendChild(row);
     } else if (spec.generatable) {
-      wrapper.appendChild(generateButton(input, hl));
+      const row = hl.el("div", "password-input-row");
+      row.appendChild(input);
+      row.appendChild(generateButton(input, hl));
+      wrapper.appendChild(row);
+    } else {
+      wrapper.appendChild(input);
     }
+    if (spec.description)
+      wrapper.appendChild(hl.el("div", "hint", spec.description));
     return wrapper;
   }
 

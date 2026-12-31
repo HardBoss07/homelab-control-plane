@@ -207,7 +207,7 @@ window.hlWizardData.FIELDS = {
       type: "lines",
       placeholder:
         "nextcloud /var/www/html var-www-html 33 33\nnextcloud_db /var/lib/mysql var-lib-mysql 999 999",
-      hint: "One mapping per line: service container_path host_subpath [uid gid]. The subpath is relative inside /srv/homelab/data/<stack>/ and must avoid '..', backslashes, and empty segments. Ownership hints: 33 = www-data (web), 999 = mysql (database), 1000 = regular user.",
+      hint: "Use the row editor below to add mappings with service, container path, host subpath, and optional uid/gid. The subpath is relative inside /srv/homelab/data/<stack>/ and must avoid '..', backslashes, and empty segments. Ownership hints: 33 = www-data (web), 999 = mysql (database), 1000 = regular user.",
     },
   ],
   "backup-hook": [
@@ -215,7 +215,7 @@ window.hlWizardData.FIELDS = {
       name: "hook",
       label: "Database dump pre-hook",
       placeholder: "pg_dump -U app app",
-      hint: "Runs before every backup; blank skips it. Boolean-looking answers (yes, no, y, n, true, false) are rejected. When the chosen preset recommends a hook, a button above fills this field with it.",
+      hint: "Runs before every backup; blank skips it. Boolean-looking answers (yes, no, y, n, true, false) are rejected. When the chosen preset recommends a hook, it is filled automatically; use the button above to restore it after editing.",
     },
   ],
   "deployment-options": [
@@ -223,7 +223,7 @@ window.hlWizardData.FIELDS = {
       name: "auto_deploy",
       label: "Deploy automatically on webhook pushes",
       type: "checkbox",
-      hint: "When off, pushes only register; run Deploy from the Stacks panel, which asks for a current TOTP code.",
+      hint: "When off, pushes only register; use Start on the stack row or run Apply from the Apply panel after review.",
     },
     {
       name: "branch",

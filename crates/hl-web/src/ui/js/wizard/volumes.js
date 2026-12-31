@@ -82,12 +82,26 @@
             "volumes",
             label + ": " + column + " is required",
           );
+        if (/\s/.test(values[column]))
+          throw hl.validationError(
+            "volumes",
+            label + ": " + column + " cannot contain whitespace",
+          );
       }
       if (values.gid && !values.uid)
         throw hl.validationError(
           "volumes",
           label + ": gid cannot be set without uid",
         );
+      for (const column of ["uid", "gid"]) {
+        const value = values[column];
+        if (!value) continue;
+        if (!/^\d+$/.test(value) || Number(value) > 4294967295)
+          throw hl.validationError(
+            "volumes",
+            label + ": " + column + " must be a whole number between 0 and 4294967295",
+          );
+      }
     }
   }
 
