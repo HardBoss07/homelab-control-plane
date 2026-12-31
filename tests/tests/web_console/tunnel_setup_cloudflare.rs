@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use axum::http::StatusCode;
+use hl_wizard::{WizardSession, save_session};
 use homelab_tests::TestEnv;
 use serde_json::json;
 
@@ -131,6 +132,70 @@ async fn web_tunnel_list_and_create_require_session_credentials() -> Result<()> 
     assert!(
         message.contains("missing Cloudflare credential CF_API_TOKEN"),
         "{message}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn web_cloudflare_verification_requires_active_matching_session() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    let payload = json!({
+        "step": "cloudflare-credentials",
+        "secrets": {
+            "CF_API_TOKEN": "token\u{1}value",
+            "CF_ACCOUNT_ID": "account",
+            "CF_ZONE_ID": "zone",
+        },
+    });
+
+    // Missing session fails before any Cloudflare verification.
+    let (status, body) = submit(&app, "missing-session", payload.clone()).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND.as_u16());
+    assert!(
+        !error_message(&body).contains("Cloudflare check failed"),
+        "missing session triggered Cloudflare verification: {body}"
+    );
+
+    // Wrong flow fails before Cloudflare verification.
+    journal_init(&env, "cf-add-flow", false)?;
+    resume(&app, "cf-add-flow").await?;
+    let (status, body) = call(
+        &app,
+        request(
+            "POST",
+            "/api/wizard/add/step",
+            Some("test-token"),
+            Some(json!({
+                "session_id": "cf-add-flow",
+                "step": "cloudflare-credentials",
+                "secrets": {
+                    "CF_API_TOKEN": "token\u{1}value",
+                    "CF_ACCOUNT_ID": "account",
+                    "CF_ZONE_ID": "zone",
+                },
+            })),
+        )?,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        !body["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Cloudflare check failed"),
+        "wrong-flow session triggered Cloudflare verification: {body}"
+    );
+
+    // A matching init session at the wrong step fails before verification.
+    let early = WizardSession::start_init("cf-early-step", homelab_d::clock::now_unix());
+    save_session(env.layout(), &early)?;
+    resume(&app, "cf-early-step").await?;
+    let (status, body) = submit(&app, "cf-early-step", payload).await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST.as_u16());
+    assert!(
+        error_message(&body).contains("not awaiting Cloudflare credentials"),
+        "{body}"
     );
     Ok(())
 }
