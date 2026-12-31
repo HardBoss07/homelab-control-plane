@@ -111,22 +111,23 @@ async fn lifecycle(
 /// Materializes scoped `.env` files and returns the cleanup guard.
 ///
 /// The vault lock only covers vault loading and `.env` materialization. It is
-/// never held across the compose run or moved into blocking work.
+/// moved into the blocking task as an owned guard, so cancellation cannot
+/// release it early, and it is never held across the compose run.
 pub(super) async fn materialize_env_guard(
     state: &WebState,
     stack: &str,
     config: &hl_core::StackConfig,
 ) -> Result<hl_secrets::StackEnvGuard, ApiError> {
-    let vault_guard = state.vault_lock.lock().await;
+    let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
     let context = Arc::clone(&state.context);
     let env_stack_name = stack.to_owned();
     let env_stack = config.clone();
     let guard = tokio::task::spawn_blocking(move || {
+        let _guard = vault_guard;
         context.materialize_guarded_env(&env_stack_name, &env_stack)
     })
     .await
     .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
     .map_err(ApiError::from)?;
-    drop(vault_guard);
     Ok(guard)
 }
