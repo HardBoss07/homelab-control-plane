@@ -356,19 +356,31 @@ if [ "${#ENV_STACKS[@]}" -eq 0 ]; then
   start_check "L1-ENV-NONE" "1" "$ENV_DIR" "No action needed."
   finish_check SKIP "no stack declares scoped secrets"
 else
+  start_check "L1-ENV-DIR" "1" "$ENV_DIR" \
+    "Ensure the daemon materializes $ENV_DIR with mode 0700, then restart homelab-d."
+  if run_cmd stat -c '%a %U:%G' "$ENV_DIR"; then
+    IFS=' ' read -r mode _rest < "$CURRENT_DIR/stdout" || true
+    if [ "${mode:-}" = "700" ]; then
+      finish_check PASS "mode 0700"
+    else
+      finish_check FAIL "mode ${mode:-unknown}, expected 700"
+    fi
+  else
+    finish_check FAIL "env directory missing or unreadable"
+  fi
   for stack in "${ENV_STACKS[@]}"; do
-    env_file="$ENV_DIR/$stack.env"
-    start_check "L1-ENV-$stack" "1" "$env_file" \
-      "Run sudo -u homelab hl-cli apply to materialize $env_file, then check the daemon unit."
-    if run_cmd stat -c '%a %U:%G' "$env_file"; then
-      IFS=' ' read -r mode _rest < "$CURRENT_DIR/stdout" || true
-      if [ "${mode:-}" = "600" ]; then
-        finish_check PASS "mode 0600"
+    stack_env_dir="$ENV_DIR/$stack"
+    start_check "L1-ENV-$stack" "1" "$stack_env_dir" \
+      "Remove stale materialized .env files under $ENV_DIR; ephemeral secrets must leave no plaintext .env files at rest."
+    if run_cmd find "$ENV_DIR" -type f -name '*.env' -print -quit; then
+      stale_env="$(trim_value "$(cat "$CURRENT_DIR/stdout")")"
+      if [ -z "$stale_env" ]; then
+        finish_check PASS "no stale plaintext .env files at rest"
       else
-        finish_check FAIL "mode ${mode:-unknown}, expected 600"
+        finish_check FAIL "stale plaintext .env file present: $stale_env"
       fi
     else
-      finish_check FAIL "env file missing or unreadable"
+      finish_check FAIL "cannot scan $ENV_DIR for stale .env files"
     fi
   done
 fi

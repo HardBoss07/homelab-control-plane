@@ -1,7 +1,6 @@
 //! Fixtures and process helpers for the offline live-verification tests.
 
 use super::stubs;
-use super::stubs::FIXTURE_SECRET;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -60,16 +59,11 @@ fn setup_fixture(temp: &Path) -> Result<Fixture> {
     let stubs = temp.join("stubs");
     std::fs::create_dir_all(root.join("config"))?;
     std::fs::create_dir_all(&env_dir)?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&env_dir, std::fs::Permissions::from_mode(0o700))?;
     std::fs::create_dir_all(&logs)?;
     std::fs::create_dir_all(&stubs)?;
     std::fs::write(root.join("config/homelab.toml"), stubs::MANIFEST)?;
-    let env_file = env_dir.join("web_app.env");
-    std::fs::write(
-        &env_file,
-        format!("POSTGRES_PASSWORD={FIXTURE_SECRET}\nJWT_SECRET={FIXTURE_SECRET}\n"),
-    )?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&env_file, std::fs::Permissions::from_mode(0o600))?;
     stubs::write_stubs(&stubs)?;
     Ok(Fixture {
         root,
@@ -98,6 +92,27 @@ fn run_native(fixture: &Fixture) -> Result<Output> {
         command.env("HOMELAB_VERIFY_PYTHON", python);
     }
     command.output().context("run verify-live.sh")
+}
+
+/// Runs the script after a test callback prepares the runtime env directory.
+/// Returns the exit status and the captured log, stdout, and stderr text.
+pub fn run_live_fixture_with_env(
+    temp: &Path,
+    prepare: impl FnOnce(&Path) -> Result<()>,
+) -> Result<(std::process::ExitStatus, String)> {
+    let fixture = setup_fixture(temp)?;
+    prepare(&fixture.env_dir)?;
+    let output = run_native(&fixture)?;
+    let log = find_one(&fixture.logs, "log")
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    let combined = format!(
+        "{log}\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok((output.status, combined))
 }
 
 fn find_one(directory: &Path, extension: &str) -> Result<PathBuf> {
