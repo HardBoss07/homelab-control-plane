@@ -185,9 +185,8 @@ window.hlWizardData.FIELDS = {
       name: "secrets",
       label: "Cloudflare credentials (KEY=value per line)",
       type: "lines",
-      placeholder:
-        "CF_API_TOKEN=...\nCF_ACCOUNT_ID=...\nCF_ZONE_ID=...\nCF_TUNNEL_ID=...",
-      hint: "Keys: CF_API_TOKEN, CF_ACCOUNT_ID, CF_ZONE_ID, and CF_TUNNEL_ID. Verified live against the Cloudflare API when you submit.",
+      placeholder: "CF_API_TOKEN=...\nCF_ACCOUNT_ID=...\nCF_ZONE_ID=...",
+      hint: "Keys: CF_API_TOKEN, CF_ACCOUNT_ID, and CF_ZONE_ID. Verified live against the Cloudflare API when you submit. CF_TUNNEL_ID is not required here; the tunnel step supplies it.",
     },
   ],
   "scoped-secrets": [

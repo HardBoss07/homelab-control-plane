@@ -29,6 +29,7 @@
         : spec.type === "number"
           ? "number"
           : "text";
+    input.id = helpers.fieldId(spec.name);
     input.dataset.name = spec.name;
     if (input.type === "password") input.autocomplete = "new-password";
     if (spec.class) input.classList.add(spec.class);
@@ -38,9 +39,14 @@
     if (spec.class === "totp") input.maxLength = TOTP_CODE_LENGTH;
     if (spec.type === "number" && spec.prefill === "first-port") {
       const discovered = helpers.firstDiscoveredPort(state);
+      // Port bounds mirror validate.js: whole numbers between 1 and 65535.
+      input.setAttribute("min", "1");
+      input.setAttribute("max", "65535");
       if (discovered) input.value = discovered;
-      // Presets lock the port, mirroring hl-cli add.
-      input.readOnly = Boolean(state.presetName);
+      // Presets lock the port, mirroring hl-cli add, but only when a port
+      // was actually discovered. A preset with no discovered ports keeps
+      // the required field editable so the operator can still enter a value.
+      input.readOnly = Boolean(state.presetName) && Boolean(discovered);
     } else if (spec.value) {
       input.value = String(spec.value);
     }
@@ -60,24 +66,29 @@
 
   function field(spec, state, hl) {
     const wrapper = hl.el("div", "field");
-    helpers.appendLabel(wrapper, spec, hl);
-    if (spec.type === "lines") {
-      wrapper.appendChild(helpers.linesField(spec, hl));
-    } else if (spec.type === "select") {
-      wrapper.appendChild(helpers.selectField(spec, hl));
-    } else if (spec.type === "checks") {
+    if (spec.type === "checks") {
+      // The group renders its own legend label for the whole set.
       wrapper.appendChild(helpers.checksField(spec, state, hl));
-    } else if (spec.type === "checkbox") {
-      const box = hl.el("input");
-      box.type = "checkbox";
-      box.dataset.name = spec.name;
-      wrapper.appendChild(box);
     } else {
-      const input = textInput(spec, state, hl);
-      if (input.type === "password") {
-        wrapper.appendChild(passwordRow(input, hl));
+      const controlId = helpers.fieldId(spec.name);
+      helpers.appendLabel(wrapper, spec, hl, controlId);
+      if (spec.type === "lines") {
+        wrapper.appendChild(helpers.linesField(spec, hl));
+      } else if (spec.type === "select") {
+        wrapper.appendChild(helpers.selectField(spec, hl));
+      } else if (spec.type === "checkbox") {
+        const box = hl.el("input");
+        box.type = "checkbox";
+        box.id = controlId;
+        box.dataset.name = spec.name;
+        wrapper.appendChild(box);
       } else {
-        wrapper.appendChild(input);
+        const input = textInput(spec, state, hl);
+        if (input.type === "password") {
+          wrapper.appendChild(passwordRow(input, hl));
+        } else {
+          wrapper.appendChild(input);
+        }
       }
     }
     if (spec.hint) wrapper.appendChild(hl.el("div", "hint", spec.hint));
@@ -169,13 +180,51 @@
 
     // Reuse mode turns the tunnel id field into a selector of active
     // tunnels fetched from the daemon; create and manual keep the text field.
+    // Every mode keeps all four tunnel fields in the DOM so collect() still
+    // submits the backend-expected keys; visibility toggles hide the ones
+    // that do not apply to the selected mode.
     function attachTunnelModeSelect() {
       const modeSelect = fields.querySelector('[data-name="mode"]');
       if (!modeSelect) return;
       let request = 0;
-      modeSelect.addEventListener("change", async () => {
+      let lastMode = modeSelect.value;
+
+      // Hide or show a field row by its .field wrapper so the label hides
+      // with its control. The node stays in the DOM either way.
+      function toggleField(name, visible) {
+        const control = fields.querySelector('[data-name="' + name + '"]');
+        if (!control) return;
+        const wrapper = control.closest(".field") || control;
+        wrapper.classList.toggle("hidden", !visible);
+      }
+
+      // Swap the tunnel id control between a select and a text input while
+      // carrying over the identity attributes: id, aria-label, and
+      // dataset.name. A bare rebuild would drop the label association.
+      function swapTunnelId(tag) {
         const idNode = fields.querySelector('[data-name="tunnel_id"]');
-        if (!idNode) return;
+        if (!idNode) return null;
+        const fresh = hl.el(tag);
+        if (tag === "input") fresh.type = "text";
+        fresh.id = idNode.id || helpers.fieldId("tunnel_id");
+        fresh.dataset.name = idNode.dataset.name || "tunnel_id";
+        const aria = idNode.getAttribute("aria-label");
+        if (aria) fresh.setAttribute("aria-label", aria);
+        idNode.replaceWith(fresh);
+        return fresh;
+      }
+
+      function applyVisibility(mode) {
+        toggleField("tunnel_name", mode === "create");
+        toggleField("tunnel_id", mode !== "create");
+        toggleField("credentials_json", mode !== "create");
+      }
+
+      // The mode select defaults to its first option (create), so apply the
+      // matching visibility right away instead of waiting for a change.
+      applyVisibility(modeSelect.value);
+
+      modeSelect.addEventListener("change", async () => {
         const current = ++request;
         if (modeSelect.value === "reuse") {
           try {
@@ -185,22 +234,32 @@
             if (
               current !== request ||
               modeSelect.value !== "reuse" ||
-              !fields.contains(idNode)
+              !fields.contains(modeSelect)
             )
               return;
-            const select = hl.el("select");
-            select.dataset.name = "tunnel_id";
+            const select = swapTunnelId("select");
+            if (!select) return;
             tunnelOptions(select, value.tunnels || [], hl);
-            idNode.replaceWith(select);
+            lastMode = "reuse";
+            applyVisibility("reuse");
           } catch (error) {
-            if (current === request && fields.contains(idNode))
+            // The fetch failed, so no select exists. Revert the mode select
+            // to the last mode whose fields are still on screen instead of
+            // leaving it stuck on reuse with a stale text input.
+            if (current === request && fields.contains(modeSelect)) {
+              modeSelect.value = lastMode;
               hl.notifyError(error);
+            }
           }
-        } else if (idNode.tagName === "SELECT") {
-          const input = hl.el("input");
-          input.type = "text";
-          input.dataset.name = "tunnel_id";
-          idNode.replaceWith(input);
+        } else {
+          if (
+            fields
+              .querySelector('[data-name="tunnel_id"]')
+              ?.tagName === "SELECT"
+          )
+            swapTunnelId("input");
+          lastMode = modeSelect.value;
+          applyVisibility(modeSelect.value);
         }
       });
     }

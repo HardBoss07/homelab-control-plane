@@ -21,6 +21,13 @@
   };
   const OWNERSHIP_HINT =
     "Ownership hints: 33 = www-data (web), 999 = mysql (database), 1000 = regular user.";
+  const ARIA_LABELS = {
+    service: "Service name for this volume mapping",
+    container_path: "Container path for this volume mapping",
+    host_subpath: "Host subpath for this volume mapping",
+    uid: "Optional UID for this volume mapping",
+    gid: "Optional GID for this volume mapping",
+  };
 
   function parse(text) {
     return String(text || "")
@@ -141,13 +148,16 @@
       input.type = "text";
       input.dataset.column = "service";
       input.placeholder = PLACEHOLDERS.service;
+      input.setAttribute("aria-label", ARIA_LABELS.service);
       input.value = value || "";
       return input;
     }
-    if (value && !candidates.includes(value)) candidates.push(value);
+    const options = candidates.slice();
+    if (value && !options.includes(value)) options.push(value);
     const select = hl.el("select");
     select.dataset.column = "service";
-    for (const name of candidates) {
+    select.setAttribute("aria-label", ARIA_LABELS.service);
+    for (const name of options) {
       const option = hl.el("option", "", name);
       option.value = name;
       select.appendChild(option);
@@ -165,6 +175,7 @@
       input.type = "text";
       input.dataset.column = column;
       input.placeholder = PLACEHOLDERS[column];
+      input.setAttribute("aria-label", ARIA_LABELS[column]);
       input.value = data[column] || "";
       if (column === "uid" || column === "gid") input.inputMode = "numeric";
       row.appendChild(input);

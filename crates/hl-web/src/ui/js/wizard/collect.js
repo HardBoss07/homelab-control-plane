@@ -51,7 +51,7 @@
       host_subpath: parts[2],
     };
     if (parts.length >= VOLUME_SPEC_PARTS_WITH_UID) {
-      const uid = Number(parts[3]);
+      const uid = /^\d+$/.test(parts[3]) ? Number(parts[3]) : NaN;
       if (!Number.isInteger(uid) || uid < 0 || uid > 4294967295)
         throw hl.validationError(
           "volumes",
@@ -60,7 +60,7 @@
       mapping.uid = uid;
     }
     if (parts.length === VOLUME_SPEC_PARTS_WITH_OWNER) {
-      const gid = Number(parts[4]);
+      const gid = /^\d+$/.test(parts[4]) ? Number(parts[4]) : NaN;
       if (!Number.isInteger(gid) || gid < 0 || gid > 4294967295)
         throw hl.validationError(
           "volumes",

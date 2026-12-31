@@ -134,6 +134,10 @@
     input.type = spec.masked === false ? "text" : "password";
     input.autocomplete = spec.masked === false ? "off" : "new-password";
     input.dataset.name = spec.env_key;
+    if (spec.required) {
+      input.required = true;
+      input.setAttribute("aria-required", "true");
+    }
     if (spec.default_value) input.value = spec.default_value;
     return input;
   }
