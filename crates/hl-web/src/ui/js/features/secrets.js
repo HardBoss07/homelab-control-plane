@@ -12,6 +12,12 @@
   function secretTarget(body) {
     return body.stack ? body.key + " on stack " + body.stack : body.key;
   }
+  function clearSecretsDom() {
+    const list = document.getElementById("secrets-list");
+    if (list) list.replaceChildren();
+    const output = document.getElementById("secrets-output");
+    if (output) output.textContent = "";
+  }
   function secretConfirmation(body, isRotate) {
     const message = isRotate
       ? "This replaces the stored value with a new generated one. The current value cannot be recovered."
@@ -24,14 +30,10 @@
   }
   function keyExistsConflict(error, hl) {
     if (!error || error.status !== 409 || error.code !== "key_exists") return null;
-    const conflict = hl.validationError(
-      "key", "Secret key already exists and was not overwritten.",
-    );
+    const conflict = hl.validationError("key", "Secret key already exists and was not overwritten.");
     conflict.title = "Secret key already exists";
-    conflict.detail =
-      "The stored value was not overwritten. Use Rotate for daemon-generated secrets.";
-    conflict.remediation =
-      "Replacing an existing key with a user-supplied external value is not supported by this endpoint yet.";
+    conflict.detail = "The stored value was not overwritten. Use Rotate for daemon-generated secrets.";
+    conflict.remediation = "Replacing an existing key with a user-supplied external value is not supported by this endpoint yet.";
     conflict.status = 409;
     return conflict;
   }
@@ -44,6 +46,7 @@
     window.hlSecrets = {
       clear: function () {
         inventory = { admin: [], stacks: [] };
+        clearSecretsDom();
         refreshKeyHelper();
         const keyInput = document.getElementById("secret-rotate-key");
         if (keyInput) keyInput.value = "";
@@ -113,8 +116,7 @@
         select.replaceChildren();
         for (const stack of stacks) {
           const option = hl.el("option", "", stack.name);
-          option.value = stack.name;
-          select.appendChild(option);
+          option.value = stack.name; select.appendChild(option);
         }
       }
     }
@@ -148,8 +150,7 @@
       const keys = scope === "admin" ? inventory.admin : stackKeys(stack);
       for (const key of keys) {
         const option = hl.el("option", "", key);
-        option.value = key;
-        select.appendChild(option);
+        option.value = key; select.appendChild(option);
       }
     }
     // Scope-aware example key for the rotate Key placeholder: the example
@@ -180,8 +181,7 @@
       body.scope = scope;
       if (scope !== "stack") return;
       const stack = document.getElementById(prefix + "-stack").value.trim();
-      if (!stack)
-        throw hl.validationError("stack", "choose a stack for stack scope");
+      if (!stack) throw hl.validationError("stack", "choose a stack for stack scope");
       body.stack = stack;
     }
     function collectKey(prefix, body) {
@@ -206,15 +206,15 @@
       }
       if (!isRotate) {
         const value = document.getElementById(prefix + "-value").value;
-        if (!value) throw hl.validationError("value", "enter the secret value");
+        if (!value.trim()) throw hl.validationError("value", "enter the secret value");
         body.value = value;
       }
       return body;
     }
     function clearSecretInputs(prefix) {
       const valueInput = document.getElementById(prefix + "-value");
-      if (valueInput) valueInput.value = "";
       const codeInput = document.getElementById(prefix + "-code");
+      if (valueInput) valueInput.value = "";
       if (codeInput) codeInput.value = "";
     }
     async function submitSecret(path, isRotate) {
@@ -246,4 +246,5 @@
       }
     }
   };
+  window.hlSecrets.clear = clearSecretsDom;
 })();

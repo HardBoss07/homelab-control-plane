@@ -34,7 +34,9 @@ pub(super) struct SecretRequest {
 
 pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Value>, ApiError> {
     let layout = state.layout().clone();
+    let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
     let inventory = tokio::task::spawn_blocking(move || {
+        let _guard = vault_guard;
         hl_secrets::with_vault(&layout, |vault| {
             let admin = vault.admin.keys().cloned().collect::<Vec<_>>();
             let stacks = vault
@@ -223,7 +225,9 @@ pub(super) async fn rotate(
         &AuditEvent::new(
             AuditKind::SecretChanged,
             Some(label(&scope)),
-            format!("rotated secret key '{key}'; run apply to rematerialize .env files"),
+            format!(
+                "rotated secret key '{key}'; restart or redeploy affected stacks to materialize the scoped .env"
+            ),
         )
         .with_actor(&actor),
     )?;

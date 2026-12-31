@@ -203,3 +203,16 @@ test("409 key_exists surfaces actionable write-once guidance", async () => {
   assert.match(shown.remediation, /user-supplied external value is not supported/i);
   assert.equal(shown.field, "key");
 });
+
+test("whitespace-only secret values are rejected before the API call", async () => {
+  let called = false;
+  const panel = loadSecrets(async () => {
+    called = true;
+    return {};
+  });
+  panel.nodes.get("secret-set-value").value = "   ";
+  await panel.wired["do-secret-set"]();
+  assert.equal(called, false);
+  assert.equal(panel.notifiedErrors.length, 1);
+  assert.match(panel.notifiedErrors[0].message, /enter the secret value/);
+});
