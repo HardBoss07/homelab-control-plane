@@ -26,13 +26,23 @@ pub(crate) async fn snapshot(
     let keep = query.lines.unwrap_or(DEFAULT_LOG_LINES).min(MAX_LOG_LINES);
     let directory = state.layout().runtime_dir().join("logs");
     let stack = query.stack;
+    // Configured stacks stay in the inventory even before their first `.log`
+    // file exists, so the console dropdown shows newly added stacks.
+    let configured: Vec<String> = state
+        .context
+        .manifest_snapshot()
+        .await
+        .stacks
+        .keys()
+        .cloned()
+        .collect();
     // Vault reads and decryption stay off the async executor.
     let context = state.context.clone();
     let (entries, stacks, truncated) = tokio::task::spawn_blocking(move || {
         let redactor = Redactor::from_context(&context);
         let (entries, truncated) =
-            collect(&directory, stack.as_deref(), &log_filter, &redactor, keep);
-        (entries, list_logs(&directory), truncated)
+            collect(&directory, stack.as_deref(), &log_filter, &redactor, keep, &configured);
+        (entries, list_logs(&directory, &configured), truncated)
     })
     .await
     .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?;
@@ -49,13 +59,14 @@ fn collect(
     filter: &LogFilter,
     redactor: &Redactor,
     keep: usize,
+    configured: &[String],
 ) -> (Vec<Value>, bool) {
     if keep == 0 {
         return (Vec::new(), false);
     }
     let sources = match stack {
         Some(stack) => vec![stack.to_owned()],
-        None => list_logs(directory),
+        None => list_logs(directory, configured),
     };
     let mut candidates: Vec<LogEntry> = Vec::new();
     let mut discarded = false;

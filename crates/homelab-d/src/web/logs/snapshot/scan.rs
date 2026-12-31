@@ -32,6 +32,7 @@ pub(super) fn tail_lines(
     let mut scanner = Scanner {
         combined: Vec::with_capacity(SNAPSHOT_CHUNK_BYTES as usize + MAX_LOG_LINE_BYTES),
         carry: Vec::with_capacity(MAX_LOG_LINE_BYTES),
+        discarding_oversized: false,
         stack,
         filter,
         redactor,
@@ -62,6 +63,9 @@ pub(super) fn tail_lines(
 struct Scanner<'a> {
     combined: Vec<u8>,
     carry: Vec<u8>,
+    /// True while the head of an oversized newline-free line is being
+    /// dropped; `carry` then holds only the retained trailing bytes.
+    discarding_oversized: bool,
     stack: &'a str,
     filter: &'a LogFilter,
     redactor: &'a Redactor,
@@ -77,6 +81,31 @@ impl Scanner<'_> {
         entries: &mut VecDeque<LogEntry>,
         truncated: &mut bool,
     ) {
+        // While an oversized newline-free line is being dropped, `carry`
+        // holds only the retained trailing bytes. A newline in the earlier
+        // chunk closes the line, so emit `carry` and drop the line head;
+        // without a newline the earlier bytes stay discarded.
+        if self.discarding_oversized {
+            match buffer.iter().rposition(|byte| *byte == b'\n') {
+                Some(index) => {
+                    self.process_line(&self.carry, entries, truncated);
+                    self.carry.clear();
+                    self.discarding_oversized = false;
+                    if !*truncated && index > 0 {
+                        self.process(&buffer[..index], at_bof, false, entries, truncated);
+                    }
+                    return;
+                }
+                None => {
+                    if at_bof {
+                        self.process_line(&self.carry, entries, truncated);
+                        self.carry.clear();
+                        self.discarding_oversized = false;
+                    }
+                    return;
+                }
+            }
+        }
         self.combined.clear();
         self.combined.extend_from_slice(buffer);
         self.combined.extend_from_slice(&self.carry);
@@ -113,6 +142,7 @@ impl Scanner<'_> {
                     if segment.len() > MAX_LOG_LINE_BYTES {
                         let tail = redact_tail_bytes(self.redactor, segment);
                         self.carry.extend_from_slice(&tail);
+                        self.discarding_oversized = true;
                     } else {
                         self.carry.extend_from_slice(segment);
                     }
