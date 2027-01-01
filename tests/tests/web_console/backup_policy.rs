@@ -186,6 +186,29 @@ async fn backup_invalid_totp_returns_forbidden() -> Result<()> {
     Ok(())
 }
 
+/// The wizard TOTP rejection must answer 400 with the stable `invalid_totp`
+/// code, while any other wizard validation failure stays on the generic
+/// `invalid_request` code.
+#[tokio::test]
+async fn wizard_validation_totp_maps_to_invalid_totp_code() -> Result<()> {
+    let totp = homelab_d::web::test_wizard_error_response(hl_wizard::WizardError::Validation(
+        "TOTP verification failed: invalid TOTP code: code does not match".to_owned(),
+    ));
+    assert_eq!(totp.status(), StatusCode::BAD_REQUEST);
+    let bytes = axum::body::to_bytes(totp.into_body(), 1 << 20).await?;
+    let body: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(body["code"], "invalid_totp");
+
+    let generic = homelab_d::web::test_wizard_error_response(hl_wizard::WizardError::Validation(
+        "stack name must be lowercase".to_owned(),
+    ));
+    assert_eq!(generic.status(), StatusCode::BAD_REQUEST);
+    let bytes = axum::body::to_bytes(generic.into_body(), 1 << 20).await?;
+    let body: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(body["code"], "invalid_request");
+    Ok(())
+}
+
 #[tokio::test]
 async fn backup_with_valid_totp_runs_backup_and_journals_actor() -> Result<()> {
     let env = TestEnv::new()?;

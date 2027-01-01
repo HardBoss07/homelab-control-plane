@@ -295,3 +295,41 @@ test("step submit returns early without collecting when currentStep is null", ()
   assert.equal(apiCalls.length, 0, "no step request may be posted without a current step");
   assert.equal(wizard.output.notifyError.length, 0, "a complete session is not an error");
 });
+
+test("isRejectedTotp keys off the invalid_totp code, not the message text", () => {
+  const match = sessionSource.match(/function isRejectedTotp\(error\) \{[\s\S]*?\n  \}/);
+  assert.ok(match, "isRejectedTotp must be defined in session.js");
+  const isRejectedTotp = vm.runInNewContext(`${match[0]}\nisRejectedTotp`);
+
+  // invalid_totp returns true regardless of the message text.
+  assert.equal(
+    isRejectedTotp({ status: 400, code: "invalid_totp", message: "code does not match the current time window" }),
+    true,
+  );
+  assert.equal(
+    isRejectedTotp({ status: 400, code: "invalid_totp", message: "" }),
+    true,
+  );
+  assert.equal(
+    isRejectedTotp({ status: 400, code: "invalid_totp", message: "TOTP verification failed: invalid TOTP code" }),
+    true,
+  );
+
+  // invalid_request with the old substring returns false.
+  assert.equal(
+    isRejectedTotp({
+      status: 400,
+      code: "invalid_request",
+      message: "TOTP verification failed: invalid TOTP code",
+    }),
+    false,
+  );
+
+  // Nullish values and non-400 errors never count as a rejected TOTP.
+  assert.equal(isRejectedTotp(null), false);
+  assert.equal(isRejectedTotp(undefined), false);
+  assert.equal(
+    isRejectedTotp({ status: 500, code: "invalid_totp", message: "server error" }),
+    false,
+  );
+});
