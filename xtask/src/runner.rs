@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use crate::error::CommandFailed;
+
 /// Resolves the workspace root directory from `CARGO_MANIFEST_DIR`.
 pub fn workspace_root() -> Result<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -20,7 +22,12 @@ pub fn run_cmd(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
     run_cmd_with_offline(cwd, program, args, false)
 }
 
-fn run_cmd_with_offline(cwd: &Path, program: &str, args: &[&str], offline: bool) -> Result<()> {
+pub(crate) fn run_cmd_with_offline(
+    cwd: &Path,
+    program: &str,
+    args: &[&str],
+    offline: bool,
+) -> Result<()> {
     let mut command = Command::new(program);
     command.args(args).current_dir(cwd);
     if offline {
@@ -31,10 +38,14 @@ fn run_cmd_with_offline(cwd: &Path, program: &str, args: &[&str], offline: bool)
         .with_context(|| format!("failed to spawn `{program}`"))?;
 
     if !status.success() {
-        bail!(
-            "command `{program} {}` exited with status {status}",
-            args.join(" ")
-        );
+        return Err(CommandFailed::new(
+            format!(
+                "command `{program} {}` exited with status {status}",
+                args.join(" ")
+            ),
+            status.code(),
+        )
+        .into());
     }
 
     Ok(())
@@ -49,7 +60,11 @@ pub fn run_script(cwd: &Path, script: &str, args: &[String]) -> Result<()> {
         .status()
         .with_context(|| format!("failed to spawn bash {script}"))?;
     if !status.success() {
-        bail!("script `{script}` exited with status {status}");
+        return Err(CommandFailed::new(
+            format!("script `{script}` exited with status {status}"),
+            status.code(),
+        )
+        .into());
     }
     Ok(())
 }
@@ -66,7 +81,7 @@ pub fn check_dependencies(root: &Path, offline: bool, required: bool) -> Result<
     run_cmd_with_offline(root, "cargo", &["deny", "check"], offline)
 }
 
-fn cargo_subcommand_available(subcommand: &str) -> bool {
+pub(crate) fn cargo_subcommand_available(subcommand: &str) -> bool {
     Command::new("cargo")
         .args([subcommand, "--version"])
         .output()
@@ -138,7 +153,13 @@ pub fn run_clippy(root: &Path, offline: bool) -> Result<()> {
 
 /// Runs all workspace unit, integration, and doc tests.
 pub fn run_workspace_tests(root: &Path, offline: bool) -> Result<()> {
-    run_cmd_with_offline(root, "cargo", &["test", "--locked", "--workspace"], offline)
+    run_cmd_with_offline(root, "cargo", &["test", "--locked", "--workspace"], offline)?;
+    run_cmd_with_offline(
+        root,
+        "cargo",
+        &["test", "--locked", "--workspace", "--doc"],
+        offline,
+    )
 }
 
 /// Builds all workspace targets in release mode.
