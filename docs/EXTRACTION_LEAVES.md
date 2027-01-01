@@ -16,26 +16,26 @@
 
 ### By Status
 
-| Status | Count |
-| :----- | ----: |
-| Open `[ ]` | 0 |
-| Deferred | 0 |
-| Resolved `[x]` | 22 |
-| Total | 22 |
+| Status         | Count |
+| :------------- | ----: |
+| Open `[ ]`     |     0 |
+| Deferred       |     0 |
+| Resolved `[x]` |    22 |
+| Total          |    22 |
 
 ### By Category
 
-| Category | Count | Leaves |
-| :------- | ----: | :----- |
-| Duplication | 8 | LEAF-001, LEAF-002, LEAF-004, LEAF-007, LEAF-008, LEAF-009, LEAF-010, LEAF-012 |
-| Constants and path literals | 4 | LEAF-003, LEAF-005, LEAF-006, LEAF-011 |
-| Dead code | 1 | LEAF-013 |
-| Structure (SRP headroom) | 1 | LEAF-014 |
-| Docs drift | 4 | LEAF-015, LEAF-016, LEAF-017, LEAF-018 |
-| Policy (error taxonomy) | 1 | LEAF-019 |
-| Invariants | 1 | LEAF-020 |
-| Wiring | 2 | LEAF-021, LEAF-022 |
-| Total | 22 | |
+| Category                    | Count | Leaves                                                                         |
+| :-------------------------- | ----: | :----------------------------------------------------------------------------- |
+| Duplication                 |     8 | LEAF-001, LEAF-002, LEAF-004, LEAF-007, LEAF-008, LEAF-009, LEAF-010, LEAF-012 |
+| Constants and path literals |     4 | LEAF-003, LEAF-005, LEAF-006, LEAF-011                                         |
+| Dead code                   |     1 | LEAF-013                                                                       |
+| Structure (SRP headroom)    |     1 | LEAF-014                                                                       |
+| Docs drift                  |     4 | LEAF-015, LEAF-016, LEAF-017, LEAF-018                                         |
+| Policy (error taxonomy)     |     1 | LEAF-019                                                                       |
+| Invariants                  |     1 | LEAF-020                                                                       |
+| Wiring                      |     2 | LEAF-021, LEAF-022                                                             |
+| Total                       |    22 |                                                                                |
 
 ## 3. Leaf Queue
 

@@ -11,9 +11,7 @@
 
   function isRejectedTotp(error) {
     return (
-      Boolean(error) &&
-      error.status === 400 &&
-      error.code === "invalid_totp"
+      Boolean(error) && error.status === 400 && error.code === "invalid_totp"
     );
   }
 
@@ -103,10 +101,7 @@
       const value = await hl.api(sessionPath("/abort"), { method: "POST" });
       // The abort response is a discard confirmation, so render a plain
       // sentence instead of dumping the raw response JSON.
-      hl.print(
-        "wizard-output",
-        "Session " + value.session_id + " discarded.",
-      );
+      hl.print("wizard-output", "Session " + value.session_id + " discarded.");
       reset();
       hl.notify("Session discarded.", true);
       await refreshPending();

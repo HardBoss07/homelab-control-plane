@@ -138,7 +138,8 @@
       renderOutput(value, renderer, debug, debugJson);
       let specs = data.FIELDS[state.currentStep] || [];
       // Special renderers own their controls, so the raw spec stays hidden.
-      if (helpers.hasCustomFields(state.currentStep, state.presetName)) specs = [];
+      if (helpers.hasCustomFields(state.currentStep, state.presetName))
+        specs = [];
       if (!specs.length && !state.currentStep)
         fields.appendChild(
           hl.el(
@@ -253,9 +254,8 @@
           }
         } else {
           if (
-            fields
-              .querySelector('[data-name="tunnel_id"]')
-              ?.tagName === "SELECT"
+            fields.querySelector('[data-name="tunnel_id"]')?.tagName ===
+            "SELECT"
           )
             swapTunnelId("input");
           lastMode = modeSelect.value;

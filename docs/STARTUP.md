@@ -379,10 +379,10 @@ A `tailscale`-tier stack serves `https://<subdomain>.<root-domain>` on the node'
 
 Get the node's Tailscale IP with `tailscale ip -4` on the node, then add one line to the hosts file of the client device:
 
-| Platform | File                                           | Privilege     |
-| :------- | :--------------------------------------------- | :------------ |
-| Windows  | `C:\Windows\System32\drivers\etc\hosts`        | Administrator |
-| Linux    | `/etc/hosts`                                   | root          |
+| Platform | File                                    | Privilege     |
+| :------- | :-------------------------------------- | :------------ |
+| Windows  | `C:\Windows\System32\drivers\etc\hosts` | Administrator |
+| Linux    | `/etc/hosts`                            | root          |
 
 Line format: `<tailscale-ip> <subdomain>.<root-domain>`
 

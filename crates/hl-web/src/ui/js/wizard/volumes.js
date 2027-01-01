@@ -106,7 +106,10 @@
         if (!/^\d+$/.test(value) || Number(value) > 4294967295)
           throw hl.validationError(
             "volumes",
-            label + ": " + column + " must be a whole number between 0 and 4294967295",
+            label +
+              ": " +
+              column +
+              " must be a whole number between 0 and 4294967295",
           );
       }
     }

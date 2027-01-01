@@ -156,7 +156,10 @@ function loadWizard(api) {
 }
 
 test("form copy describes vault and manifest commit only", () => {
-  assert.match(formSource, /Commit the session to write the vault and manifest\./);
+  assert.match(
+    formSource,
+    /Commit the session to write the vault and manifest\./,
+  );
   assert.doesNotMatch(formSource, /Commit the session to apply it\./);
 });
 
@@ -204,7 +207,12 @@ test("commit renders warnings, preserves output, and resets debug panels", async
 });
 
 test("step back clears stale errors before sending the request", async () => {
-  const banner = { removed: false, remove() { this.removed = true; } };
+  const banner = {
+    removed: false,
+    remove() {
+      this.removed = true;
+    },
+  };
   const field = makeNode("input");
   field.classList.add("field-error");
   let clearedBeforeRequest = false;
@@ -243,7 +251,10 @@ test("abort prints a plain-text confirmation instead of raw JSON", async () => {
   const text = outputNode.textContent;
   assert.match(text, /Session wiz-3 discarded\./);
   assert.ok(!text.startsWith("{"), "abort output must not dump raw JSON");
-  assert.ok(!text.includes('"discarded"'), "abort output must not echo JSON keys");
+  assert.ok(
+    !text.includes('"discarded"'),
+    "abort output must not echo JSON keys",
+  );
   assert.equal(wizard.state.sessionId, null);
   const last = wizard.output.notify.at(-1);
   assert.equal(last.message, "Session discarded.");
@@ -255,10 +266,18 @@ test("wizard-back starts disabled and load-pending is guarded", async () => {
   const back = wizard.getNode("wizard-back");
   const loadPending = wizard.getNode("load-pending");
 
-  assert.equal(back.disabled, true, "#wizard-back starts disabled with no session");
+  assert.equal(
+    back.disabled,
+    true,
+    "#wizard-back starts disabled with no session",
+  );
 
   const completion = loadPending.listeners.click();
-  assert.equal(wizard.refreshStarted, true, "load-pending click starts the pending refresh");
+  assert.equal(
+    wizard.refreshStarted,
+    true,
+    "load-pending click starts the pending refresh",
+  );
   assert.equal(
     loadPending.disabled,
     true,
@@ -267,7 +286,11 @@ test("wizard-back starts disabled and load-pending is guarded", async () => {
 
   wizard.resolveRefresh();
   await completion;
-  assert.equal(loadPending.disabled, false, "#load-pending re-enables after the refresh");
+  assert.equal(
+    loadPending.disabled,
+    false,
+    "#load-pending re-enables after the refresh",
+  );
   assert.equal(
     back.disabled,
     true,
@@ -279,7 +302,11 @@ test("step submit returns early without collecting when currentStep is null", ()
   const apiCalls = [];
   const wizard = loadWizard((path, options) => {
     apiCalls.push({ path, options });
-    return Promise.resolve({ session_id: "wiz-4", step: "source-selection", details: {} });
+    return Promise.resolve({
+      session_id: "wiz-4",
+      step: "source-selection",
+      details: {},
+    });
   });
   // A session whose flow is already complete: the daemon would accept a
   // commit, the form is hidden, and collect() has no field specs.
@@ -291,19 +318,37 @@ test("step submit returns early without collecting when currentStep is null", ()
   const form = wizard.getNode("wizard-form");
   form.listeners.submit({ preventDefault() {} });
 
-  assert.equal(wizard.collects.length, 0, "collect() must not run without a current step");
-  assert.equal(apiCalls.length, 0, "no step request may be posted without a current step");
-  assert.equal(wizard.output.notifyError.length, 0, "a complete session is not an error");
+  assert.equal(
+    wizard.collects.length,
+    0,
+    "collect() must not run without a current step",
+  );
+  assert.equal(
+    apiCalls.length,
+    0,
+    "no step request may be posted without a current step",
+  );
+  assert.equal(
+    wizard.output.notifyError.length,
+    0,
+    "a complete session is not an error",
+  );
 });
 
 test("isRejectedTotp keys off the invalid_totp code, not the message text", () => {
-  const match = sessionSource.match(/function isRejectedTotp\(error\) \{[\s\S]*?\n  \}/);
+  const match = sessionSource.match(
+    /function isRejectedTotp\(error\) \{[\s\S]*?\n  \}/,
+  );
   assert.ok(match, "isRejectedTotp must be defined in session.js");
   const isRejectedTotp = vm.runInNewContext(`${match[0]}\nisRejectedTotp`);
 
   // invalid_totp returns true regardless of the message text.
   assert.equal(
-    isRejectedTotp({ status: 400, code: "invalid_totp", message: "code does not match the current time window" }),
+    isRejectedTotp({
+      status: 400,
+      code: "invalid_totp",
+      message: "code does not match the current time window",
+    }),
     true,
   );
   assert.equal(
@@ -311,7 +356,11 @@ test("isRejectedTotp keys off the invalid_totp code, not the message text", () =
     true,
   );
   assert.equal(
-    isRejectedTotp({ status: 400, code: "invalid_totp", message: "TOTP verification failed: invalid TOTP code" }),
+    isRejectedTotp({
+      status: 400,
+      code: "invalid_totp",
+      message: "TOTP verification failed: invalid TOTP code",
+    }),
     true,
   );
 
@@ -329,7 +378,11 @@ test("isRejectedTotp keys off the invalid_totp code, not the message text", () =
   assert.equal(isRejectedTotp(null), false);
   assert.equal(isRejectedTotp(undefined), false);
   assert.equal(
-    isRejectedTotp({ status: 500, code: "invalid_totp", message: "server error" }),
+    isRejectedTotp({
+      status: 500,
+      code: "invalid_totp",
+      message: "server error",
+    }),
     false,
   );
 });

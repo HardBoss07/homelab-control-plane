@@ -12,12 +12,12 @@ change this document in the same change.
 
 ## Source of truth
 
-| Concern | Module |
-| --- | --- |
-| Glyphs, tags, badges, and rule helper | `hl_core::terminal_config::glyphs` |
-| Color roles and palettes | `hl_core::terminal_config::palette` |
-| Display policy | `hl_core::terminal_config::policy` |
-| Interaction timing | `hl_core::terminal_config::timing` |
+| Concern                               | Module                              |
+| ------------------------------------- | ----------------------------------- |
+| Glyphs, tags, badges, and rule helper | `hl_core::terminal_config::glyphs`  |
+| Color roles and palettes              | `hl_core::terminal_config::palette` |
+| Display policy                        | `hl_core::terminal_config::policy`  |
+| Interaction timing                    | `hl_core::terminal_config::timing`  |
 
 The root module `hl_core::terminal_config` re-exports every public token, so a
 caller can write `hl_core::terminal_config::CHECK` and similar paths.
@@ -28,20 +28,20 @@ Every glyph is a Basic Multilingual Plane character that renders in a standard
 monospace font. The design bans emoji, wide glyphs, box border corner
 characters, and multi-line sidebar characters in CLI scrollback prompts.
 
-| Token | Character | Code point | Purpose |
-| --- | --- | --- | --- |
-| `CHECK` | check | U+2713 | Successful result or collapsed submitted prompt |
-| `CROSS` | cross | U+2717 | Failed result or rejection line |
-| `BOX_FULL` | filled box | U+25A0 | Selected radio or multi-select option |
-| `BOX_EMPTY` | empty box | U+25A1 | Unselected radio or multi-select option |
-| `CONNECTOR` | vertical bar | U+2502 | Connector rail left of a continuation line |
-| `PROMPT` | question mark | U+003F | Glyph before every interactive label |
-| `CURSOR` | single right angle quote | U+203A | Highlighted option pointer in `inquire` lists |
-| `MASK` | bullet | U+2022 | Mask character for secret values |
-| `RULE` | equals | U+003D | Horizontal banner rule character |
-| `MARK_ADDED` | plus | U+002B | Plan entry that is added |
-| `MARK_CHANGED` | tilde | U+007E | Plan entry that is changed |
-| `MARK_REMOVED` | hyphen | U+002D | Plan entry that is removed |
+| Token          | Character                | Code point | Purpose                                         |
+| -------------- | ------------------------ | ---------- | ----------------------------------------------- |
+| `CHECK`        | check                    | U+2713     | Successful result or collapsed submitted prompt |
+| `CROSS`        | cross                    | U+2717     | Failed result or rejection line                 |
+| `BOX_FULL`     | filled box               | U+25A0     | Selected radio or multi-select option           |
+| `BOX_EMPTY`    | empty box                | U+25A1     | Unselected radio or multi-select option         |
+| `CONNECTOR`    | vertical bar             | U+2502     | Connector rail left of a continuation line      |
+| `PROMPT`       | question mark            | U+003F     | Glyph before every interactive label            |
+| `CURSOR`       | single right angle quote | U+203A     | Highlighted option pointer in `inquire` lists   |
+| `MASK`         | bullet                   | U+2022     | Mask character for secret values                |
+| `RULE`         | equals                   | U+003D     | Horizontal banner rule character                |
+| `MARK_ADDED`   | plus                     | U+002B     | Plan entry that is added                        |
+| `MARK_CHANGED` | tilde                    | U+007E     | Plan entry that is changed                      |
+| `MARK_REMOVED` | hyphen                   | U+002D     | Plan entry that is removed                      |
 
 `RULE_WIDTH` is 75 columns. `rule(width)` returns a banner string built from
 `RULE` characters.
@@ -54,12 +54,12 @@ logged. The `inquire` password prompt uses `MASK` for its input mask.
 Status badges are bracketed uppercase ASCII tokens. Every surface uses the same
 badge strings instead of local labels or prose prefixes.
 
-| Token | Value | Purpose |
-| --- | --- | --- |
-| `BADGE_PASS` | `[PASS]` | Passing doctor check or successful action |
-| `BADGE_WARN` | `[WARN]` | Warning such as weak secret or degraded check |
+| Token        | Value    | Purpose                                                    |
+| ------------ | -------- | ---------------------------------------------------------- |
+| `BADGE_PASS` | `[PASS]` | Passing doctor check or successful action                  |
+| `BADGE_WARN` | `[WARN]` | Warning such as weak secret or degraded check              |
 | `BADGE_FAIL` | `[FAIL]` | Failing check, missing prerequisite, or failed wipe action |
-| `BADGE_SKIP` | `[SKIP]` | Skipped check or action |
+| `BADGE_SKIP` | `[SKIP]` | Skipped check or action                                    |
 
 `[FAIL]` is the single failure prefix for failing checks, missing
 prerequisites, and failed actions. Existing health verdict text such as
@@ -68,11 +68,11 @@ or `Role::Ok` only for color.
 
 Tags annotate options and ghost text without changing the underlying value.
 
-| Token | Value | Purpose |
-| --- | --- | --- |
-| `TAG_RECOMMENDED` | `(recommended)` | Appended to recommended selectable options |
-| `TAG_DEFAULT` | `[default]` | Follows visible ghost default text in the live editor |
-| `TAG_HINT` | `[hint]` | Follows visible ghost hint text in the live editor |
+| Token             | Value           | Purpose                                               |
+| ----------------- | --------------- | ----------------------------------------------------- |
+| `TAG_RECOMMENDED` | `(recommended)` | Appended to recommended selectable options            |
+| `TAG_DEFAULT`     | `[default]`     | Follows visible ghost default text in the live editor |
+| `TAG_HINT`        | `[hint]`        | Follows visible ghost hint text in the live editor    |
 
 ## Color roles
 
@@ -80,16 +80,16 @@ The `Role` enum defines eight semantic roles. Each role maps to one ANSI SGR
 prefix for CLI and log output and to one theme-adaptive ANSI palette code for
 ratatui surfaces.
 
-| Role | ANSI SGR | Meaning | ANSI color code |
-| --- | --- | --- | --- |
-| `Ok` | `\x1b[32m` | Success, healthy state | 32 (Green) |
-| `Warn` | `\x1b[33m` | Warning, degraded state | 33 (Yellow) |
-| `Fail` | `\x1b[31m` | Failure, stopped state | 31 (Red) |
-| `Info` | `\x1b[36m` | Informational output | 36 (Cyan) |
-| `Muted` | `\x1b[90m` | Secondary, de-emphasized text | 90 (DarkGray) |
-| `Accent` | `\x1b[35m` | Highlighted emphasis | 35 (Magenta) |
-| `Ghost` | `\x1b[2;3m` | Ghost default text, dim and italic | 90 (DarkGray) |
-| `Rail` | `\x1b[38;5;242m` | Connector rail, gray | 90 (DarkGray) |
+| Role     | ANSI SGR         | Meaning                            | ANSI color code |
+| -------- | ---------------- | ---------------------------------- | --------------- |
+| `Ok`     | `\x1b[32m`       | Success, healthy state             | 32 (Green)      |
+| `Warn`   | `\x1b[33m`       | Warning, degraded state            | 33 (Yellow)     |
+| `Fail`   | `\x1b[31m`       | Failure, stopped state             | 31 (Red)        |
+| `Info`   | `\x1b[36m`       | Informational output               | 36 (Cyan)       |
+| `Muted`  | `\x1b[90m`       | Secondary, de-emphasized text      | 90 (DarkGray)   |
+| `Accent` | `\x1b[35m`       | Highlighted emphasis               | 35 (Magenta)    |
+| `Ghost`  | `\x1b[2;3m`      | Ghost default text, dim and italic | 90 (DarkGray)   |
+| `Rail`   | `\x1b[38;5;242m` | Connector rail, gray               | 90 (DarkGray)   |
 
 `Rail` emits the 256-color gray `\x1b[38;5;242m` when `TERM` contains
 `256color`, and falls back to the 16-color bright black `\x1b[90m` otherwise.
@@ -132,14 +132,14 @@ stacks remain visually distinct on both ANSI and 256 color terminals.
 
 Log severity labels and timestamps use fixed 16 color codes.
 
-| Token | Code | Purpose |
-| --- | --- | --- |
-| `SEVERITY_TRACE` | 90 | TRACE label |
-| `SEVERITY_DEBUG` | 36 | DEBUG label |
-| `SEVERITY_INFO` | 32 | INFO label |
-| `SEVERITY_WARN` | 33 | WARN label |
-| `SEVERITY_ERROR` | 31 | ERROR label |
-| `TIMESTAMP_COLOR` | 90 | Timestamp |
+| Token             | Code | Purpose     |
+| ----------------- | ---- | ----------- |
+| `SEVERITY_TRACE`  | 90   | TRACE label |
+| `SEVERITY_DEBUG`  | 36   | DEBUG label |
+| `SEVERITY_INFO`   | 32   | INFO label  |
+| `SEVERITY_WARN`   | 33   | WARN label  |
+| `SEVERITY_ERROR`  | 31   | ERROR label |
+| `TIMESTAMP_COLOR` | 90   | Timestamp   |
 
 ## Display policy
 
@@ -177,10 +177,10 @@ honors the policy.
 
 ## Interaction timing
 
-| Token | Value | Purpose |
-| --- | --- | --- |
-| `EVENT_POLL_MS` | 250 | Reserved event poll interval for the live dashboard |
-| `RESIZE_DEBOUNCE_MS` | 120 | Reserved prompt redraw resize debounce window |
+| Token                | Value | Purpose                                             |
+| -------------------- | ----- | --------------------------------------------------- |
+| `EVENT_POLL_MS`      | 250   | Reserved event poll interval for the live dashboard |
+| `RESIZE_DEBOUNCE_MS` | 120   | Reserved prompt redraw resize debounce window       |
 
 Both timing tokens are reserved. `hl-tui` currently passes a literal `250`
 millisecond poll duration to its event loop, and the prompt editor does not yet

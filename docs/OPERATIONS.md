@@ -354,15 +354,15 @@ Both entry points verify the same 6-digit TOTP code against the encrypted admin 
 
 Operations that require a current 6-digit TOTP code:
 
-| Operation | How the code is supplied | Source |
-| :--- | :--- | :--- |
-| `hl-cli export-bundle` | Prompts for the bundle passphrase (twice), then prompts for the TOTP code before writing the bundle. | `crates/hl-cli/src/commands/backup.rs` (`export_bundle`) |
-| `hl-cli bootstrap` | Prompts for the passphrase, the TOTP code, and the age identity secret key. | `crates/hl-cli/src/commands/backup.rs` (`bootstrap`) |
-| `hl-cli restore-bundle` | Reads the TOTP code from `--totp-file`, or prompts when omitted. | `crates/hl-cli/src/commands/restore.rs` |
-| `hl-cli secret set` and `hl-cli secret rotate` (Admin scope) | Prompts for the TOTP code before any admin-scope vault mutation. Stack scope requires no TOTP. | `crates/hl-cli/src/commands/secret.rs` (`require_admin_totp`) |
-| Web `POST /api/backup` | The `totp` field in the JSON body. The manifest policy check runs first, so unconfigured or disabled backups reject without consuming a code. | `crates/homelab-d/src/web/backup.rs` |
-| Web `POST /api/secrets/set` and `POST /api/secrets/rotate` (admin scope) | The `totp` field in the JSON body. Stack scope skips the second factor to match the `hl-cli` secret commands. | `crates/homelab-d/src/web/secrets.rs` (`resolve_scope_and_gate_admin`) |
-| Web stack update, rollback, per-stack restore, and stack remove | The `code` field in the JSON body. | `crates/homelab-d/src/web/update.rs`, `rollback.rs`, `restore.rs`, `stacks.rs` |
+| Operation                                                                | How the code is supplied                                                                                                                      | Source                                                                         |
+| :----------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| `hl-cli export-bundle`                                                   | Prompts for the bundle passphrase (twice), then prompts for the TOTP code before writing the bundle.                                          | `crates/hl-cli/src/commands/backup.rs` (`export_bundle`)                       |
+| `hl-cli bootstrap`                                                       | Prompts for the passphrase, the TOTP code, and the age identity secret key.                                                                   | `crates/hl-cli/src/commands/backup.rs` (`bootstrap`)                           |
+| `hl-cli restore-bundle`                                                  | Reads the TOTP code from `--totp-file`, or prompts when omitted.                                                                              | `crates/hl-cli/src/commands/restore.rs`                                        |
+| `hl-cli secret set` and `hl-cli secret rotate` (Admin scope)             | Prompts for the TOTP code before any admin-scope vault mutation. Stack scope requires no TOTP.                                                | `crates/hl-cli/src/commands/secret.rs` (`require_admin_totp`)                  |
+| Web `POST /api/backup`                                                   | The `totp` field in the JSON body. The manifest policy check runs first, so unconfigured or disabled backups reject without consuming a code. | `crates/homelab-d/src/web/backup.rs`                                           |
+| Web `POST /api/secrets/set` and `POST /api/secrets/rotate` (admin scope) | The `totp` field in the JSON body. Stack scope skips the second factor to match the `hl-cli` secret commands.                                 | `crates/homelab-d/src/web/secrets.rs` (`resolve_scope_and_gate_admin`)         |
+| Web stack update, rollback, per-stack restore, and stack remove          | The `code` field in the JSON body.                                                                                                            | `crates/homelab-d/src/web/update.rs`, `rollback.rs`, `restore.rs`, `stacks.rs` |
 
 Operations that are prompt-free and require no TOTP code:
 

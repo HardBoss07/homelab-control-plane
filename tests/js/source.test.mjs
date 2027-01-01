@@ -14,7 +14,9 @@ const source = fs.readFileSync(sourcePath, "utf8");
 function matches(node, selector) {
   const data = /^\[data-([a-z-]+)="([^"]+)"\]$/.exec(selector);
   if (data) {
-    const key = data[1].replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+    const key = data[1].replace(/-([a-z])/g, (_, letter) =>
+      letter.toUpperCase(),
+    );
     return node.dataset[key] === data[2];
   }
   if (selector.startsWith("."))
@@ -57,7 +59,9 @@ function makeNode(tag, className = "") {
       this.listeners[type] = handler;
     },
     querySelector(selector) {
-      return descendants(this).find((child) => matches(child, selector)) || null;
+      return (
+        descendants(this).find((child) => matches(child, selector)) || null
+      );
     },
     querySelectorAll(selector) {
       return descendants(this).filter((child) => matches(child, selector));
@@ -138,7 +142,11 @@ test("git source swaps location to a text input that keeps the field id", () => 
   sourceModule.attach(hl, built.fields);
   const location = built.fields.querySelector('[data-name="location"]');
   assert.equal(location.tagName, "INPUT");
-  assert.equal(location.id, "wizard-field-location", "label htmlFor target must survive the swap");
+  assert.equal(
+    location.id,
+    "wizard-field-location",
+    "label htmlFor target must survive the swap",
+  );
   assert.equal(location.dataset.name, "location");
   assert.equal(location.placeholder, "https://github.com/owner/repo.git");
   assert.equal(built.label.textContent, "Git repository URL");
@@ -166,7 +174,11 @@ test("preset source swaps location to a select that keeps the field id", async (
   assert.deepEqual(errors, []);
   const location = built.fields.querySelector('[data-name="location"]');
   assert.equal(location.tagName, "SELECT");
-  assert.equal(location.id, "wizard-field-location", "label htmlFor target must survive the swap");
+  assert.equal(
+    location.id,
+    "wizard-field-location",
+    "label htmlFor target must survive the swap",
+  );
   assert.equal(location.dataset.name, "location");
   const options = location.children.map((option) => option.value);
   assert.deepEqual(options, ["", "nextcloud"]);

@@ -17,10 +17,7 @@ const uiDir = path.resolve(
 );
 const sources = {
   data: fs.readFileSync(path.join(uiDir, "wizard/data.js"), "utf8"),
-  fields: fs.readFileSync(
-    path.join(uiDir, "wizard/data-fields.js"),
-    "utf8",
-  ),
+  fields: fs.readFileSync(path.join(uiDir, "wizard/data-fields.js"), "utf8"),
   formFields: fs.readFileSync(
     path.join(uiDir, "wizard/form-fields.js"),
     "utf8",
@@ -67,9 +64,7 @@ function makeNode(tag, className = "", text = "") {
     // Dispatch returns the handler results so async change handlers can be
     // awaited by the test.
     dispatch(type) {
-      return Promise.all(
-        (node.listeners[type] || []).map((fn) => fn()),
-      );
+      return Promise.all((node.listeners[type] || []).map((fn) => fn()));
     },
     replaceWith(next) {
       const parent = node.parent;
@@ -227,7 +222,11 @@ test("tunnel-setup render keeps all four fields in the DOM with create-mode visi
   assert.ok(w.control("credentials_json"), "credentials_json field missing");
   assert.equal(w.hidden("tunnel_name"), false, "create mode shows the name");
   assert.equal(w.hidden("tunnel_id"), true, "create mode hides the id");
-  assert.equal(w.hidden("credentials_json"), true, "create mode hides credentials");
+  assert.equal(
+    w.hidden("credentials_json"),
+    true,
+    "create mode hides credentials",
+  );
 });
 
 test("reuse mode swaps tunnel_id to a select and preserves its attributes", () => {
@@ -243,11 +242,19 @@ test("reuse mode swaps tunnel_id to a select and preserves its attributes", () =
     const select = w.control("tunnel_id");
     assert.equal(select.tagName, "SELECT", "reuse mode must swap in a select");
     assert.equal(select.id, input.id, "swap must preserve the control id");
-    assert.equal(select.dataset.name, "tunnel_id", "swap must preserve dataset.name");
+    assert.equal(
+      select.dataset.name,
+      "tunnel_id",
+      "swap must preserve dataset.name",
+    );
     assert.equal(select.getAttribute("aria-label"), "Cloudflare Tunnel ID");
     const option = select.children.find((c) => c.value === "abc123");
     assert.ok(option, "fetched tunnel option missing");
-    assert.equal(w.hidden("tunnel_name"), true, "reuse hides the create-only name");
+    assert.equal(
+      w.hidden("tunnel_name"),
+      true,
+      "reuse hides the create-only name",
+    );
     assert.equal(w.hidden("tunnel_id"), false);
     assert.equal(w.hidden("credentials_json"), false);
     assert.equal(w.errors.length, 0);
@@ -259,22 +266,33 @@ test("manual mode swaps the select back to a text input and keeps attributes", (
   w.hl.apiImpl = () =>
     Promise.resolve({ tunnels: [{ name: "edge", id: "abc123" }] });
   w.modeSelect.value = "reuse";
-  return w.modeSelect.dispatch("change").then(() => {
-    const select = w.control("tunnel_id");
-    select.setAttribute("aria-label", "Cloudflare Tunnel ID");
-    w.modeSelect.value = "manual";
-    return w.modeSelect.dispatch("change");
-  }).then(() => {
-    const input = w.control("tunnel_id");
-    assert.equal(input.tagName, "INPUT", "manual mode must swap back to an input");
-    assert.equal(input.type, "text");
-    assert.equal(input.id, "wizard-field-tunnel_id", "swap must preserve the control id");
-    assert.equal(input.dataset.name, "tunnel_id");
-    assert.equal(input.getAttribute("aria-label"), "Cloudflare Tunnel ID");
-    assert.equal(w.hidden("tunnel_name"), true);
-    assert.equal(w.hidden("tunnel_id"), false);
-    assert.equal(w.hidden("credentials_json"), false);
-  });
+  return w.modeSelect
+    .dispatch("change")
+    .then(() => {
+      const select = w.control("tunnel_id");
+      select.setAttribute("aria-label", "Cloudflare Tunnel ID");
+      w.modeSelect.value = "manual";
+      return w.modeSelect.dispatch("change");
+    })
+    .then(() => {
+      const input = w.control("tunnel_id");
+      assert.equal(
+        input.tagName,
+        "INPUT",
+        "manual mode must swap back to an input",
+      );
+      assert.equal(input.type, "text");
+      assert.equal(
+        input.id,
+        "wizard-field-tunnel_id",
+        "swap must preserve the control id",
+      );
+      assert.equal(input.dataset.name, "tunnel_id");
+      assert.equal(input.getAttribute("aria-label"), "Cloudflare Tunnel ID");
+      assert.equal(w.hidden("tunnel_name"), true);
+      assert.equal(w.hidden("tunnel_id"), false);
+      assert.equal(w.hidden("credentials_json"), false);
+    });
 });
 
 test("failed reuse fetch reverts the mode select and keeps the input field", () => {
@@ -284,10 +302,22 @@ test("failed reuse fetch reverts the mode select and keeps the input field", () 
   const before = w.control("tunnel_id");
   w.modeSelect.value = "reuse";
   return w.modeSelect.dispatch("change").then(() => {
-    assert.equal(w.modeSelect.value, "create", "failed fetch must revert the mode");
-    assert.equal(w.control("tunnel_id"), before, "failed fetch must not swap the node");
+    assert.equal(
+      w.modeSelect.value,
+      "create",
+      "failed fetch must revert the mode",
+    );
+    assert.equal(
+      w.control("tunnel_id"),
+      before,
+      "failed fetch must not swap the node",
+    );
     assert.equal(before.tagName, "INPUT");
-    assert.equal(w.hidden("tunnel_name"), false, "visibility must stay on the reverted mode");
+    assert.equal(
+      w.hidden("tunnel_name"),
+      false,
+      "visibility must stay on the reverted mode",
+    );
     assert.equal(w.hidden("credentials_json"), true);
     assert.equal(w.errors.length, 1);
     assert.equal(w.errors[0], boom);
@@ -309,13 +339,20 @@ test("a stale reuse response does not swap the field after a newer change", () =
   const pending = w.modeSelect.dispatch("change");
   // Switch to manual before the pending fetch resolves.
   w.modeSelect.value = "manual";
-  return w.modeSelect.dispatch("change").then(() => {
-    assert.equal(w.control("tunnel_id").tagName, "INPUT");
-    resolveFirst({ tunnels: [{ name: "edge", id: "abc123" }] });
-    return pending;
-  }).then(() => {
-    assert.equal(w.control("tunnel_id").tagName, "INPUT", "stale response must be ignored");
-    assert.equal(w.hidden("tunnel_id"), false);
-    assert.equal(w.hidden("credentials_json"), false);
-  });
+  return w.modeSelect
+    .dispatch("change")
+    .then(() => {
+      assert.equal(w.control("tunnel_id").tagName, "INPUT");
+      resolveFirst({ tunnels: [{ name: "edge", id: "abc123" }] });
+      return pending;
+    })
+    .then(() => {
+      assert.equal(
+        w.control("tunnel_id").tagName,
+        "INPUT",
+        "stale response must be ignored",
+      );
+      assert.equal(w.hidden("tunnel_id"), false);
+      assert.equal(w.hidden("credentials_json"), false);
+    });
 });

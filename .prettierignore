@@ -19,4 +19,4 @@ setup-test/
 
 # CI and deployment manifests are hand-maintained.
 .github/
-deploy/
+deploy/

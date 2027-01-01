@@ -141,36 +141,40 @@ function nextTick() {
 }
 
 for (const secretsFirst of [true, false]) {
-  test("rotate key helper populates when secrets resolve " + (secretsFirst ? "first" : "last"), async () => {
-    const secretsCall = deferred();
-    const stacksCall = deferred();
-    const panel = loadSecrets((url) =>
-      url === "/api/secrets" ? secretsCall.promise : stacksCall.promise,
-    );
-    panel.nodes.get("secret-rotate-scope").value = "stack";
-    const stackSelect = panel.nodes.get("secret-rotate-stack");
-    stackSelect.tagName = "SELECT";
-    stackSelect.value = "";
-    const refreshing = panel.refreshAll();
-    const secretsBody = {
-      admin: ["CF_API_TOKEN"],
-      stacks: [{ stack: "web_app", keys: ["APP_KEY"] }],
-    };
-    const stacksBody = { stacks: [{ name: "web_app" }] };
-    if (secretsFirst) {
-      secretsCall.resolve(secretsBody);
-      await nextTick();
-      stacksCall.resolve(stacksBody);
-    } else {
-      stacksCall.resolve(stacksBody);
-      await nextTick();
-      secretsCall.resolve(secretsBody);
-    }
-    await refreshing;
-    const helper = panel.nodes.get("secret-rotate-key-helper");
-    const values = helper.children.map((child) => child.value);
-    assert.deepEqual(values, ["", "APP_KEY"]);
-  });
+  test(
+    "rotate key helper populates when secrets resolve " +
+      (secretsFirst ? "first" : "last"),
+    async () => {
+      const secretsCall = deferred();
+      const stacksCall = deferred();
+      const panel = loadSecrets((url) =>
+        url === "/api/secrets" ? secretsCall.promise : stacksCall.promise,
+      );
+      panel.nodes.get("secret-rotate-scope").value = "stack";
+      const stackSelect = panel.nodes.get("secret-rotate-stack");
+      stackSelect.tagName = "SELECT";
+      stackSelect.value = "";
+      const refreshing = panel.refreshAll();
+      const secretsBody = {
+        admin: ["CF_API_TOKEN"],
+        stacks: [{ stack: "web_app", keys: ["APP_KEY"] }],
+      };
+      const stacksBody = { stacks: [{ name: "web_app" }] };
+      if (secretsFirst) {
+        secretsCall.resolve(secretsBody);
+        await nextTick();
+        stacksCall.resolve(stacksBody);
+      } else {
+        stacksCall.resolve(stacksBody);
+        await nextTick();
+        secretsCall.resolve(secretsBody);
+      }
+      await refreshing;
+      const helper = panel.nodes.get("secret-rotate-key-helper");
+      const values = helper.children.map((child) => child.value);
+      assert.deepEqual(values, ["", "APP_KEY"]);
+    },
+  );
 }
 
 test("set confirmation describes write-once storage, not overwrite", async () => {
@@ -200,7 +204,10 @@ test("409 key_exists surfaces actionable write-once guidance", async () => {
   assert.equal(shown.title, "Secret key already exists");
   assert.match(shown.message, /not overwritten/i);
   assert.match(shown.detail, /Use Rotate/);
-  assert.match(shown.remediation, /user-supplied external value is not supported/i);
+  assert.match(
+    shown.remediation,
+    /user-supplied external value is not supported/i,
+  );
   assert.equal(shown.field, "key");
 });
 

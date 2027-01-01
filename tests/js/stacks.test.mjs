@@ -249,5 +249,8 @@ test("generatePassword is guarded on authentication", async () => {
   const authed = loadStacks({ authenticated: true });
   await authed.wired["generate-password"]();
   assert.ok(authed.apiCalls.includes("/api/presets/password"));
-  assert.equal(authed.nodes.get("password-output").textContent, "example-password");
+  assert.equal(
+    authed.nodes.get("password-output").textContent,
+    "example-password",
+  );
 });

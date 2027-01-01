@@ -53,7 +53,9 @@ function makeElement(tag) {
       this.listeners[type] = handler;
     },
     querySelector(selector) {
-      return descendants(this).find((child) => matches(child, selector)) || null;
+      return (
+        descendants(this).find((child) => matches(child, selector)) || null
+      );
     },
     querySelectorAll(selector) {
       return descendants(this).filter((child) => matches(child, selector));

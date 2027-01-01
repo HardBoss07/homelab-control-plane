@@ -134,10 +134,13 @@ test("non-2xx stream responses parse the six-key JSON schema", async () => {
     statusText: "Bad Request",
     text: async () => body,
   };
-  const logs = loadLogs(async () => response, (res, text, status) => {
-    calls.push({ res, text, status });
-    return null;
-  });
+  const logs = loadLogs(
+    async () => response,
+    (res, text, status) => {
+      calls.push({ res, text, status });
+      return null;
+    },
+  );
   await logs.click();
   assert.equal(logs.notifiedErrors.length, 1);
   const error = logs.notifiedErrors[0];
@@ -159,13 +162,16 @@ test("non-2xx stream responses fall back to hl.parseErrorBody", async () => {
     text: async () => "<html>bad gateway</html>",
   };
   let parsed = 0;
-  const logs = loadLogs(async () => response, (res, text, status) => {
-    parsed += 1;
-    assert.equal(res, response);
-    assert.equal(text, "<html>bad gateway</html>");
-    assert.equal(status, 502);
-    return "Upstream returned HTTP 502 HTML error page.";
-  });
+  const logs = loadLogs(
+    async () => response,
+    (res, text, status) => {
+      parsed += 1;
+      assert.equal(res, response);
+      assert.equal(text, "<html>bad gateway</html>");
+      assert.equal(status, 502);
+      return "Upstream returned HTTP 502 HTML error page.";
+    },
+  );
   await logs.click();
   assert.equal(parsed, 1);
   assert.equal(logs.notifiedErrors.length, 1);

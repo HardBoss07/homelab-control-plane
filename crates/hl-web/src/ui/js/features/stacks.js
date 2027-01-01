@@ -171,7 +171,10 @@
 
     async function refreshAll(options) {
       const silent = Boolean(options && options.silent);
-      await Promise.allSettled([loadStacks({ silent }), loadPresets({ silent })]);
+      await Promise.allSettled([
+        loadStacks({ silent }),
+        loadPresets({ silent }),
+      ]);
     }
 
     function renderStacks(stacks) {

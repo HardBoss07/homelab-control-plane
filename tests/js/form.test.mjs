@@ -43,7 +43,9 @@ function loadFields(presetServices) {
     document: { createTextNode: (text) => ({ text }) },
   };
   vm.runInNewContext(fieldsSource, context, { filename: fieldsPath });
-  const hl = { el: (tag, _cls, text) => Object.assign(makeNode(tag), { text }) };
+  const hl = {
+    el: (tag, _cls, text) => Object.assign(makeNode(tag), { text }),
+  };
   return { fields: context.window.hlWizardFormFields, hl };
 }
 

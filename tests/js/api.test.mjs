@@ -103,17 +103,14 @@ test("buildInit sets the JSON Content-Type default when the caller value is empt
 
 test("invalid 2xx JSON surfaces as a structured failure instead of an empty object", async () => {
   const core = loadApi(async () => makeResponse({ body: "<html>oops" }));
-  await assert.rejects(
-    core.api("/api/test"),
-    (error) => {
-      assert.equal(error.code, "invalid_json_response");
-      assert.equal(error.status, 200);
-      assert.equal(error.title, "Invalid JSON response");
-      assert.match(error.detail, /HTTP 200/);
-      assert.ok(error.remediation);
-      return true;
-    },
-  );
+  await assert.rejects(core.api("/api/test"), (error) => {
+    assert.equal(error.code, "invalid_json_response");
+    assert.equal(error.status, 200);
+    assert.equal(error.title, "Invalid JSON response");
+    assert.match(error.detail, /HTTP 200/);
+    assert.ok(error.remediation);
+    return true;
+  });
 });
 
 test("valid 2xx JSON and empty bodies still parse as before", async () => {
