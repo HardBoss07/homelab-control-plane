@@ -222,11 +222,7 @@ fn immich_hook_uses_pgpassword_and_runs_in_database_container() -> Result<()> {
 fn docker_path_argument_does_not_mask_database_dump_hook() -> Result<()> {
     let hook = "echo /usr/bin/docker; pg_dump -U app app";
     let commands = run_hook(hook)?;
-    assert!(
-        commands.iter().any(|command| command.program == "docker"),
-        "docker as an argument must not disable database hook routing"
-    );
-    Ok(())
+    assert_embedded_hook(&commands, "nextcloud", "nextcloud_db", hook)
 }
 
 #[test]
@@ -254,10 +250,7 @@ fn command_lookup_flags_are_not_command_position() -> Result<()> {
         "command -V docker; pg_dump -U app app",
     ] {
         let commands = run_hook(hook)?;
-        assert!(
-            commands.iter().any(|command| command.program == "docker"),
-            "command lookup must not bypass database hook routing: {hook}"
-        );
+        assert_embedded_hook(&commands, "nextcloud", "nextcloud_db", hook)?;
     }
     Ok(())
 }

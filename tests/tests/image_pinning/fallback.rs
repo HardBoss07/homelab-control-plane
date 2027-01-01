@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use anyhow::{Result, bail};
 use hl_inspect::builtin_presets;
 use hl_inspect::pinning::{
-    CurlTransport, HttpResponse, ImagePolicy, ImageResolver, ImageTrack, ResolveError,
-    TransportError, load_resolved_images, resolve_preset, resolved_images_path,
+    CurlTransport, HttpRequest, HttpResponse, ImagePolicy, ImageResolver, ImageTrack,
+    RegistryTransport, ResolveError, TransportError, load_resolved_images, resolve_preset,
+    resolved_images_path,
 };
 use homelab_tests::TestEnv;
 
@@ -79,7 +80,27 @@ fn preset_has_digest(resolution: &hl_inspect::pinning::PresetResolution) -> bool
 
 #[test]
 fn curl_transport_is_reusable_without_network_calls() {
-    let _transport = CurlTransport;
+    let transport = CurlTransport;
+    let request = HttpRequest {
+        url: "https://".to_owned(),
+        headers: Vec::new(),
+    };
+    let first = transport.send(&request);
+    let second = transport.send(&request);
+    assert!(
+        matches!(&first, Err(TransportError::Offline(detail)) if !detail.is_empty()),
+        "expected deterministic offline rejection, got {first:?}"
+    );
+    assert_eq!(
+        first, second,
+        "repeated calls must return the same offline error"
+    );
+    let default_transport = CurlTransport;
+    assert_eq!(
+        default_transport.send(&request),
+        first,
+        "default transport must preserve the same offline behavior"
+    );
 }
 
 #[test]

@@ -4,7 +4,7 @@ use hl_log::{
     LogFilter, Severity, color_code, format_entry, parse_log_line, sort_entries, validate_since,
 };
 use hl_mcp::{
-    ComposeLogProvider, DockerStatsProvider, FileLogProvider, LogProvider, StatsProvider,
+    ComposeLogProvider, DockerStatsProvider, FileLogProvider, LogProvider, McpError, StatsProvider,
     parse_cpu_percent, parse_memory_bytes,
 };
 use homelab_tests::TestEnv;
@@ -145,16 +145,25 @@ fn file_log_provider_refuses_symlinked_stack_logs() -> Result<()> {
     std::os::unix::fs::symlink(outside, logs.join("web_app.log"))?;
 
     let provider = FileLogProvider::for_layout(env.layout());
-    // A planted symlink fails the open safely: either an explicit error or,
-    // in the worst case, no readable lines. Either way no target content.
-    if let Ok(lines) = provider.recent(Some("web_app"), 10) {
-        for (_, line) in lines {
-            assert!(
-                !line.contains("OUTSIDE-SECRET"),
-                "a symlinked log file must not be followed"
+    let log_path = logs.join("web_app.log");
+    let error = provider
+        .recent(Some("web_app"), 10)
+        .expect_err("a symlinked log file must be refused");
+    match error {
+        McpError::Io { path, source } => {
+            assert_eq!(path, log_path);
+            assert_ne!(
+                source.kind(),
+                std::io::ErrorKind::NotFound,
+                "refusal must not be reported as a missing file"
             );
         }
+        other => anyhow::bail!("expected Io refusal for symlink, got {other:?}"),
     }
+    assert!(
+        provider.recent(None, 10).is_err(),
+        "all-stack log reads must also refuse a planted symlink"
+    );
     Ok(())
 }
 

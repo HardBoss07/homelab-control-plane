@@ -78,7 +78,30 @@ async fn remote_sync_skips_while_the_offline_flag_is_set() -> Result<()> {
 
 #[tokio::test]
 async fn remote_sync_skips_when_the_vault_has_no_tunnel_id() -> Result<()> {
-    ingress_sync::disable_remote_sync();
+    const CHILD_ENV: &str = "HL_TUNNEL_ID_GUARD_CHILD";
+    if std::env::var_os(CHILD_ENV).is_none() {
+        // The offline flag is one-way and lives in this test process, so run
+        // the missing-tunnel-id path in a fresh process where it starts unset.
+        let exe = std::env::current_exe()?;
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "ingress_sync::remote_sync_skips_when_the_vault_has_no_tunnel_id",
+                "--nocapture",
+            ])
+            .env(CHILD_ENV, "1")
+            .status()?;
+        assert!(
+            status.success(),
+            "isolated missing-tunnel-id test failed with {status}"
+        );
+        return Ok(());
+    }
+
+    assert!(
+        !ingress_sync::remote_sync_disabled(),
+        "isolated process must start with remote sync enabled"
+    );
     let env = TestEnv::new()?;
     let manifest = manifest();
     let mut prompt = ScriptedPrompt::default();
@@ -91,6 +114,11 @@ async fn remote_sync_skips_when_the_vault_has_no_tunnel_id() -> Result<()> {
     assert!(
         summary.is_none(),
         "a vault without a tunnel id skips the remote stages"
+    );
+    assert!(
+        prompt.messages().is_empty(),
+        "a skipped sync must not print a summary: {}",
+        prompt.messages()
     );
     Ok(())
 }

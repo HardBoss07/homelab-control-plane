@@ -18,19 +18,33 @@ fn current_totp(env: &homelab_tests::TestEnv, identity: &VaultIdentity) -> Resul
 fn admin_secret_set_rejects_missing_totp_code() -> Result<()> {
     let (env, identity) = initialized()?;
     let layout = env.layout();
+    let before = hl_secrets::load_vault(layout, &identity)?.admin.clone();
 
     let mut prompt = ScriptedPrompt::new(vec![Reply::Select(0), Reply::Text(String::new())]);
+    let error = secret::run(
+        layout,
+        &mut prompt,
+        &SecretCommand::Set { overwrite: false },
+    )
+    .expect_err("blank TOTP code must be rejected");
     assert!(
-        secret::run(
-            layout,
-            &mut prompt,
-            &SecretCommand::Set { overwrite: false }
-        )
-        .is_err()
+        prompt
+            .messages()
+            .contains("enter the 6-digit code from your authenticator app"),
+        "prompt must report the TOTP validation error: {}",
+        prompt.messages()
+    );
+    assert!(
+        error.to_string().contains("ran out of responses"),
+        "validation must keep prompting until responses run out: {error}"
     );
 
     let vault = hl_secrets::load_vault(layout, &identity)?;
-    assert!(vault.admin_value("API_TOKEN").is_none());
+    assert_eq!(
+        vault.admin.keys().collect::<Vec<_>>(),
+        before.keys().collect::<Vec<_>>(),
+        "rejected set must not mutate the vault"
+    );
     Ok(())
 }
 
@@ -137,19 +151,37 @@ fn admin_secret_set_rejects_invalid_key_names() -> Result<()> {
     let (env, identity) = initialized()?;
     let layout = env.layout();
     let code = current_totp(&env, &identity)?;
+    let before = hl_secrets::load_vault(layout, &identity)?.admin.clone();
 
     let mut prompt = ScriptedPrompt::new(vec![
         Reply::Select(0),
         Reply::Text(code),
         Reply::Text("BAD-KEY".into()),
     ]);
+    let error = secret::run(
+        layout,
+        &mut prompt,
+        &SecretCommand::Set { overwrite: false },
+    )
+    .expect_err("invalid key name must be rejected");
     assert!(
-        secret::run(
-            layout,
-            &mut prompt,
-            &SecretCommand::Set { overwrite: false }
-        )
-        .is_err()
+        prompt
+            .messages()
+            .contains("secret key must match [A-Za-z_][A-Za-z0-9_]*"),
+        "prompt must report the key validation error: {}",
+        prompt.messages()
+    );
+    assert!(
+        error.to_string().contains("ran out of responses"),
+        "validation must keep prompting until responses run out: {error}"
+    );
+
+    let vault = hl_secrets::load_vault(layout, &identity)?;
+    assert!(vault.admin_value("BAD-KEY").is_none());
+    assert_eq!(
+        vault.admin.keys().collect::<Vec<_>>(),
+        before.keys().collect::<Vec<_>>(),
+        "rejected set must not mutate the vault"
     );
     Ok(())
 }
