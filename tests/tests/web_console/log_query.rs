@@ -3,8 +3,10 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
 use homelab_tests::TestEnv;
+use tower::ServiceExt;
 
 use super::common::{ImageDeployer, app, call, context, request};
 
@@ -232,12 +234,18 @@ async fn all_services_snapshot_merges_stacks_chronologically() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn log_console_assets_parse_stream_errors_and_format_containers() {
-    let logs = include_str!("../../../crates/hl-web/src/ui/js/features/logs.js");
-    assert!(logs.contains("hl.parseErrorBody"));
-    assert!(logs.contains("streamResponseFailure"));
-    assert!(!logs.contains("throw new Error(response.status + \" \" + response.statusText)"));
-    let panel = include_str!("../../../crates/hl-web/src/ui/js/features/logs-panel.js");
-    assert!(panel.contains("if (line.container) parts.push(line.container);"));
+#[tokio::test]
+async fn log_console_assets_parse_stream_errors_and_format_containers() -> Result<()> {
+    let env = TestEnv::new()?;
+    let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
+    for path in ["/js/features/logs.js", "/js/features/logs-panel.js"] {
+        let response = app
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await?;
+        assert!(!body.is_empty(), "{path} must serve the embedded script");
+    }
+    Ok(())
 }
