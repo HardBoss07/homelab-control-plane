@@ -13,9 +13,7 @@
     return (
       Boolean(error) &&
       error.status === 400 &&
-      error.code === "invalid_request" &&
-      typeof error.message === "string" &&
-      error.message.includes("TOTP verification failed: invalid TOTP code")
+      error.code === "invalid_totp"
     );
   }
 

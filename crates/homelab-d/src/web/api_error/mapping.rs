@@ -45,6 +45,11 @@ impl From<hl_wizard::WizardError> for ApiError {
             | hl_wizard::WizardError::IncompleteSession(_) => {
                 Self::structured(StatusCode::CONFLICT, "conflict", None, message)
             }
+            hl_wizard::WizardError::Validation(detail)
+                if detail.starts_with("TOTP verification failed: invalid TOTP code") =>
+            {
+                Self::structured(StatusCode::BAD_REQUEST, "invalid_totp", None, message)
+            }
             hl_wizard::WizardError::Validation(_)
             | hl_wizard::WizardError::MissingPrerequisite(_) => Self::bad_request(message),
             hl_wizard::WizardError::Io { .. } | hl_wizard::WizardError::JournalParse(_) => {
