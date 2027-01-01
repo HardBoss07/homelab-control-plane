@@ -40,8 +40,14 @@ pub(crate) async fn snapshot(
     let context = state.context.clone();
     let (entries, stacks, truncated) = tokio::task::spawn_blocking(move || {
         let redactor = Redactor::from_context(&context);
-        let (entries, truncated) =
-            collect(&directory, stack.as_deref(), &log_filter, &redactor, keep, &configured);
+        let (entries, truncated) = collect(
+            &directory,
+            stack.as_deref(),
+            &log_filter,
+            &redactor,
+            keep,
+            &configured,
+        );
         (entries, list_logs(&directory, &configured), truncated)
     })
     .await

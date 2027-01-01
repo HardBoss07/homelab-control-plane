@@ -13,20 +13,16 @@ use serde_json::{Value, json};
 pub(super) fn list_logs(directory: &Path, configured: &[String]) -> Vec<String> {
     let mut stacks: Vec<String> = configured.to_vec();
     if let Ok(read) = std::fs::read_dir(directory) {
-        stacks.extend(
-            read
+        stacks.extend(read.flatten().filter_map(|entry| {
+            let path = entry.path();
+            (path.extension().and_then(|ext| ext.to_str()) == Some("log"))
+                .then(|| {
+                    path.file_stem()
+                        .and_then(|stem| stem.to_str())
+                        .map(str::to_owned)
+                })
                 .flatten()
-                .filter_map(|entry| {
-                    let path = entry.path();
-                    (path.extension().and_then(|ext| ext.to_str()) == Some("log"))
-                        .then(|| {
-                            path.file_stem()
-                                .and_then(|stem| stem.to_str())
-                                .map(str::to_owned)
-                        })
-                        .flatten()
-                }),
-        );
+        }));
     }
     stacks.sort();
     stacks.dedup();

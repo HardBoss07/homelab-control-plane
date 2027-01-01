@@ -154,10 +154,7 @@ async fn log_inventory_lists_configured_stacks_without_log_files() -> Result<()>
     let env = TestEnv::new()?;
     let logs = env.layout().runtime_dir().join("logs");
     std::fs::create_dir_all(&logs)?;
-    std::fs::write(
-        logs.join("alpha.log"),
-        "2026-01-01T00:00:00Z INFO alpha\n",
-    )?;
+    std::fs::write(logs.join("alpha.log"), "2026-01-01T00:00:00Z INFO alpha\n")?;
     let app = app(context(&env, Arc::new(ImageDeployer::default()))?);
 
     // `web_app` is configured in the shared test manifest but has no `.log`
