@@ -444,7 +444,7 @@ Follow-up verification (2026-12-14), after batch 1 (M-04, M-05, M-06):
 - `cargo clippy --workspace --all-targets -- -D warnings` reports no diagnostics.
 - `cargo fmt --all --check` reports no changes.
 - `cargo xtask arch` reports no violations; every new source file stays below 250 lines.
-- `cargo xtask deny` reports `advisories ok, bans ok, licenses ok, sources ok` with `cargo-deny 0.22.2`.
+- `cargo xtask deny` reports `advisories ok, bans ok, licenses ok, sources ok` with `cargo-deny 0.22.3`.
 - The only toolchain note is the pre-existing `proc-macro-error2` future-incompatibility warning from a dependency.
 
 Follow-up verification (2026-12-14), after `hl-cli doctor` and the signed webhook self-test:

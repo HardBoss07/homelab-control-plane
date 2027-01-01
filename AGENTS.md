@@ -143,9 +143,11 @@ Before considering any pull request or task complete, run the offline workspace 
 cargo xtask ci-offline
 ```
 
-`cargo xtask ci` is an alias for `cargo xtask ci-offline`. Both run architecture lint, `cargo deny check`, `rustfmt --check`, `clippy -D warnings`, and the full workspace test suite with `CARGO_NET_OFFLINE=true`. Neither task performs live network calls.
+`cargo xtask ci-offline` runs architecture lint, `rustfmt --check`, shell script syntax checks, JS syntax and test checks, `clippy -D warnings`, the full workspace test suite plus doc-tests, and offline dependency policy checks (`bans`, `licenses`, `sources`) with `CARGO_NET_OFFLINE=true`. Pass `--skip-js` when a parallel workflow job already runs the JS checks.
 
-`cargo xtask ci-online` is the only gate that performs network access. It runs the ignored `online_` integration tests in `tests/tests/image_pinning/online.rs`, which issue read-only HTTPS requests to Docker Hub and GHCR. GitHub Actions runs both `cargo xtask ci-offline` and `cargo xtask ci-online` on pushes, pull requests, and manual `workflow_dispatch`, while local `cargo xtask ci` and `cargo xtask ci-offline` remain strictly offline.
+`cargo xtask ci` runs the offline gates first, followed by optional release build, the network-dependent `cargo xtask deny-advisories` RustSec check, and the online registry checks. Add `--continue-on-error` to run all requested gates and print a pass/fail summary.
+
+`cargo xtask ci-online` runs the ignored `online_` integration tests in `tests/tests/image_pinning/online.rs`, which issue read-only HTTPS requests to Docker Hub and GHCR, with `--retries` controlling retry attempts. GitHub Actions runs `.github/workflows/ci.yml` for offline verification, `.github/workflows/security.yml` for advisories, `.github/workflows/online.yml` for registry probes, and `.github/workflows/verify-live.yml` only via manual `workflow_dispatch`.
 
 Any change to `hl-backup`, `hl-secrets`, or `hl-core` must pass the deterministic wipe-and-restore integration test without requiring root privileges or live external network access.
 
