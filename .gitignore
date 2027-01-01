@@ -34,3 +34,4 @@ setup-harness.ps1
 MANUAL_OPS.md
 *.log
 bak.*
+LOCAL_AUDIT.md
