@@ -173,6 +173,7 @@ function loadStacks({ authenticated = true } = {}) {
   context.window.hlStacks(hl);
   return {
     nodes,
+    getNode,
     wired,
     notifications,
     apiCalls,
@@ -251,6 +252,27 @@ test("generatePassword is guarded on authentication", async () => {
   assert.ok(authed.apiCalls.includes("/api/presets/password"));
   assert.equal(
     authed.nodes.get("password-output").textContent,
+    "example-password",
+  );
+});
+
+test("password generator clears field-error after valid length", async () => {
+  const panel = loadStacks();
+  const input = panel.getNode("password-length");
+  input.value = "999";
+  await panel.wired["generate-password"]();
+  assert.equal(input.classList.contains("field-error"), true);
+  assert.ok(
+    !panel.apiCalls.some((url) => url === "/api/presets/password"),
+    "invalid length must not call the API",
+  );
+
+  input.value = "24";
+  await panel.wired["generate-password"]();
+  assert.equal(input.classList.contains("field-error"), false);
+  assert.equal(panel.apiCalls.at(-1), "/api/presets/password");
+  assert.equal(
+    panel.getNode("password-output").textContent,
     "example-password",
   );
 });

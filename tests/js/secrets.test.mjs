@@ -232,5 +232,4 @@ test("admin rotate placeholder uses a generic example key name", async () => {
   const keyInput = panel.nodes.get("secret-rotate-key");
   assert.equal(keyInput.placeholder, "SECRET_KEY_NAME");
   assert.doesNotMatch(keyInput.placeholder, /NEXTCLOUD/i);
-  assert.doesNotMatch(source, /NEXTCLOUD_ADMIN_PASSWORD/);
 });

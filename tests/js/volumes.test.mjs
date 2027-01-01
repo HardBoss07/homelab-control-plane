@@ -55,11 +55,15 @@ function makeElement(tag) {
         if (!names.includes(name)) names.push(name);
         node.className = names.join(" ");
       },
+      contains(name) {
+        return node.className.split(" ").includes(name);
+      },
     },
     setAttribute(name, value) {
       this.attributes[name] = String(value);
     },
     appendChild(child) {
+      child.parent = node;
       this.children.push(child);
       return child;
     },
@@ -74,7 +78,13 @@ function makeElement(tag) {
     querySelectorAll(selector) {
       return descendants(this).filter((child) => matches(child, selector));
     },
-    remove() {},
+    remove() {
+      if (this.parent) {
+        this.parent.children = this.parent.children.filter(
+          (child) => child !== this,
+        );
+      }
+    },
   };
   return node;
 }
@@ -300,10 +310,6 @@ test("a service value outside the candidate list stays in its own row select", (
   );
   assert.deepEqual(secondOptions, ["web_app"]);
   assert.deepEqual(thirdOptions, ["web_app"]);
-  // serviceControl() must build a per-row copy of the shared candidate list and
-  // never mutate it, so an out-of-list value cannot leak into later rows.
-  assert.match(source, /const options = candidates\.slice\(\);/);
-  assert.doesNotMatch(source, /candidates\.push/);
 });
 
 test("serviceControl keeps an out-of-list custom service as an option and selects it", () => {
@@ -364,4 +370,57 @@ test("every row control carries a non-empty aria-label", () => {
       );
     }
   }
+});
+
+test("render defaults hidden name and uses fallback ownership hint", () => {
+  const { volumes } = loadVolumes();
+  const fields = makeElement("div");
+  volumes.render(fields, { label: "Volumes", hint: "" });
+  const wrapper = fields.children[0];
+  const hidden = wrapper.querySelector('[data-name="volumes"]');
+  assert.equal(hidden.dataset.name, "volumes");
+  assert.equal(hidden.classList.contains("hidden"), true);
+  const hint = descendants(wrapper).find((node) => node.className === "hint");
+  assert.match(
+    hint.textContent,
+    /Ownership hints: 33 = www-data \(web\), 999 = mysql/,
+  );
+
+  const customFields = makeElement("div");
+  volumes.render(customFields, {
+    name: "mounted",
+    label: "Volumes",
+    hint: "Custom hint",
+  });
+  const customWrapper = customFields.children[0];
+  const customHidden = customWrapper.querySelector('[data-name="mounted"]');
+  assert.equal(customHidden.dataset.name, "mounted");
+  const customHint = descendants(customWrapper).find(
+    (node) => node.className === "hint",
+  );
+  assert.equal(customHint.textContent, "Custom hint");
+});
+
+test("row input events sync the hidden field and remove clears the mapping", () => {
+  const { volumes } = loadVolumes({ selectedServices: ["web_app"] });
+  const { wrapper, hidden } = renderEditor(volumes);
+  const row = addRow(wrapper);
+  setRow(row, {
+    service: "web_app",
+    container_path: "/var/www/html",
+    host_subpath: "var-www-html",
+  });
+  const rows = descendants(wrapper).find(
+    (node) => node.className === "volume-rows",
+  );
+  assert.ok(rows.listeners.input, "rows container wires input sync");
+  rows.listeners.input();
+  assert.equal(hidden.value, "web_app /var/www/html var-www-html");
+
+  const remove = descendants(row).find(
+    (node) => node.tagName === "BUTTON" && node.textContent === "Remove",
+  );
+  remove.listeners.click();
+  assert.equal(hidden.value, "");
+  assert.equal(rows.children.length, 1, "only the header row remains");
 });

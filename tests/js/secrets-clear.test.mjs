@@ -92,10 +92,177 @@ test("initialized clear empties list and output directly", () => {
   assert.equal(output.textContent, "");
 });
 
-test("sign-out sensitive input list includes password-output", () => {
-  assert.match(
-    authSource,
-    /"rollback-code",\s*"password-output",\s*\];/,
-    "password-output must be scrubbed on sign out",
+test("sign-out sensitive input list includes password-output", async () => {
+  const nodes = new Map();
+  const makeDomNode = (id) => {
+    const classes = new Set();
+    return {
+      id,
+      value: "",
+      textContent: "",
+      className: "",
+      listeners: {},
+      classList: {
+        add(name) {
+          classes.add(name);
+        },
+        remove(name) {
+          classes.delete(name);
+        },
+        toggle(name, force) {
+          const on = force === undefined ? !classes.has(name) : force;
+          if (on) classes.add(name);
+          else classes.delete(name);
+          return on;
+        },
+      },
+      addEventListener(type, handler) {
+        this.listeners[type] = handler;
+      },
+    };
+  };
+  const getNode = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeDomNode(id));
+    return nodes.get(id);
+  };
+  for (const id of [
+    "secret-set-value",
+    "secret-set-key",
+    "secret-set-code",
+    "secret-rotate-key",
+    "secret-rotate-code",
+    "backup-totp",
+    "status-totp",
+    "restore-code",
+    "rollback-code",
+    "password-output",
+  ]) {
+    getNode(id).value = "secret-" + id;
+  }
+  const nonSensitiveIds = [
+    "log-container",
+    "log-pattern",
+    "journal-pattern",
+    "journal-since",
+    "journal-until",
+    "flow",
+  ];
+  for (const id of nonSensitiveIds) getNode(id).value = "keep-" + id;
+  getNode("unlisted-note").value = "keep-me";
+
+  const apiCalls = [];
+  let invalidated = false;
+  let streamsStopped = 0;
+  let secretsCleared = false;
+  let scrubCleared = false;
+  let activityReset = false;
+  const notifications = [];
+  const context = {
+    window: {
+      location: { protocol: "https:" },
+      hlLogsPanel: {
+        stopStream() {
+          streamsStopped += 1;
+        },
+        stopAuto() {
+          streamsStopped += 1;
+        },
+      },
+      hlApplyStream: {
+        stop() {
+          streamsStopped += 1;
+        },
+      },
+      hlSecrets: {
+        clear() {
+          secretsCleared = true;
+        },
+      },
+      hlAuthScrub: {
+        clear() {
+          scrubCleared = true;
+        },
+      },
+      hlAuthActivity() {
+        return {
+          reset() {
+            activityReset = true;
+          },
+          start() {},
+          stop() {},
+          updateExpiry() {},
+        };
+      },
+      hlCore: {
+        api(path, options) {
+          apiCalls.push({ path, options });
+          if (path === "/api/auth/logout")
+            return Promise.resolve({ revoked: true });
+          return Promise.resolve({ authenticated: false });
+        },
+        notify(message, ok) {
+          notifications.push({ message, ok });
+        },
+        validationError(field, message) {
+          return Object.assign(new Error(message), { field });
+        },
+        withBusy(_button, action) {
+          return action();
+        },
+        show() {},
+        invalidateRequests() {
+          invalidated = true;
+        },
+      },
+    },
+    document: {
+      getElementById: getNode,
+      querySelector: () => null,
+    },
+    Date,
+    Promise,
+    Error,
+  };
+  vm.runInNewContext(authSource, context, { filename: authPath });
+
+  const signOut = getNode("auth-signout").listeners.click();
+  assert.equal(typeof signOut, "object");
+  await signOut;
+  for (const id of [
+    "secret-set-value",
+    "secret-set-key",
+    "secret-set-code",
+    "secret-rotate-key",
+    "secret-rotate-code",
+    "backup-totp",
+    "status-totp",
+    "restore-code",
+    "rollback-code",
+    "password-output",
+  ]) {
+    assert.equal(getNode(id).value, "", id + " must be scrubbed on sign out");
+  }
+  for (const id of nonSensitiveIds) {
+    assert.equal(
+      getNode(id).value,
+      "keep-" + id,
+      id + " must retain its value on sign out",
+    );
+  }
+  assert.equal(getNode("unlisted-note").value, "keep-me");
+  assert.equal(invalidated, true);
+  assert.equal(streamsStopped, 3);
+  assert.equal(activityReset, true);
+  assert.equal(secretsCleared, true);
+  assert.equal(scrubCleared, true);
+  assert.ok(
+    apiCalls.some(
+      (call) =>
+        call.path === "/api/auth/logout" && call.options.method === "POST",
+    ),
+  );
+  assert.equal(
+    notifications.at(-1).message,
+    "Signed out. The server-side session was revoked.",
   );
 });

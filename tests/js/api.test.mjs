@@ -131,3 +131,30 @@ test("invalid JSON on a non-2xx response still uses the structured error mapping
   assert.equal(failure.status, 500);
   assert.equal(failure.message, "boom");
 });
+
+test("passive requests send X-Homelab-Passive without leaking the option", async () => {
+  let capturedInit = null;
+  const core = loadApi(async (_path, init) => {
+    capturedInit = init;
+    return makeResponse({ body: "{}" });
+  });
+  await core.api("/api/logs", { passive: true });
+  assert.equal(capturedInit.headers["X-Homelab-Passive"], "1");
+  assert.equal("passive" in capturedInit, false);
+
+  await core.api("/api/logs", { passive: false });
+  assert.equal("X-Homelab-Passive" in capturedInit.headers, false);
+});
+
+test("slid session expiry header updates the session expiry hook", async () => {
+  const seen = [];
+  const core = loadApi(async () =>
+    makeResponse({
+      body: "{}",
+      headers: { "x-homelab-session-expires": "1893456000" },
+    }),
+  );
+  core.updateSessionExpiry = (value) => seen.push(value);
+  await core.api("/api/status");
+  assert.deepEqual(seen, [1893456000]);
+});

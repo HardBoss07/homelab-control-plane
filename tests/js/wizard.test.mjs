@@ -156,11 +156,83 @@ function loadWizard(api) {
 }
 
 test("form copy describes vault and manifest commit only", () => {
-  assert.match(
-    formSource,
-    /Commit the session to write the vault and manifest\./,
-  );
-  assert.doesNotMatch(formSource, /Commit the session to apply it\./);
+  const nodes = new Map();
+  const makeNode = () => {
+    const classes = new Set();
+    return {
+      textContent: "",
+      className: "",
+      children: [],
+      classList: {
+        add(name) {
+          classes.add(name);
+        },
+        remove(name) {
+          classes.delete(name);
+        },
+        toggle(name, forced) {
+          const on = forced === undefined ? !classes.has(name) : forced;
+          if (on) classes.add(name);
+          else classes.delete(name);
+          return on;
+        },
+        contains(name) {
+          return classes.has(name);
+        },
+      },
+      replaceChildren() {
+        this.children = [];
+      },
+      appendChild(child) {
+        this.children.push(child);
+        return child;
+      },
+    };
+  };
+  const getNode = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode());
+    return nodes.get(id);
+  };
+  const printed = [];
+  const hl = {
+    el(tag, className, text) {
+      return {
+        tagName: tag.toUpperCase(),
+        className: className || "",
+        textContent: text || "",
+        classList: { add() {}, remove() {}, toggle() {} },
+      };
+    },
+    print(id, value) {
+      printed.push({ id, value });
+      getNode(id).textContent =
+        typeof value === "string" ? value : JSON.stringify(value);
+    },
+  };
+  const context = {
+    window: {
+      hlWizardData: { FIELDS: {} },
+      hlWizardFormFields: { hasCustomFields: () => false },
+      hlWizardSpecial: { renderers: {}, prefillBackupHook() {} },
+      hlWizardSource: { attach() {} },
+    },
+    document: { getElementById: getNode },
+  };
+  vm.runInNewContext(formSource, context, { filename: formPath });
+  context.window.hlWizardForm(hl);
+  context.window.hlWizardApi.render({
+    complete: true,
+    step: null,
+    details: {},
+  });
+
+  const expected =
+    "Every step is complete. Commit the session to write the vault and manifest.";
+  assert.equal(printed.at(-1).id, "wizard-output");
+  assert.equal(printed.at(-1).value, expected);
+  assert.ok(!printed.at(-1).value.includes("apply it"));
+  const fields = getNode("wizard-fields");
+  assert.equal(fields.children.at(-1).textContent, expected);
 });
 
 test("commit renders warnings, preserves output, and resets debug panels", async () => {
@@ -385,4 +457,48 @@ test("isRejectedTotp keys off the invalid_totp code, not the message text", () =
     }),
     false,
   );
+});
+
+test("needs_cloudflare step result announces live credential verification", async () => {
+  const wizard = loadWizard(async () => ({
+    session_id: "wiz-cf",
+    step: "cloudflare-setup",
+    needs_cloudflare: true,
+    details: {},
+  }));
+  wizard.state.sessionId = "wiz-cf";
+  wizard.state.currentStep = "cloudflare-setup";
+  wizard.getNode("wizard-form").listeners.submit({ preventDefault() {} });
+  for (let index = 0; index < 8; index += 1) await Promise.resolve();
+  const notice = wizard.output.notify.at(-1);
+  assert.equal(
+    notice.message,
+    "Cloudflare credentials are required and will be verified live.",
+  );
+  assert.equal(notice.ok, false);
+  assert.equal(wizard.renders.length, 1);
+});
+
+test("clean commit prints only the vault and manifest confirmation", async () => {
+  const wizard = loadWizard(async () => ({
+    session_id: "wiz-clean",
+    committed: true,
+    warnings: [],
+  }));
+  wizard.state.sessionId = "wiz-clean";
+  wizard.state.currentStep = null;
+  const outputNode = wizard.getNode("wizard-output");
+
+  const completion = wizard.getNode("commit-wizard").listeners.click();
+  while (!wizard.refreshStarted) await Promise.resolve();
+  wizard.resolveRefresh();
+  await completion;
+
+  const text = outputNode.textContent;
+  assert.equal(text, "Vault and manifest committed for session wiz-clean.");
+  assert.ok(!text.includes("Commit completed with"));
+  assert.ok(!text.includes("Session committed."));
+  const last = wizard.output.notify.at(-1);
+  assert.equal(last.message, "Session committed.");
+  assert.equal(last.ok, true);
 });

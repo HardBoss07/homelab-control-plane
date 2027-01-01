@@ -50,11 +50,27 @@ function loadFields(presetServices) {
 }
 
 test("form visibility toggles on currentStep presence only", () => {
-  assert.match(
-    source,
-    /form\.classList\.toggle\("hidden", !state\.currentStep\)/,
+  const { context, state, form } = mountWizardForm();
+  const render = context.window.hlWizardApi.render;
+
+  render({
+    step: "service-selection",
+    details: { discovered: { services: [] } },
+  });
+  assert.equal(state.currentStep, "service-selection");
+  assert.equal(form.classList.contains("hidden"), false);
+
+  render({ step: null, details: {} });
+  assert.equal(state.currentStep, null);
+  assert.equal(form.classList.contains("hidden"), true);
+
+  render({ step: "step-without-specs", details: {} });
+  assert.equal(state.currentStep, "step-without-specs");
+  assert.equal(
+    form.classList.contains("hidden"),
+    false,
+    "a non-null currentStep with no field specs must still show the form",
   );
-  assert.doesNotMatch(source, /specs\.length > 0/);
 });
 
 test("service checkboxes restore selectedServices before preset defaults", () => {
@@ -84,10 +100,18 @@ test("service checkboxes restore selectedServices before preset defaults", () =>
 });
 
 test("password inputs set autocomplete new-password", () => {
-  assert.match(
-    source,
-    /if \(input\.type === "password"\) input\.autocomplete = "new-password";/,
-  );
+  const { context, fields } = mountWizardForm();
+  context.window.hlWizardApi.render({
+    step: "admin-credentials",
+    details: {},
+  });
+  const password = fields.querySelector('[data-name="restic_password"]');
+  assert.equal(password.type, "password");
+  assert.equal(password.autocomplete, "new-password");
+  assert.equal(password.id, "wizard-field-restic_password");
+  const text = fields.querySelector('[data-name="restic_repository"]');
+  assert.equal(text.type, "text");
+  assert.equal(text.autocomplete, undefined);
 });
 
 test("field labels link to their control via htmlFor and deterministic id", () => {
@@ -112,10 +136,37 @@ test("field labels link to their control via htmlFor and deterministic id", () =
   assert.equal(select.id, "wizard-field-exposure");
   assert.equal(selectWrapper.children[0].htmlFor, select.id);
 
-  // form.js wires the same deterministic ids into its own controls.
-  assert.match(source, /input\.id = helpers\.fieldId\(spec\.name\);/);
-  assert.match(source, /box\.id = controlId;/);
-  assert.match(source, /helpers\.appendLabel\(wrapper, spec, hl, controlId\);/);
+  // form.js wires the same deterministic ids into its own rendered controls.
+  const mounted = mountWizardForm();
+  mounted.context.window.hlWizardApi.render({
+    step: "admin-credentials",
+    details: {},
+  });
+  const checkbox = mounted.fields.querySelector(
+    '[data-name="web_api_token_saved"]',
+  );
+  assert.equal(checkbox.tagName, "INPUT");
+  assert.equal(checkbox.id, "wizard-field-web_api_token_saved");
+  assert.equal(
+    checkbox.parent.children[0].htmlFor,
+    "wizard-field-web_api_token_saved",
+  );
+  const repository = mounted.fields.querySelector(
+    '[data-name="restic_repository"]',
+  );
+  assert.equal(repository.id, "wizard-field-restic_repository");
+  assert.equal(
+    repository.parent.children[0].htmlFor,
+    "wizard-field-restic_repository",
+  );
+  const password = mounted.fields.querySelector(
+    '[data-name="restic_password"]',
+  );
+  assert.equal(password.id, "wizard-field-restic_password");
+  assert.equal(
+    password.parent.parent.children[0].htmlFor,
+    "wizard-field-restic_password",
+  );
 });
 
 test("service check group renders a fieldset with legend and aria-required", () => {
@@ -224,7 +275,7 @@ function makeFormNode(tag, className = "", text = "") {
   return node;
 }
 
-function renderServiceSelection({ presetName, discovered }) {
+function mountWizardForm(options = {}) {
   const byId = {};
   const form = makeFormNode("div", "wizard-form");
   const fields = makeFormNode("div", "wizard-fields");
@@ -245,9 +296,15 @@ function renderServiceSelection({ presetName, discovered }) {
   };
   const context = {
     window: {
-      hlWizardSpecial: { renderers: {}, prefillBackupHook() {} },
-      hlWizardSource: { presetEntry: () => null, attach() {} },
-      hlWizardFieldControls: {
+      hlWizardSpecial: options.hlWizardSpecial || {
+        renderers: {},
+        prefillBackupHook() {},
+      },
+      hlWizardSource: options.hlWizardSource || {
+        presetEntry: () => null,
+        attach() {},
+      },
+      hlWizardFieldControls: options.hlWizardFieldControls || {
         attachPasswordControls: () => makeFormNode("div", "password-controls"),
       },
     },
@@ -267,8 +324,13 @@ function renderServiceSelection({ presetName, discovered }) {
     vm.runInNewContext(sourceText, context, { filename: "wizard.js" });
   }
   const state = context.window.hlWizardState;
-  state.presetName = presetName;
   context.window.hlWizardForm(hl);
+  return { context, state, form, fields, byId };
+}
+
+function renderServiceSelection({ presetName, discovered }) {
+  const { context, state, fields } = mountWizardForm();
+  state.presetName = presetName;
   context.window.hlWizardApi.render({
     step: "service-selection",
     details: { discovered },
@@ -313,4 +375,49 @@ test("non-preset stacks keep the port field editable", () => {
   });
   assert.equal(input.value, "3000");
   assert.equal(input.readOnly, false);
+});
+
+test("backup-hook render invokes prefill after building the hook field", () => {
+  let sawHookField = false;
+  const { context, fields } = mountWizardForm({
+    hlWizardSpecial: {
+      renderers: {},
+      prefillBackupHook(container) {
+        const input = container.querySelector('[data-name="hook"]');
+        sawHookField = Boolean(input);
+        if (input) input.value = "pg_dump -U app app";
+      },
+    },
+  });
+  context.window.hlWizardApi.render({ step: "backup-hook", details: {} });
+  assert.equal(sawHookField, true);
+  assert.equal(
+    fields.querySelector('[data-name="hook"]').value,
+    "pg_dump -U app app",
+  );
+});
+
+test("form attaches password controls to rendered password fields", () => {
+  const attached = [];
+  const { context, fields } = mountWizardForm({
+    hlWizardFieldControls: {
+      attachPasswordControls(input, hl) {
+        attached.push({ input, hl });
+        const controls = makeFormNode("div", "password-controls");
+        controls.appendChild(makeFormNode("button", "", "Show"));
+        return controls;
+      },
+    },
+  });
+  context.window.hlWizardApi.render({
+    step: "admin-credentials",
+    details: {},
+  });
+  const password = fields.querySelector('[data-name="restic_password"]');
+  assert.equal(attached.length, 1);
+  assert.equal(attached[0].input, password);
+  assert.equal(attached[0].input.type, "password");
+  const row = fields.querySelector('[data-name="restic_password"]').parent;
+  assert.equal(row.className, "password-input-row");
+  assert.equal(row.children[1].className, "password-controls");
 });

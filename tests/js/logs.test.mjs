@@ -112,6 +112,7 @@ function loadLogs(fetchImpl, parseErrorBody) {
   context.window.hlLogs(hl);
   return {
     click: () => getNode("stream-logs").listeners.click(),
+    panel,
     notifiedErrors,
     notifications,
   };
@@ -181,6 +182,30 @@ test("non-2xx stream responses fall back to hl.parseErrorBody", async () => {
   assert.equal(error.title, null);
 });
 
+test("stream failure falls back to status text when body parsing yields nothing", async () => {
+  const response = {
+    type: "basic",
+    ok: false,
+    status: 503,
+    statusText: "Service Unavailable",
+    text: async () => "not json",
+  };
+  const logs = loadLogs(
+    async () => response,
+    () => null,
+  );
+  await logs.click();
+  assert.equal(logs.notifiedErrors.length, 1);
+  const error = logs.notifiedErrors[0];
+  assert.equal(error.message, "503 Service Unavailable");
+  assert.equal(error.code, null);
+  assert.equal(error.field, null);
+  assert.equal(error.title, null);
+  assert.equal(error.detail, null);
+  assert.equal(error.remediation, null);
+  assert.equal(error.status, 503);
+});
+
 test("snapshot line formatting includes container when present", async () => {
   const nodes = new Map();
   const getNode = (id) => {
@@ -197,6 +222,7 @@ test("snapshot line formatting includes container when present", async () => {
   }
   let refresher = null;
   let pending = null;
+  const apiOptions = [];
   const hl = {
     wireQuickRanges() {},
     registerRefresher(view, fn) {
@@ -209,19 +235,29 @@ test("snapshot line formatting includes container when present", async () => {
       pending = action();
       return pending;
     },
-    api: async () => ({
-      lines: [
-        {
-          timestamp: "2026-01-01T00:00:00Z",
-          stack: "web_app",
-          container: "web_app-web-1",
-          severity: "INFO",
-          message: "hello",
-        },
-      ],
-      stacks: ["web_app"],
-      truncated: false,
-    }),
+    api: async (_url, options) => {
+      apiOptions.push(options);
+      return {
+        lines: [
+          {
+            timestamp: "2026-01-01T00:00:00Z",
+            stack: "web_app",
+            container: "web_app-web-1",
+            severity: "INFO",
+            message: "hello",
+          },
+          {
+            timestamp: "2026-01-01T00:00:01Z",
+            stack: "web_app",
+            container: "",
+            severity: "WARN",
+            message: "no container",
+          },
+        ],
+        stacks: ["web_app"],
+        truncated: false,
+      };
+    },
     notify() {},
   };
   const context = {
@@ -250,8 +286,10 @@ test("snapshot line formatting includes container when present", async () => {
   await pending;
   assert.equal(
     getNode("logs-output").textContent,
-    "2026-01-01T00:00:00Z web_app web_app-web-1 INFO hello",
+    "2026-01-01T00:00:00Z web_app web_app-web-1 INFO hello\n" +
+      "2026-01-01T00:00:01Z web_app WARN no container",
   );
+  assert.equal(apiOptions.at(-1).passive, true);
 });
 
 // F-37: loadSnapshot() is private, so the refresher hook (which returns
@@ -263,6 +301,7 @@ test("loadSnapshot returns the hl.withBusy promise", async () => {
     return nodes.get(id);
   };
   let refresher = null;
+  let busyButton = null;
   const busyPromise = Promise.resolve();
   const hl = {
     wireQuickRanges() {},
@@ -272,7 +311,8 @@ test("loadSnapshot returns the hl.withBusy promise", async () => {
     },
     isAuthenticated: () => true,
     datetimeLocalToIso: () => null,
-    withBusy(_button, _action) {
+    withBusy(button, _action) {
+      busyButton = button;
       return busyPromise;
     },
     api: async () => ({ lines: [], stacks: [], truncated: false }),
@@ -303,6 +343,41 @@ test("loadSnapshot returns the hl.withBusy promise", async () => {
   const result = refresher();
   assert.ok(result instanceof Promise);
   assert.equal(result, busyPromise);
+  assert.equal(busyButton, getNode("load-logs"));
   await result;
-  assert.match(panelSource, /return hl\.withBusy\(snapshotButton/);
+});
+
+test("completed log stream releases its controller before the next stream", async () => {
+  const signals = [];
+  const doneResponse = () => ({
+    type: "basic",
+    ok: true,
+    status: 200,
+    body: {
+      getReader() {
+        return {
+          async read() {
+            return { done: true };
+          },
+          async cancel() {},
+        };
+      },
+    },
+  });
+  const logs = loadLogs(
+    async (_url, options) => {
+      signals.push(options.signal);
+      return doneResponse();
+    },
+    () => null,
+  );
+  await logs.click();
+  assert.equal(signals.length, 1);
+  await logs.click();
+  assert.equal(signals.length, 2);
+  assert.equal(
+    signals[0].aborted,
+    false,
+    "the completed stream controller must not be treated as active",
+  );
 });
