@@ -11,14 +11,42 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  verify:
-    name: cargo xtask ci (verify)
+  static-js:
+    name: static JS and shell checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.13.1'
+
+      - name: Check JavaScript syntax
+        run: |
+          find . -name node_modules -prune -o -name target -prune -o \
+            \( -name '*.js' -o -name '*.mjs' \) -type f -print | sort | while IFS= read -r file; do
+            node --check "$file"
+          done
+
+      - name: Run JavaScript tests
+        run: node --test tests/js/*.test.mjs
+
+      - name: Check shell script syntax
+        run: bash -n scripts/*.sh
+
+  verify-offline:
+    name: cargo xtask ci-offline (verify)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -33,36 +61,18 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # Without cargo-deny, xtask fails when --require-deny is passed.
       - name: Install cargo-deny
         uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
-          tool: cargo-deny@0.22.2
+          tool: cargo-deny@0.22.3
 
       - name: Fetch locked dependencies
         run: cargo fetch --locked
 
-      - name: Run full workspace CI (excluding live registry tests)
-        run: cargo xtask ci --require-deny --skip-online
+      - name: Run offline workspace CI
+        run: cargo xtask ci-offline --skip-js --require-deny
 
-  online:
-    name: cargo xtask ci-online
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Fetch locked dependencies
-        run: cargo fetch --locked
-
-      - name: Run live read-only registry resolution checks
-        run: cargo xtask ci-online --retries 3
+      # The release build runs on pull requests and main pushes, matching the
+      # previous verify job behavior.
+      - name: Build workspace release artifacts
+        run: cargo xtask release

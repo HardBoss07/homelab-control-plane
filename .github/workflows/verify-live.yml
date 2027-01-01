@@ -1,0 +1,26 @@
+name: Verify Live
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-live-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  live-e2e:
+    name: cargo xtask verify-live
+    runs-on: [self-hosted, linux]
+    environment: live-verify
+    timeout-minutes: 120
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run live post-deploy verification
+        run: cargo xtask verify-live

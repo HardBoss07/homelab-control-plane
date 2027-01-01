@@ -1,0 +1,45 @@
+name: Online
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/tests/image_pinning.rs
+      - tests/tests/image_pinning/**
+      - crates/hl-inspect/src/pinning.rs
+      - crates/hl-inspect/src/pinning/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: online-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  registry-probes:
+    name: cargo xtask ci-online
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+
+      - name: Run live read-only registry resolution checks
+        run: cargo xtask ci-online --retries 3
