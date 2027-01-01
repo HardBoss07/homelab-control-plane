@@ -1,7 +1,10 @@
 mod arch_lint;
+mod ci;
+mod deny;
+mod error;
+mod js;
 mod runner;
-
-use std::path::Path;
+mod tiers;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -17,7 +20,7 @@ struct Cli {
 enum Task {
     /// Enforce architectural modularity and centralized testing rules.
     Arch,
-    /// Run the dependency advisory, license, and source policy check.
+    /// Run the full dependency advisory, license, and source check.
     Deny {
         /// Run with Cargo networking disabled.
         #[arg(long)]
@@ -26,6 +29,10 @@ enum Task {
         #[arg(long)]
         require: bool,
     },
+    /// Run bans, licenses, and sources checks strictly offline.
+    DenyPolicy,
+    /// Run only the network-dependent RustSec advisory check.
+    DenyAdvisories,
     /// Format code and normalize repository line endings.
     Fmt {
         /// Check formatting without modifying files.
@@ -34,12 +41,27 @@ enum Task {
     },
     /// Check shell script syntax under scripts/ with bash -n.
     Scripts,
-    /// Run the centralized integration test suite (`homelab-tests`).
+    /// Run node --check on every .js and .mjs file.
+    JsCheck,
+    /// Run node --test on tests/js/*.test.mjs.
+    JsTest,
+    /// Run JS syntax checks followed by JS tests.
+    Js,
+    /// Run Clippy across all workspace targets with warnings denied.
+    Clippy,
+    /// Build all workspace targets in release mode.
+    Release,
+    /// Run the centralized integration test suite (homelab-tests).
     Test {
         /// Optional test name filter passed to cargo test.
         filter: Option<String>,
     },
-    /// Run all CI checks once: arch, deny, fmt, scripts, clippy, tests, release, and online.
+    /// Run one integration test tier: fast, workflow, or all.
+    TestTier {
+        /// Tier name: fast, workflow, or all.
+        tier: String,
+    },
+    /// Run all CI checks once, offline gates before network gates.
     Ci {
         /// Fail if cargo-deny is not installed instead of skipping.
         #[arg(long)]
@@ -53,9 +75,19 @@ enum Task {
         /// Number of attempts for the online registry check.
         #[arg(long, default_value_t = 1)]
         retries: u64,
+        /// Run every requested gate and print a pass/fail summary.
+        #[arg(long)]
+        continue_on_error: bool,
     },
     /// Run the offline CI gate with Cargo networking disabled.
-    CiOffline,
+    CiOffline {
+        /// Skip JS syntax and test checks (used by parallel static-js jobs).
+        #[arg(long)]
+        skip_js: bool,
+        /// Fail if cargo-deny is not installed instead of skipping.
+        #[arg(long)]
+        require_deny: bool,
+    },
     /// Run live read-only registry resolution tests against GHCR and Docker Hub.
     CiOnline {
         /// Number of attempts before failing.
@@ -70,14 +102,6 @@ enum Task {
     },
 }
 
-struct CiOptions {
-    offline: bool,
-    require_deny: bool,
-    include_release: bool,
-    include_online: bool,
-    online_retries: u64,
-}
-
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let root = runner::workspace_root()?;
@@ -85,6 +109,8 @@ fn main() -> Result<()> {
     match cli.command {
         Task::Arch => arch_lint::verify_architecture(&root)?,
         Task::Deny { offline, require } => runner::check_dependencies(&root, offline, require)?,
+        Task::DenyPolicy => deny::check_policy(&root, true)?,
+        Task::DenyAdvisories => deny::check_advisories(&root, true)?,
         Task::Fmt { check } => {
             if check {
                 runner::check_fmt(&root, false)?;
@@ -93,6 +119,11 @@ fn main() -> Result<()> {
             }
         }
         Task::Scripts => runner::check_scripts(&root)?,
+        Task::JsCheck => js::check_js(&root)?,
+        Task::JsTest => js::test_js(&root)?,
+        Task::Js => js::run_js(&root)?,
+        Task::Clippy => runner::run_clippy(&root, false)?,
+        Task::Release => runner::run_release_build(&root, false)?,
         Task::Test { filter } => {
             let mut args = vec!["test", "-p", "homelab-tests"];
             if let Some(ref pat) = filter {
@@ -100,52 +131,32 @@ fn main() -> Result<()> {
             }
             runner::run_cmd(&root, "cargo", &args)?;
         }
+        Task::TestTier { tier } => tiers::test_tier(&root, &tier)?,
         Task::Ci {
             require_deny,
             skip_online,
             skip_release,
             retries,
-        } => run_ci(
+            continue_on_error,
+        } => ci::run_ci(
             &root,
-            CiOptions {
-                offline: false,
+            ci::CiOptions {
                 require_deny,
                 include_release: !skip_release,
                 include_online: !skip_online,
                 online_retries: retries,
+                continue_on_error,
             },
         )?,
-        Task::CiOffline => run_ci(
-            &root,
-            CiOptions {
-                offline: true,
-                require_deny: false,
-                include_release: false,
-                include_online: false,
-                online_retries: 1,
-            },
-        )?,
+        Task::CiOffline {
+            skip_js,
+            require_deny,
+        } => ci::run_ci_offline(&root, skip_js, require_deny)?,
         Task::CiOnline { retries } => runner::run_online_checks(&root, retries)?,
         Task::VerifyLive { args } => {
             runner::run_script(&root, "scripts/verify-live.sh", &args)?;
         }
     }
 
-    Ok(())
-}
-
-fn run_ci(root: &Path, options: CiOptions) -> Result<()> {
-    arch_lint::verify_architecture(root)?;
-    runner::check_dependencies(root, options.offline, options.require_deny)?;
-    runner::check_fmt(root, options.offline)?;
-    runner::check_scripts(root)?;
-    runner::run_clippy(root, options.offline)?;
-    runner::run_workspace_tests(root, options.offline)?;
-    if options.include_release {
-        runner::run_release_build(root, options.offline)?;
-    }
-    if options.include_online {
-        runner::run_online_checks(root, options.online_retries)?;
-    }
     Ok(())
 }
