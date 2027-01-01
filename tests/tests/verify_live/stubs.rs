@@ -84,7 +84,7 @@ pub fn write_stubs(directory: &Path) -> Result<()> {
     write_stub(
         directory,
         "stat",
-        "#!/usr/bin/env bash\ncase \"${*: -1}\" in\n  */letsencrypt) printf '755\\n' ;;\n  *) printf '600 homelab:homelab\\n' ;;\nesac\n",
+        "#!/usr/bin/env bash\ntarget=\"${*: -1}\"\nif [ -e \"$target\" ]; then command -p stat -c '%a %U:%G' \"$target\"; exit $?; fi\ncase \"$target\" in\n  */letsencrypt) printf '755\\n' ;;\n  */env) printf '700 homelab:homelab\\n' ;;\n  *) printf '600 homelab:homelab\\n' ;;\nesac\n",
     )?;
     write_stub(
         directory,

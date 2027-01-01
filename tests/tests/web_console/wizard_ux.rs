@@ -1,6 +1,4 @@
-//! Onboarding wizard UX checks: inline password Show/Hide and Copy controls
-//! plus the structured volume mapping editor parsing and serialization.
-
+//! Onboarding wizard UX checks: password controls and volume editor.
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -108,14 +106,15 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
     for marker in [
         "const COLUMNS = [\"service\", \"container_path\", \"host_subpath\", \"uid\", \"gid\"];",
         "line.split(/\\s+/)",
-        "(existing && existing.value) ||",
-        "spec.placeholder ||",
-        "const initial = parse(initialText);",
+        "(existing && existing.value) || spec.value || \"\";",
+        "const initial = initialText ? parse(initialText) : presetRows(state);",
+        "preset.persistent_paths",
         "state.selectedServices || []",
-        "COLUMNS.map((column) => values[column])",
-        ".filter(Boolean)",
-        ".join(\" \")",
+        "function rowIsPopulated(values)",
+        "if (values.gid && !values.uid) return \"\";",
+        "ordered.join(\" \")",
         ".join(\"\\n\")",
+        "function validate(container, hl)",
         "hl.el(\"button\", \"secondary\", \"Add mapping\")",
         "hl.el(\"button\", \"secondary\", \"Remove\")",
         "row.remove();",
@@ -125,10 +124,18 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
         "window.hlWizardVolumes = {",
         "serialize: serialize,",
         "sync: sync,",
+        "validate: validate,",
     ] {
         assert!(volumes.contains(marker), "volume editor missing {marker}");
     }
-
+    assert!(
+        !volumes.contains("spec.placeholder ||"),
+        "volume editor must not promote placeholder text into rows"
+    );
+    assert!(
+        !volumes.contains("COLUMNS.map((column) => values[column])"),
+        "volume editor must not compact positional volume columns"
+    );
     let special = normalize(&asset(&app, "/js/wizard/special.js").await?);
     for marker in [
         "function renderVolumeMapping(fields)",
@@ -140,12 +147,12 @@ async fn volume_editor_parses_edits_and_serializes_rows() -> Result<()> {
             "/js/wizard/special.js missing {marker}"
         );
     }
-
     let collect = normalize(&asset(&app, "/js/wizard/collect.js").await?);
     for marker in [
         "const VOLUME_SPEC_PARTS = 3;",
         "parts.length !== VOLUME_SPEC_PARTS",
         "window.hlWizardVolumes.sync(fields)",
+        "window.hlWizardVolumes.validate(fields, hl)",
         "state.selectedServices = body.services.slice();",
     ] {
         assert!(
@@ -239,4 +246,42 @@ required = true
         ]
     );
     Ok(())
+}
+
+#[test]
+fn wizard_assets_reflect_commit_warning_reset_and_back_fixes() {
+    let form = include_str!("../../../crates/hl-web/src/ui/js/wizard/form.js");
+    assert!(
+        form.contains("Commit the session to write the vault and manifest."),
+        "form copy must describe vault and manifest commit only"
+    );
+    assert!(
+        !form.contains("Commit the session to apply it."),
+        "form copy must not claim deployment"
+    );
+    let session = include_str!("../../../crates/hl-web/src/ui/js/wizard/session.js");
+    for marker in [
+        "await refreshPending();",
+        "Commit completed with ",
+        "Vault and manifest committed for session ",
+        "if (debug) debug.classList.add(\"hidden\");",
+        "if (debugJson) debugJson.textContent = \"\";",
+    ] {
+        assert!(session.contains(marker), "session.js missing {marker}");
+    }
+    assert!(
+        !session.contains("Session committed.\", true"),
+        "commit must not unconditionally report a clean success"
+    );
+    let step_back = session
+        .split("async function stepBack()")
+        .nth(1)
+        .and_then(|rest| rest.split("async function postStep").next())
+        .unwrap_or("");
+    let clear_at = step_back.find("clearStepErrors();");
+    let request_at = step_back.find("hl.api(");
+    assert!(
+        matches!((clear_at, request_at), (Some(clear), Some(request)) if clear < request),
+        "stepBack must clear stale step errors before sending the request"
+    );
 }

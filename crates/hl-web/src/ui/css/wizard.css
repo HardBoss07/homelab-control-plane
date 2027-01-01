@@ -59,6 +59,21 @@
   align-items: center;
 }
 
+/* The service check group is a fieldset for assistive tech; reset the
+   browser chrome so it renders like the plain rows it replaced. */
+.checks {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.checks > legend {
+  font-size: 12px;
+  color: var(--ds-text-secondary);
+  margin: 0 0 4px;
+}
+
 .volume-editor {
   border: 0;
   padding: 0;

@@ -82,9 +82,10 @@ pre,
   overflow-wrap: normal;
 }
 
-.wrap-anywhere,
-#view-stacks .data-table td:nth-child(3),
-#presets-table .data-table td:nth-child(2) {
+/* Long image references (digests, registry URLs) wrap instead of
+   overflowing. stacks.js tags the image cells with this class; the
+   .data-table td prefix outranks the cell default above. */
+.data-table td.wrap-anywhere {
   overflow-wrap: anywhere;
 }
 

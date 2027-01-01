@@ -20,15 +20,39 @@
     input.inputMode = "numeric";
   }
 
+  // Header names are case-insensitive in fetch, so a caller that supplies
+  // "content-type" or "CONTENT-TYPE" must not be overwritten by the
+  // default JSON header.
+  function hasContentTypeHeader(headers) {
+    const target = HEADER_CONTENT_TYPE.toLowerCase();
+    return Object.keys(headers || {}).some(
+      (name) =>
+        name.toLowerCase() === target &&
+        (typeof headers[name] === "string"
+          ? headers[name].trim().length > 0
+          : Boolean(headers[name])),
+    );
+  }
+
   function buildInit(options) {
+    const source = options || {};
     const init = Object.assign(
       { credentials: "same-origin", headers: {}, redirect: "manual" },
-      options || {},
+      source,
     );
+    // Shallow copy caller-supplied headers so the caller's object is
+    // never mutated when defaults are added below.
+    if (init.headers === source.headers) {
+      init.headers = Object.assign({}, init.headers);
+    }
     if (init.redirect === undefined) init.redirect = "manual";
     if (init.passive === true) init.headers[HEADER_PASSIVE] = "1";
     delete init.passive;
-    if (init.body && !init.headers[HEADER_CONTENT_TYPE]) {
+    if (init.body && !hasContentTypeHeader(init.headers)) {
+      const target = HEADER_CONTENT_TYPE.toLowerCase();
+      for (const name of Object.keys(init.headers)) {
+        if (name.toLowerCase() === target) delete init.headers[name];
+      }
       init.headers[HEADER_CONTENT_TYPE] = JSON_CONTENT_TYPE;
     }
     return init;
@@ -46,11 +70,27 @@
     }
   }
 
-  function parseResponseBody(text) {
+  // A 2xx body that is not valid JSON is a server-side defect, so it
+  // surfaces as a structured failure instead of being silently swallowed
+  // as an empty object. Empty bodies remain valid (they parse as {}).
+  function parseResponseBody(response, text) {
+    if (!text) return {};
     try {
-      return text ? JSON.parse(text) : {};
+      return JSON.parse(text);
     } catch (error) {
-      return {};
+      const failure = new Error(
+        "The server returned a response body that is not valid JSON.",
+      );
+      failure.code = "invalid_json_response";
+      failure.title = "Invalid JSON response";
+      failure.detail =
+        "The HTTP " +
+        response.status +
+        " response body could not be parsed as JSON.";
+      failure.remediation =
+        "Reload the page and retry. If the error persists, check the service logs.";
+      failure.status = response.status;
+      throw failure;
     }
   }
 
@@ -85,7 +125,19 @@
     if (response.type === "opaqueredirect") throw cloudflareAccessError();
     updateSlidExpiry(response);
     const text = await response.text();
-    const data = parseResponseBody(text);
+    let data;
+    try {
+      data = parseResponseBody(response, text);
+    } catch (parseFailure) {
+      // Invalid JSON on a non-2xx response still flows through the
+      // structured error mapping below, which falls back to the raw
+      // body text. Invalid JSON on a 2xx response is surfaced.
+      if (!response.ok) {
+        data = {};
+      } else {
+        throw parseFailure;
+      }
+    }
     if (!response.ok) throw responseFailure(response, data, text);
     return data;
   }

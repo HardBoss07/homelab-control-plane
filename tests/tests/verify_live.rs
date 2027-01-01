@@ -162,3 +162,48 @@ fn stubbed_run_writes_redacted_log_and_debrief() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn live_env_check_rejects_stale_plaintext_and_wrong_mode() -> Result<()> {
+    if !bash_available() || python_program().is_none() {
+        return Ok(());
+    }
+    let stale_temp = tempfile::TempDir::new()?;
+    let (status, output) = support::run_live_fixture_with_env(stale_temp.path(), |env_dir| {
+        let stack_dir = env_dir.join("web_app");
+        std::fs::create_dir_all(&stack_dir)?;
+        let env_file = stack_dir.join("web_app.env");
+        std::fs::write(&env_file, "JWT_SECRET=leftover\n")?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&env_file, std::fs::Permissions::from_mode(0o600))?;
+        Ok(())
+    })?;
+    assert!(
+        !status.success(),
+        "a stale plaintext .env file must fail verification:\n{output}"
+    );
+    assert!(
+        output.contains("[L1-ENV-web_app]") && output.contains("stale plaintext .env file"),
+        "missing stale env failure:\n{output}"
+    );
+    assert!(
+        !output.contains("JWT_SECRET=leftover"),
+        "verification must not print secret file contents"
+    );
+
+    let mode_temp = tempfile::TempDir::new()?;
+    let (status, output) = support::run_live_fixture_with_env(mode_temp.path(), |env_dir| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(env_dir, std::fs::Permissions::from_mode(0o755))?;
+        Ok(())
+    })?;
+    assert!(
+        !status.success(),
+        "an env directory not in mode 0700 must fail verification:\n{output}"
+    );
+    assert!(
+        output.contains("[L1-ENV-DIR]") && output.contains("expected 700"),
+        "missing env directory mode failure:\n{output}"
+    );
+    Ok(())
+}

@@ -23,12 +23,10 @@
   }
 
   function formatLogLine(line) {
-    return [
-      line.timestamp || EMPTY_CELL,
-      line.stack,
-      line.severity,
-      line.message,
-    ].join(" ");
+    const parts = [line.timestamp || EMPTY_CELL, line.stack];
+    if (line.container) parts.push(line.container);
+    parts.push(line.severity, line.message);
+    return parts.join(" ");
   }
 
   function createRetryButton(resultLine) {
@@ -211,7 +209,7 @@
         if (!window.hlCore.isAuthenticated()) return;
         const seq = ++snapshotSeq;
         if (!validatePattern()) return;
-        hl.withBusy(snapshotButton, async () => {
+        return hl.withBusy(snapshotButton, async () => {
           let value;
           try {
             value = await hl.api("/api/logs?" + logQuery(hl, elements), {

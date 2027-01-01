@@ -5,15 +5,15 @@ use std::path::Path;
 use hl_log::LogEntry;
 use serde_json::{Value, json};
 
-/// Lists stack names that own a runtime `.log` file, sorted by name.
-/// A missing or unreadable directory yields an empty list.
-pub(super) fn list_logs(directory: &Path) -> Vec<String> {
-    let Ok(read) = std::fs::read_dir(directory) else {
-        return Vec::new();
-    };
-    let mut stacks: Vec<String> = read
-        .flatten()
-        .filter_map(|entry| {
+/// Lists stack names for the console log inventory, sorted and deduplicated.
+/// The result contains every stack configured in the manifest plus every
+/// stack that already owns a runtime `.log` file, so a newly configured
+/// stack stays visible in the dropdown before its first log line exists.
+/// A missing or unreadable directory still yields the configured stacks.
+pub(super) fn list_logs(directory: &Path, configured: &[String]) -> Vec<String> {
+    let mut stacks: Vec<String> = configured.to_vec();
+    if let Ok(read) = std::fs::read_dir(directory) {
+        stacks.extend(read.flatten().filter_map(|entry| {
             let path = entry.path();
             (path.extension().and_then(|ext| ext.to_str()) == Some("log"))
                 .then(|| {
@@ -22,9 +22,10 @@ pub(super) fn list_logs(directory: &Path) -> Vec<String> {
                         .map(str::to_owned)
                 })
                 .flatten()
-        })
-        .collect();
+        }));
+    }
     stacks.sort();
+    stacks.dedup();
     stacks
 }
 

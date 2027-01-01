@@ -167,13 +167,12 @@ async fn stream_drains_burst_larger_than_one_tick_cap_in_order() -> Result<()> {
 async fn stream_keeps_invalid_byte_and_split_utf8_boundary() -> Result<()> {
     let env = TestEnv::new()?;
     let path = log_path(&env)?;
-    // 0xFF sits at offset 100; the accented character starts at 65635 so its
-    // bytes straddle the boundary an early split at 0xFF would land on.
-    let mut line = vec![b'a'; 65_632];
+    // 0xFF sits at offset 100. The read cap at 65_536 splits the accented
+    // character immediately before "boundary-end"; its trailing bytes stay
+    // inside the 64 KiB line retention window.
+    let mut line = vec![b'a'; 65_533];
     line[100] = 0xFF;
-    line.extend_from_slice("caf\u{00e9}boundary-end".as_bytes());
-    line.extend(std::iter::repeat_n(b'z', 200 * 1024 - line.len()));
-    line.push(b'\n');
+    line.extend_from_slice("caf\u{00e9}boundary-end\n".as_bytes());
     std::fs::write(&path, &line)?;
     let mut stream = open_stream(&env, "level=INFO").await?;
     let mut seen = Vec::new();

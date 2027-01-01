@@ -52,6 +52,8 @@
     const meta = SOURCE_META[type] || SOURCE_META.git;
     const input = hl.el("input");
     input.type = "text";
+    // Keep the field label's htmlFor target when the control swaps.
+    input.id = window.hlWizardFormFields.fieldId("location");
     input.dataset.name = "location";
     if (meta.placeholder) input.placeholder = meta.placeholder;
     current.replaceWith(input);
@@ -65,6 +67,7 @@
       .then((presets) => {
         if (!fields.contains(node)) return;
         const select = hl.el("select");
+        select.id = window.hlWizardFormFields.fieldId("location");
         select.dataset.name = "location";
         const empty = hl.el("option", "", "Choose a preset");
         empty.value = "";

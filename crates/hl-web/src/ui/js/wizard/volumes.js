@@ -1,7 +1,7 @@
 // Structured volume mapping editor for the volume-mapping wizard step.
-// Rows parse from existing lines or the default placeholder and serialize
-// back into the exact `service container_path host_subpath [uid gid]` format
-// consumed by wizard/collect.js and the daemon.
+// Rows parse from existing lines or the selected preset's persistent paths
+// and serialize back into the exact `service container_path host_subpath
+// [uid gid]` format consumed by wizard/collect.js and the daemon.
 
 (function () {
   const COLUMNS = ["service", "container_path", "host_subpath", "uid", "gid"];
@@ -21,6 +21,13 @@
   };
   const OWNERSHIP_HINT =
     "Ownership hints: 33 = www-data (web), 999 = mysql (database), 1000 = regular user.";
+  const ARIA_LABELS = {
+    service: "Service name for this volume mapping",
+    container_path: "Container path for this volume mapping",
+    host_subpath: "Host subpath for this volume mapping",
+    uid: "Optional UID for this volume mapping",
+    gid: "Optional GID for this volume mapping",
+  };
 
   function parse(text) {
     return String(text || "")
@@ -48,11 +55,61 @@
     return values;
   }
 
+  function rowIsPopulated(values) {
+    return Boolean(
+      values.container_path || values.host_subpath || values.uid || values.gid,
+    );
+  }
+
   function serializeRow(row) {
     const values = rowValues(row);
-    return COLUMNS.map((column) => values[column])
-      .filter(Boolean)
-      .join(" ");
+    if (!rowIsPopulated(values)) return "";
+    if (!values.service || !values.container_path || !values.host_subpath)
+      return "";
+    if (values.gid && !values.uid) return "";
+    const ordered = [
+      values.service,
+      values.container_path,
+      values.host_subpath,
+    ];
+    if (values.uid) ordered.push(values.uid);
+    if (values.gid) ordered.push(values.gid);
+    return ordered.join(" ");
+  }
+
+  function validate(container, hl) {
+    const rows = container.querySelectorAll('[data-role="volume-row"]');
+    for (let index = 0; index < rows.length; index += 1) {
+      const values = rowValues(rows[index]);
+      if (!rowIsPopulated(values)) continue;
+      const label = "volume row " + (index + 1);
+      for (const column of ["service", "container_path", "host_subpath"]) {
+        if (!values[column])
+          throw hl.validationError(
+            "volumes",
+            label + ": " + column + " is required",
+          );
+        if (/\s/.test(values[column]))
+          throw hl.validationError(
+            "volumes",
+            label + ": " + column + " cannot contain whitespace",
+          );
+      }
+      if (values.gid && !values.uid)
+        throw hl.validationError(
+          "volumes",
+          label + ": gid cannot be set without uid",
+        );
+      for (const column of ["uid", "gid"]) {
+        const value = values[column];
+        if (!value) continue;
+        if (!/^\d+$/.test(value) || Number(value) > 4294967295)
+          throw hl.validationError(
+            "volumes",
+            label + ": " + column + " must be a whole number between 0 and 4294967295",
+          );
+      }
+    }
   }
 
   function serialize(wrapper) {
@@ -91,13 +148,16 @@
       input.type = "text";
       input.dataset.column = "service";
       input.placeholder = PLACEHOLDERS.service;
+      input.setAttribute("aria-label", ARIA_LABELS.service);
       input.value = value || "";
       return input;
     }
-    if (value && !candidates.includes(value)) candidates.push(value);
+    const options = candidates.slice();
+    if (value && !options.includes(value)) options.push(value);
     const select = hl.el("select");
     select.dataset.column = "service";
-    for (const name of candidates) {
+    select.setAttribute("aria-label", ARIA_LABELS.service);
+    for (const name of options) {
       const option = hl.el("option", "", name);
       option.value = name;
       select.appendChild(option);
@@ -115,6 +175,7 @@
       input.type = "text";
       input.dataset.column = column;
       input.placeholder = PLACEHOLDERS[column];
+      input.setAttribute("aria-label", ARIA_LABELS[column]);
       input.value = data[column] || "";
       if (column === "uid" || column === "gid") input.inputMode = "numeric";
       row.appendChild(input);
@@ -130,6 +191,20 @@
     return row;
   }
 
+  function presetRows(state) {
+    const preset =
+      window.hlWizardSource &&
+      window.hlWizardSource.presetEntry(state.presetName);
+    const paths = (preset && preset.persistent_paths) || [];
+    return paths.map((path) => ({
+      service: path.service || "",
+      container_path: path.container_path || "",
+      host_subpath: path.host_subpath || "",
+      uid: String(path.uid ?? ""),
+      gid: String(path.gid ?? ""),
+    }));
+  }
+
   function render(fields, spec) {
     const hl = window.hlCore;
     const state = window.hlWizardState || {};
@@ -137,9 +212,8 @@
     const label = hl.el("label", "", spec.label || "Volume mappings");
     wrapper.appendChild(label);
     const existing = fields.querySelector('[data-name="volumes"]');
-    const initialText =
-      (existing && existing.value) || spec.value || spec.placeholder || "";
-    const initial = parse(initialText);
+    const initialText = (existing && existing.value) || spec.value || "";
+    const initial = initialText ? parse(initialText) : presetRows(state);
     const candidates = collectServices(state, initial);
     const hidden = hl.el("textarea");
     hidden.classList.add("hidden");
@@ -176,5 +250,6 @@
     parse: parse,
     serialize: serialize,
     sync: sync,
+    validate: validate,
   };
 })();

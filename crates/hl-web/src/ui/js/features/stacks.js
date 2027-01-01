@@ -17,6 +17,7 @@
     "volumes",
     "backup hook",
     "update",
+    "status",
     "actions",
   ];
   const PRESET_COLUMNS = [
@@ -29,6 +30,9 @@
   // Columns whose content can grow unbounded: they clip with an ellipsis
   // instead of stretching the row.
   const TRUNCATED_COLUMNS = new Set(["secrets", "backup hook"]);
+  // Columns that hold long tokens (image digests, registry URLs): the cell
+  // wraps with .wrap-anywhere instead of relying on a column index in CSS.
+  const WRAP_COLUMNS = new Set(["image"]);
 
   // Muted placeholder for a table box: loading, empty, or failed states.
   function note(box, text, hl) {
@@ -45,13 +49,17 @@
 
   // Long secret lists and backup hooks get the truncate class plus a
   // title attribute carrying the full text, so the cell clips with an
-  // ellipsis instead of stretching the row.
+  // ellipsis instead of stretching the row. Long image refs get the
+  // wrap-anywhere class so they break across lines instead of overflowing.
   function dataCell(columns, index, text, hl) {
     const display = hl.displayText(text);
     const cell = hl.el("td", "", display);
     if (TRUNCATED_COLUMNS.has(columns[index])) {
       cell.classList.add("truncate");
       cell.title = display;
+    }
+    if (WRAP_COLUMNS.has(columns[index])) {
+      cell.classList.add("wrap-anywhere");
     }
     return cell;
   }
@@ -62,6 +70,21 @@
     if (stack.preset_backup_hook)
       return stack.preset_backup_hook + " (preset, not run)";
     return null;
+  }
+
+  function statusCell(status, hl) {
+    const value = String(status || "unknown").toLowerCase();
+    const tone =
+      value === "running" || value === "healthy"
+        ? "badge-ok"
+        : value === "unhealthy"
+          ? "badge-error"
+          : value === "stopped" || value === "unknown"
+            ? "badge-info"
+            : "badge-warn";
+    const cell = hl.el("td");
+    cell.appendChild(hl.el("span", "badge " + tone, value));
+    return cell;
   }
 
   function stackRow(stack, lifecycle, hl) {
@@ -80,12 +103,15 @@
     ];
     for (const [index, text] of values.entries())
       row.appendChild(dataCell(STACK_COLUMNS, index, text, hl));
-    const actions = hl.el("td", "stack-actions");
+    row.appendChild(statusCell(stack.status, hl));
+    const cell = hl.el("td");
+    const actions = hl.el("div", "stack-actions");
     for (const action of ["start", "stop", "restart"])
       actions.appendChild(lifecycle.actionButton(stack.name, action));
     actions.appendChild(lifecycle.updateButton(stack.name));
     actions.appendChild(lifecycle.removeButton(stack.name));
-    row.appendChild(actions);
+    cell.appendChild(actions);
+    row.appendChild(cell);
     return row;
   }
 
@@ -137,10 +163,15 @@
     hl.wire("load-stacks", loadStacks);
     hl.wire("load-presets", loadPresets);
     hl.wire("generate-password", generatePassword);
-    hl.registerRefresher("stacks", refreshAll);
+    // Switching to the stacks tab re-fetches both tables in the background.
+    // Keep that refresh silent so the count toasts do not repeat on every
+    // tab switch; the Refresh buttons below stay non-silent for explicit
+    // feedback.
+    hl.registerRefresher("stacks", () => refreshAll({ silent: true }));
 
-    async function refreshAll() {
-      await Promise.allSettled([loadStacks(), loadPresets()]);
+    async function refreshAll(options) {
+      const silent = Boolean(options && options.silent);
+      await Promise.allSettled([loadStacks({ silent }), loadPresets({ silent })]);
     }
 
     function renderStacks(stacks) {
@@ -154,10 +185,11 @@
       tableBox.replaceChildren(node);
     }
 
-    async function loadStacks() {
+    async function loadStacks(options) {
       if (!hl.isAuthenticated()) return;
+      const silent = Boolean(options && options.silent);
       const seq = hl.beginRequest("stacks");
-      note(tableBox, "Loading stacks...", hl);
+      if (!silent) note(tableBox, "Loading stacks...", hl);
       try {
         const value = await hl.api("/api/stacks");
         if (!hl.isCurrentRequest("stacks", seq)) return;
@@ -167,7 +199,7 @@
           return;
         }
         renderStacks(stacks);
-        hl.notify(stacks.length + " stack(s) listed.", true);
+        if (!silent) hl.notify(stacks.length + " stack(s) listed.", true);
       } catch (error) {
         if (!hl.isCurrentRequest("stacks", seq)) return;
         note(tableBox, "Stacks failed to load.", hl);
@@ -184,15 +216,16 @@
       presetBox.replaceChildren(node);
     }
 
-    async function loadPresets() {
+    async function loadPresets(options) {
       if (!hl.isAuthenticated()) return;
+      const silent = Boolean(options && options.silent);
       const seq = hl.beginRequest("stacks-presets");
       try {
         const value = await hl.api("/api/presets");
         if (!hl.isCurrentRequest("stacks-presets", seq)) return;
         const presets = value.presets || [];
         renderPresets(presets);
-        hl.notify(presets.length + " preset(s) listed.", true);
+        if (!silent) hl.notify(presets.length + " preset(s) listed.", true);
       } catch (error) {
         if (!hl.isCurrentRequest("stacks-presets", seq)) return;
         hl.notifyError(error);
@@ -200,6 +233,10 @@
     }
 
     async function generatePassword() {
+      // The generator is a client-side convenience that POSTs to the API;
+      // keep it behind the same auth gate as the inventory loaders so an
+      // expired or signed-out session never fires a request.
+      if (!hl.isAuthenticated()) return;
       const input = document.getElementById("password-length");
       const length = validatePasswordLength(input, input.value.trim(), hl);
       if (length === undefined) return;

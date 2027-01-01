@@ -32,6 +32,10 @@ mod update;
 mod wizard;
 
 pub(crate) use api_error::ApiError;
+#[doc(hidden)]
+pub use api_error::{
+    test_api_error_response, test_backup_error_response, test_wizard_error_response,
+};
 pub use health::loopback_router as health_router;
 pub use request_log::{log_http_requests, mark_shutting_down};
 pub use router::build as router;
@@ -65,7 +69,7 @@ pub struct WebState {
     pub(crate) totp_seeds: Mutex<sessions::TotpSeeds>,
     pub(crate) admin_secrets: Mutex<sessions::AdminSecrets>,
     pub(crate) totp_guard: TotpGuard,
-    pub(crate) vault_lock: Mutex<()>,
+    pub(crate) vault_lock: Arc<Mutex<()>>,
     pub(crate) apply_jobs: Arc<apply::ApplyJobManager>,
     auth_failures: AuthFailureStore,
     /// Bounded in-memory store of opaque cookie session tokens.
@@ -112,7 +116,7 @@ impl WebState {
             totp_seeds: Mutex::new(sessions::TotpSeeds::default()),
             admin_secrets: Mutex::new(sessions::AdminSecrets::default()),
             totp_guard,
-            vault_lock: Mutex::new(()),
+            vault_lock: Arc::new(Mutex::new(())),
             apply_jobs: Arc::new(apply::ApplyJobManager::new()),
             auth_failures,
             auth_sessions: Mutex::new(session_store::SessionStore::default()),
@@ -143,6 +147,36 @@ impl WebState {
     #[must_use]
     pub fn auth_sessions(&self) -> &Mutex<session_store::SessionStore> {
         &self.auth_sessions
+    }
+
+    /// Returns active wizard, pending TOTP seed, and admin secret counts.
+    ///
+    /// Exposed so integration tests can assert cleanup of sensitive maps.
+    #[doc(hidden)]
+    #[must_use]
+    pub async fn session_secret_counts(&self) -> (usize, usize, usize) {
+        (
+            self.wizards.lock().await.len(),
+            self.totp_seeds.lock().await.len(),
+            self.admin_secrets.lock().await.len(),
+        )
+    }
+
+    /// Seeds a pending TOTP seed and admin secret pair for a session id.
+    ///
+    /// Exposed so integration tests can assert cleanup of sensitive maps.
+    #[doc(hidden)]
+    pub async fn seed_session_secrets(&self, id: &str) {
+        let now = crate::clock::now_unix();
+        self.totp_seeds.lock().await.get_or_create(id, now);
+        self.admin_secrets.lock().await.get_or_create(id, now);
+    }
+
+    /// Returns a clone of the vault lock handle for cancellation tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn vault_lock_handle(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.vault_lock)
     }
 }
 

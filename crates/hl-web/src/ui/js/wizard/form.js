@@ -1,6 +1,7 @@
 // Guided wizard form: builds fields, wires tunnel mode, and delegates step rendering.
 (function () {
   const data = window.hlWizardData;
+  const helpers = window.hlWizardFormFields;
   const TOTP_CODE_LENGTH = 6;
   // Shared mutable wizard state written by wizard/session.js.
   window.hlWizardState = {
@@ -20,82 +21,6 @@
     );
   }
 
-  function hasCustomFields(step, presetName) {
-    return (
-      (step === "scoped-secrets" &&
-        window.hlWizardSource.presetEntry(presetName)) ||
-      step === "volume-mapping"
-    );
-  }
-
-  // Mirrors hl_wizard's all_ports(): the smallest discovered container
-  // port, deduplicated across services, used to prefill the port field.
-  function firstDiscoveredPort(state) {
-    const services =
-      (state.details.discovered && state.details.discovered.services) || [];
-    const ports = [];
-    for (const service of services) {
-      for (const port of service.ports || []) ports.push(port);
-    }
-    return ports.length ? String(Math.min(...new Set(ports))) : "";
-  }
-
-  function appendLabel(wrapper, spec, hl) {
-    const label = hl.el("label", "", spec.label);
-    wrapper.appendChild(label);
-    if (!spec.required) return;
-    // The marker is decoration: aria-hidden keeps screen readers from
-    // reading the asterisk, the control carries required itself.
-    const marker = hl.el("span", "req", "*");
-    marker.setAttribute("aria-hidden", "true");
-    label.appendChild(marker);
-  }
-
-  function linesField(spec, hl) {
-    const area = hl.el("textarea");
-    area.dataset.name = spec.name;
-    area.rows = data.TEXTAREA_ROWS;
-    area.maxLength = data.MAX_LINES * data.MAX_LINE_LENGTH;
-    if (spec.placeholder) area.placeholder = spec.placeholder;
-    if (spec.required) area.required = true;
-    return area;
-  }
-
-  function selectField(spec, hl) {
-    const select = hl.el("select");
-    select.dataset.name = spec.name;
-    for (const option of spec.options) {
-      const [value, text] = Array.isArray(option) ? option : [option, option];
-      const node = hl.el("option", "", text);
-      node.value = value;
-      select.appendChild(node);
-    }
-    if (spec.required) select.required = true;
-    return select;
-  }
-
-  function checksField(spec, state, hl) {
-    const group = hl.el("div", "checks");
-    const services =
-      (state.details.discovered && state.details.discovered.services) || [];
-    // A selected preset pre-checks every service it declares, so the
-    // forgejo stack checkbox starts checked when its preset is chosen.
-    const preset = window.hlWizardSource.presetEntry(state.presetName);
-    const presetServices = (preset && preset.services) || [];
-    for (const service of services) {
-      const row = hl.el("label");
-      const box = hl.el("input");
-      box.type = "checkbox";
-      box.dataset.name = spec.name;
-      box.value = service.name;
-      if (presetServices.includes(service.name)) box.checked = true;
-      row.appendChild(box);
-      row.appendChild(document.createTextNode(service.name));
-      group.appendChild(row);
-    }
-    return group;
-  }
-
   function textInput(spec, state, hl) {
     const input = hl.el("input");
     input.type =
@@ -104,17 +29,24 @@
         : spec.type === "number"
           ? "number"
           : "text";
+    input.id = helpers.fieldId(spec.name);
     input.dataset.name = spec.name;
+    if (input.type === "password") input.autocomplete = "new-password";
     if (spec.class) input.classList.add(spec.class);
     if (spec.inputMode) input.inputMode = spec.inputMode;
     if (spec.placeholder) input.placeholder = spec.placeholder;
     if (spec.required) input.required = true;
     if (spec.class === "totp") input.maxLength = TOTP_CODE_LENGTH;
     if (spec.type === "number" && spec.prefill === "first-port") {
-      const discovered = firstDiscoveredPort(state);
+      const discovered = helpers.firstDiscoveredPort(state);
+      // Port bounds mirror validate.js: whole numbers between 1 and 65535.
+      input.setAttribute("min", "1");
+      input.setAttribute("max", "65535");
       if (discovered) input.value = discovered;
-      // Presets lock the port, mirroring hl-cli add.
-      input.readOnly = Boolean(state.presetName);
+      // Presets lock the port, mirroring hl-cli add, but only when a port
+      // was actually discovered. A preset with no discovered ports keeps
+      // the required field editable so the operator can still enter a value.
+      input.readOnly = Boolean(state.presetName) && Boolean(discovered);
     } else if (spec.value) {
       input.value = String(spec.value);
     }
@@ -134,24 +66,29 @@
 
   function field(spec, state, hl) {
     const wrapper = hl.el("div", "field");
-    appendLabel(wrapper, spec, hl);
-    if (spec.type === "lines") {
-      wrapper.appendChild(linesField(spec, hl));
-    } else if (spec.type === "select") {
-      wrapper.appendChild(selectField(spec, hl));
-    } else if (spec.type === "checks") {
-      wrapper.appendChild(checksField(spec, state, hl));
-    } else if (spec.type === "checkbox") {
-      const box = hl.el("input");
-      box.type = "checkbox";
-      box.dataset.name = spec.name;
-      wrapper.appendChild(box);
+    if (spec.type === "checks") {
+      // The group renders its own legend label for the whole set.
+      wrapper.appendChild(helpers.checksField(spec, state, hl));
     } else {
-      const input = textInput(spec, state, hl);
-      if (input.type === "password") {
-        wrapper.appendChild(passwordRow(input, hl));
+      const controlId = helpers.fieldId(spec.name);
+      helpers.appendLabel(wrapper, spec, hl, controlId);
+      if (spec.type === "lines") {
+        wrapper.appendChild(helpers.linesField(spec, hl));
+      } else if (spec.type === "select") {
+        wrapper.appendChild(helpers.selectField(spec, hl));
+      } else if (spec.type === "checkbox") {
+        const box = hl.el("input");
+        box.type = "checkbox";
+        box.id = controlId;
+        box.dataset.name = spec.name;
+        wrapper.appendChild(box);
       } else {
-        wrapper.appendChild(input);
+        const input = textInput(spec, state, hl);
+        if (input.type === "password") {
+          wrapper.appendChild(passwordRow(input, hl));
+        } else {
+          wrapper.appendChild(input);
+        }
       }
     }
     if (spec.hint) wrapper.appendChild(hl.el("div", "hint", spec.hint));
@@ -174,7 +111,7 @@
         hl.print(
           "wizard-output",
           value.complete
-            ? "Every step is complete. Commit the session to apply it."
+            ? "Every step is complete. Commit the session to write the vault and manifest."
             : "Current step: " +
                 (state.currentStep || "ready") +
                 ". Fill the fields below, then submit the step.",
@@ -201,13 +138,13 @@
       renderOutput(value, renderer, debug, debugJson);
       let specs = data.FIELDS[state.currentStep] || [];
       // Special renderers own their controls, so the raw spec stays hidden.
-      if (hasCustomFields(state.currentStep, state.presetName)) specs = [];
+      if (helpers.hasCustomFields(state.currentStep, state.presetName)) specs = [];
       if (!specs.length && !state.currentStep)
         fields.appendChild(
           hl.el(
             "p",
             "muted",
-            "Every step is complete. Commit the session to apply it.",
+            "Every step is complete. Commit the session to write the vault and manifest.",
           ),
         );
       for (const spec of specs) fields.appendChild(field(spec, state, hl));
@@ -219,7 +156,7 @@
       document
         .getElementById("submit-step")
         .classList.toggle("hidden", !state.currentStep);
-      form.classList.toggle("hidden", !state.currentStep && specs.length > 0);
+      form.classList.toggle("hidden", !state.currentStep);
     }
 
     function tunnelOptions(select, tunnels, hl) {
@@ -243,13 +180,51 @@
 
     // Reuse mode turns the tunnel id field into a selector of active
     // tunnels fetched from the daemon; create and manual keep the text field.
+    // Every mode keeps all four tunnel fields in the DOM so collect() still
+    // submits the backend-expected keys; visibility toggles hide the ones
+    // that do not apply to the selected mode.
     function attachTunnelModeSelect() {
       const modeSelect = fields.querySelector('[data-name="mode"]');
       if (!modeSelect) return;
       let request = 0;
-      modeSelect.addEventListener("change", async () => {
+      let lastMode = modeSelect.value;
+
+      // Hide or show a field row by its .field wrapper so the label hides
+      // with its control. The node stays in the DOM either way.
+      function toggleField(name, visible) {
+        const control = fields.querySelector('[data-name="' + name + '"]');
+        if (!control) return;
+        const wrapper = control.closest(".field") || control;
+        wrapper.classList.toggle("hidden", !visible);
+      }
+
+      // Swap the tunnel id control between a select and a text input while
+      // carrying over the identity attributes: id, aria-label, and
+      // dataset.name. A bare rebuild would drop the label association.
+      function swapTunnelId(tag) {
         const idNode = fields.querySelector('[data-name="tunnel_id"]');
-        if (!idNode) return;
+        if (!idNode) return null;
+        const fresh = hl.el(tag);
+        if (tag === "input") fresh.type = "text";
+        fresh.id = idNode.id || helpers.fieldId("tunnel_id");
+        fresh.dataset.name = idNode.dataset.name || "tunnel_id";
+        const aria = idNode.getAttribute("aria-label");
+        if (aria) fresh.setAttribute("aria-label", aria);
+        idNode.replaceWith(fresh);
+        return fresh;
+      }
+
+      function applyVisibility(mode) {
+        toggleField("tunnel_name", mode === "create");
+        toggleField("tunnel_id", mode !== "create");
+        toggleField("credentials_json", mode !== "create");
+      }
+
+      // The mode select defaults to its first option (create), so apply the
+      // matching visibility right away instead of waiting for a change.
+      applyVisibility(modeSelect.value);
+
+      modeSelect.addEventListener("change", async () => {
         const current = ++request;
         if (modeSelect.value === "reuse") {
           try {
@@ -259,22 +234,32 @@
             if (
               current !== request ||
               modeSelect.value !== "reuse" ||
-              !fields.contains(idNode)
+              !fields.contains(modeSelect)
             )
               return;
-            const select = hl.el("select");
-            select.dataset.name = "tunnel_id";
+            const select = swapTunnelId("select");
+            if (!select) return;
             tunnelOptions(select, value.tunnels || [], hl);
-            idNode.replaceWith(select);
+            lastMode = "reuse";
+            applyVisibility("reuse");
           } catch (error) {
-            if (current === request && fields.contains(idNode))
+            // The fetch failed, so no select exists. Revert the mode select
+            // to the last mode whose fields are still on screen instead of
+            // leaving it stuck on reuse with a stale text input.
+            if (current === request && fields.contains(modeSelect)) {
+              modeSelect.value = lastMode;
               hl.notifyError(error);
+            }
           }
-        } else if (idNode.tagName === "SELECT") {
-          const input = hl.el("input");
-          input.type = "text";
-          input.dataset.name = "tunnel_id";
-          idNode.replaceWith(input);
+        } else {
+          if (
+            fields
+              .querySelector('[data-name="tunnel_id"]')
+              ?.tagName === "SELECT"
+          )
+            swapTunnelId("input");
+          lastMode = modeSelect.value;
+          applyVisibility(modeSelect.value);
         }
       });
     }

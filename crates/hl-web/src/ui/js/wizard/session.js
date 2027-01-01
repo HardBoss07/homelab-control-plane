@@ -13,9 +13,7 @@
     return (
       Boolean(error) &&
       error.status === 400 &&
-      error.code === "invalid_request" &&
-      typeof error.message === "string" &&
-      error.message.includes("TOTP verification failed: invalid TOTP code")
+      error.code === "invalid_totp"
     );
   }
 
@@ -30,11 +28,13 @@
     const startButton = document.getElementById("start-wizard");
     const backButton = document.getElementById("wizard-back");
     const submitButton = document.getElementById("submit-step");
+    const loadPendingButton = document.getElementById("load-pending");
 
-    // Abort and commit are meaningless without an active session, so both
-    // buttons stay disabled until a session starts or resumes.
+    // Abort, commit, and back are meaningless without an active session,
+    // so all three buttons stay disabled until a session starts or resumes.
     abortButton.disabled = true;
     commitButton.disabled = true;
+    backButton.disabled = true;
 
     // One in-flight wizard action at a time: every wizard button, including
     // the Resume buttons rendered into the pending box, is disabled while
@@ -48,7 +48,7 @@
       if (busy) return Promise.resolve();
       busy = true;
       const buttons = document.querySelectorAll(
-        "#start-wizard, #abort-wizard, #commit-wizard, #wizard-back, #submit-step, #wizard-pending button",
+        "#start-wizard, #abort-wizard, #commit-wizard, #wizard-back, #submit-step, #load-pending, #wizard-pending button",
       );
       buttons.forEach((item) => (item.disabled = true));
       return hl.withBusy(button, action).finally(() => {
@@ -57,6 +57,7 @@
         const active = Boolean(state.sessionId);
         abortButton.disabled = !active;
         commitButton.disabled = !(active && !state.currentStep);
+        backButton.disabled = !active;
       });
     }
 
@@ -80,36 +81,61 @@
       });
       beginSession(value);
       hl.notify("Wizard session started.", true);
-      refreshPending();
+      await refreshPending();
+    }
+
+    function commitOutput(value) {
+      const warnings = Array.isArray(value.warnings) ? value.warnings : [];
+      const lines = [];
+      if (warnings.length) {
+        lines.push("Commit completed with " + warnings.length + " warning(s):");
+        for (const warning of warnings) lines.push("- " + String(warning));
+        lines.push("");
+      }
+      lines.push(
+        "Vault and manifest committed for session " + value.session_id + ".",
+      );
+      return lines.join("\n");
     }
 
     async function abortSession() {
       requireSession();
       const value = await hl.api(sessionPath("/abort"), { method: "POST" });
-      hl.print("wizard-output", value);
+      // The abort response is a discard confirmation, so render a plain
+      // sentence instead of dumping the raw response JSON.
+      hl.print(
+        "wizard-output",
+        "Session " + value.session_id + " discarded.",
+      );
       reset();
       hl.notify("Session discarded.", true);
-      refreshPending();
+      await refreshPending();
     }
 
     async function commitSession() {
       requireSession();
       const value = await hl.api(sessionPath("/commit"), { method: "POST" });
-      hl.print("wizard-output", value);
+      hl.print("wizard-output", commitOutput(value));
+      const warnings = Array.isArray(value.warnings) ? value.warnings : [];
       reset();
-      hl.notify("Session committed.", true);
-      refreshPending();
+      hl.notify(
+        warnings.length
+          ? "Session committed with " + warnings.length + " warning(s)."
+          : "Session committed.",
+        warnings.length === 0,
+      );
+      await refreshPending();
     }
 
     async function stepBack() {
       requireSession();
+      // Moving back re-renders the previous step, so clear any stale
+      // transient error banner before the request starts.
+      clearStepErrors();
       const value = await hl.api("/api/wizard/" + state.flow + "/step", {
         method: "POST",
         body: JSON.stringify({ session_id: state.sessionId, step: "back" }),
       });
-      // Moving back re-renders the previous step, so clear any stale
-      // transient error banner along with it.
-      clearStepErrors();
       render(value);
     }
 
@@ -156,6 +182,10 @@
         );
         return;
       }
+      // A session whose flow is already complete has no current step: the
+      // form is hidden and collect() has no field specs to gather, so a
+      // stale submit event must not build or post a step payload.
+      if (!state.currentStep) return;
       let body;
       try {
         body = Object.assign({ session_id: state.sessionId }, collect());
@@ -199,9 +229,9 @@
       beginSession,
       guarded,
     );
-    document
-      .getElementById("load-pending")
-      .addEventListener("click", refreshPending);
+    loadPendingButton.addEventListener("click", () =>
+      guarded(loadPendingButton, refreshPending),
+    );
     hl.registerRefresher("onboarding", refreshPending);
 
     function beginSession(value) {
@@ -222,8 +252,13 @@
       form.classList.add("hidden");
       document.getElementById("wizard-id").textContent = "none";
       document.getElementById("wizard-step").textContent = "none";
+      const debug = document.getElementById("wizard-debug");
+      if (debug) debug.classList.add("hidden");
+      const debugJson = document.getElementById("wizard-debug-json");
+      if (debugJson) debugJson.textContent = "";
       abortButton.disabled = true;
       commitButton.disabled = true;
+      backButton.disabled = true;
     }
 
     // Transient step errors do not outlive acceptance, navigation, or a

@@ -31,9 +31,6 @@ pub(crate) async fn submit(
             )));
         }
     };
-    if let StepInput::CloudflareCredentials { secrets } = &request.input {
-        verify_cloudflare(&state.context, secrets).await?;
-    }
     let needs_cloudflare = {
         // Phase 1: validate the flow and snapshot the session under the
         // lock, then release it. into_event may await network calls, so
@@ -48,8 +45,20 @@ pub(crate) async fn submit(
                     "wizard session belongs to another flow",
                 ));
             }
+            if matches!(request.input, StepInput::CloudflareCredentials { .. })
+                && engine.session().current_step() != Some(hl_wizard::WizardStep::CloudflareSetup)
+            {
+                return Err(ApiError::bad_request(
+                    "wizard session is not awaiting Cloudflare credentials",
+                ));
+            }
             engine.session().clone()
         };
+        // Verify Cloudflare only after the session, flow, and current step
+        // checks pass so invalid requests make no outbound API calls.
+        if let StepInput::CloudflareCredentials { secrets } = &request.input {
+            verify_cloudflare(&state.context, secrets).await?;
+        }
         // Phase 2: build the event outside the lock.
         let (event, created_tunnel) = request.input.into_event(&state, &session).await?;
         // Phase 3: apply under a fresh lock. The engine validates the
@@ -60,15 +69,15 @@ pub(crate) async fn submit(
             let Some(engine) = guard.get_mut(&request.session_id, now_unix()) else {
                 state.totp_seeds.lock().await.remove(&request.session_id);
                 state.admin_secrets.lock().await.remove(&request.session_id);
-                warn_orphaned(created_tunnel);
-                return Err(ApiError::not_found(inactive_session(&request.session_id)));
+                let error = ApiError::not_found(inactive_session(&request.session_id));
+                return Err(reject_orphaned(error, &created_tunnel));
             };
             if !session.snapshot_matches(engine.session()) {
-                warn_orphaned(created_tunnel);
-                return Err(ApiError::bad_request(format!(
+                let error = ApiError::bad_request(format!(
                     "wizard session '{}' changed while the step was processed; resubmit it",
                     request.session_id
-                )));
+                ));
+                return Err(reject_orphaned(error, &created_tunnel));
             }
             let applied = state
                 .context
@@ -77,10 +86,7 @@ pub(crate) async fn submit(
                 .and_then(|inner| inner.map_err(ApiError::from));
             match applied {
                 Ok(step) => step,
-                Err(error) => {
-                    warn_orphaned(created_tunnel);
-                    return Err(error);
-                }
+                Err(error) => return Err(reject_orphaned(error, &created_tunnel)),
             }
         };
         outcome == hl_wizard::StepOutcome::NeedsCloudflareCredentials
@@ -101,14 +107,19 @@ fn inactive_session(session_id: &str) -> String {
     format!("wizard session '{session_id}' is not active or expired")
 }
 
-/// Warns about a Cloudflare tunnel orphaned by a rejected wizard event.
-fn warn_orphaned(name: Option<String>) {
-    if let Some(name) = name {
-        tracing::warn!(
-            tunnel = %name,
-            "wizard event rejected after Cloudflare tunnel creation; remove the orphaned tunnel from the Cloudflare account"
-        );
-    }
+/// Logs and appends operator recovery instructions for a tunnel created
+/// before a rejected wizard event.
+fn reject_orphaned(error: ApiError, created_tunnel: &Option<String>) -> ApiError {
+    let Some(name) = created_tunnel else {
+        return error;
+    };
+    tracing::warn!(
+        tunnel = %name,
+        "wizard event rejected after Cloudflare tunnel creation; remove the orphaned tunnel from the Cloudflare account"
+    );
+    error.append_message(&format!(
+        " Cloudflare tunnel '{name}' was already created and is now orphaned; delete it in the Cloudflare dashboard or API before retrying."
+    ))
 }
 
 async fn verify_cloudflare(

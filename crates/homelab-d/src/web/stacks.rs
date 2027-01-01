@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as RoutePath, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -17,8 +17,28 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
     // Preset hooks come from the merged catalog so the console can explain
     // a null backup_hook and offer the preset hook instead of inventing
     // one. The manifest hook is the only value the backup runner executes.
-    let catalog = hl_inspect::preset_catalog(&state.layout().presets_dir())
-        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let presets_dir = state.layout().presets_dir();
+    let catalog = tokio::task::spawn_blocking(move || hl_inspect::preset_catalog(&presets_dir))
+        .await
+        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let status_layout = state.layout().clone();
+    let status_stacks: Vec<(String, hl_core::StackConfig)> = manifest
+        .stacks
+        .iter()
+        .map(|(name, config)| (name.clone(), config.clone()))
+        .collect();
+    let statuses = match tokio::task::spawn_blocking(move || {
+        crate::health::collect_stack_states(&status_layout, &status_stacks)
+    })
+    .await
+    {
+        Ok(statuses) => statuses,
+        Err(error) => {
+            tracing::warn!(%error, "stack status inspection failed");
+            std::collections::HashMap::new()
+        }
+    };
     let stacks: Vec<Value> = manifest
         .stacks
         .iter()
@@ -57,6 +77,7 @@ pub(super) async fn list(State(state): State<Arc<WebState>>) -> Result<Json<Valu
                 "preset_backup_hook": preset_hook,
                 "backup_hook_state": hook_state,
                 "update_mode": config.update.mode,
+                "status": statuses.get(name).map_or("unknown", String::as_str),
             })
         })
         .collect();
@@ -99,11 +120,16 @@ pub(super) async fn remove(
         .ok_or_else(|| DaemonError::UnknownStack(stack.clone()))?;
     verify_totp(&state, &body.code).await?;
 
+    // Re-read and validate the manifest without this stack before stopping
+    // containers so a concurrent edit or invalid manifest aborts first.
+    updated_manifest_without(&state, &stack).await?;
+
     // Stop containers first so a failed compose down never rewrites the manifest.
+    let env_guard = super::lifecycle::materialize_env_guard(&state, &stack, &config).await?;
     let invocation = crate::deploy::resolve_invocation(state.layout(), &stack, &config);
-    hl_docker::run_compose(&invocation, hl_docker::ComposeAction::Down)
-        .await
-        .map_err(ApiError::from)?;
+    let stop_result = hl_docker::run_compose(&invocation, hl_docker::ComposeAction::Down).await;
+    drop(env_guard);
+    stop_result.map_err(ApiError::from)?;
 
     // The snapshot above predates the compose run, which can take minutes.
     // Re-read the manifest under the vault lock so a concurrent CLI or wizard
@@ -114,24 +140,23 @@ pub(super) async fn remove(
     // holds both locks across the write, which would invert the apply
     // endpoint's ingress-then-vault lock order and risk a deadlock.
     let updated = {
-        let _guard = state.vault_lock.lock().await;
-        state.context.refresh_manifest().await;
-        let manifest = state.context.manifest_snapshot().await;
-        let mut updated = (*manifest).clone();
-        updated.stacks.remove(&stack);
-        updated
-            .validate()
-            .map_err(|error| ApiError::validation("stack", error.to_string()))?;
+        let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
+        let updated = updated_manifest_without(&state, &stack).await?;
         let text = updated
             .to_toml_string()
             .map_err(|error| ApiError::from(DaemonError::Core(error)))?;
         let layout = state.layout().clone();
         let path = layout.manifest_path();
-        tokio::task::spawn_blocking(move || hl_core::atomic_write_str(&path, &text))
-            .await
-            .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
-            .map_err(ApiError::from)?;
-        hl_secrets::remove_stack_env(&layout, &stack).map_err(ApiError::from)?;
+        let remove_stack = stack.clone();
+        tokio::task::spawn_blocking(move || -> crate::error::DaemonResult<()> {
+            let _guard = vault_guard;
+            hl_core::atomic_write_str(&path, &text)?;
+            hl_secrets::remove_stack_env(&layout, &remove_stack)?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
+        .map_err(ApiError::from)?;
         updated
     };
 
@@ -142,10 +167,11 @@ pub(super) async fn remove(
     let layout = state.layout().clone();
     let context = Arc::clone(&state.context);
     let _ingress_guard = state.context.ingress_lock().lock().await;
-    let vault_guard = state.vault_lock.lock().await;
+    let vault_guard = Arc::clone(&state.vault_lock).lock_owned().await;
     let finalize_layout = layout.clone();
     let finalize_manifest = updated.clone();
     tokio::task::spawn_blocking(move || {
+        let _guard = vault_guard;
         context.with_vault_value(|vault| -> crate::error::DaemonResult<()> {
             hl_ingress::finalize_core_ingress(&finalize_layout, &finalize_manifest, vault)?;
             Ok(())
@@ -154,7 +180,6 @@ pub(super) async fn remove(
     .await
     .map_err(|error| ApiError::from(DaemonError::Task(error.to_string())))?
     .map_err(ApiError::from)?;
-    drop(vault_guard);
     drop(_ingress_guard);
     // Publish the persisted removal before the remote sync reads the manifest
     // snapshot, otherwise it would re-apply the deleted stack's routes.
@@ -183,4 +208,19 @@ pub(super) async fn remove(
     Ok(Json(
         json!({ "stack": stack, "removed": true, "actor": actor }),
     ))
+}
+
+/// Refreshes the manifest and validates it with one stack removed.
+async fn updated_manifest_without(
+    state: &WebState,
+    stack: &str,
+) -> Result<hl_core::Manifest, ApiError> {
+    state.context.refresh_manifest().await;
+    let manifest = state.context.manifest_snapshot().await;
+    let mut updated = (*manifest).clone();
+    updated.stacks.remove(stack);
+    updated
+        .validate()
+        .map_err(|error| ApiError::validation("stack", error.to_string()))?;
+    Ok(updated)
 }

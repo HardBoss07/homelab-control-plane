@@ -42,6 +42,8 @@ mod preset_secrets;
 mod restic_prehook;
 #[path = "cli_workflow/restore.rs"]
 mod restore;
+#[path = "cli_workflow/root_guard.rs"]
+mod root_guard;
 #[path = "cli_workflow/secret_rotation.rs"]
 mod secret_rotation;
 #[path = "cli_workflow/secrets.rs"]

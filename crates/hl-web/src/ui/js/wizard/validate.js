@@ -5,11 +5,13 @@
 // single-responsibility rule and the shared asset line budget.
 
 (function () {
+  // Mirrors verify_cloudflare() in homelab-d step.rs: the credential gate
+  // needs the three API keys only. CF_TUNNEL_ID is supplied by the separate
+  // tunnel step, so it stays out of this required set.
   const CF_REQUIRED_KEYS = [
     "CF_API_TOKEN",
     "CF_ACCOUNT_ID",
     "CF_ZONE_ID",
-    "CF_TUNNEL_ID",
   ];
   const STACK_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
   const BOOLEAN_HOOKS = ["yes", "no", "y", "n", "true", "false"];

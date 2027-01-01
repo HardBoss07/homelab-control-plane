@@ -5,6 +5,7 @@ mod cron;
 mod run;
 mod updates;
 
+pub use cron::next_due_after;
 pub use hl_ipc::ReconcileSummary;
 pub use run::spawn;
 pub use updates::update_pass;

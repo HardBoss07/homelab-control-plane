@@ -36,8 +36,8 @@ fn assert_error_schema(body: &Value) -> Result<()> {
 }
 
 /// An unreadable journal directory must surface `Permission denied
-/// (os error 13)` through the structured schema instead of an opaque
-/// failure, on both the pending scan and the discard endpoint.
+/// (os error 13)` through the structured schema as a server fault on both
+/// the pending scan and the discard endpoint.
 #[tokio::test]
 async fn permission_denied_maps_to_structured_os_error() -> Result<()> {
     if hl_core::process_is_root() {
@@ -62,9 +62,9 @@ async fn permission_denied_maps_to_structured_os_error() -> Result<()> {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755))?;
 
     let (status, body) = listed?;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_error_schema(&body)?;
-    assert_eq!(body["code"], "invalid_request");
+    assert_eq!(body["code"], "internal");
     assert_eq!(body["field"], Value::Null);
     let error = body["error"]
         .as_str()
@@ -81,9 +81,9 @@ async fn permission_denied_maps_to_structured_os_error() -> Result<()> {
     );
 
     let (status, body) = discarded?;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_error_schema(&body)?;
-    assert_eq!(body["code"], "invalid_request");
+    assert_eq!(body["code"], "internal");
     assert!(
         body["detail"]
             .as_str()

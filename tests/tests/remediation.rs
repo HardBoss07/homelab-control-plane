@@ -113,3 +113,24 @@ fn core_ingress_static_files_define_entrypoints_and_tunnel() -> Result<()> {
     assert!(cloudflared.contains("http_status:404"));
     Ok(())
 }
+
+#[test]
+fn backup_cron_next_due_aligns_to_utc_wall_clock() {
+    use homelab_d::scheduler::next_due_after;
+
+    // 2026-01-01T02:59:30Z is 30 seconds before the 03:00 UTC slot.
+    assert_eq!(
+        next_due_after("0 3 * * *", 1_767_236_370),
+        Some(1_767_236_400)
+    );
+    // At the exact slot, and later in the day, the next slot is the next day.
+    assert_eq!(
+        next_due_after("0 3 * * *", 1_767_236_400),
+        Some(1_767_322_800)
+    );
+    assert_eq!(
+        next_due_after("0 3 * * *", 1_767_277_330),
+        Some(1_767_322_800)
+    );
+    assert_eq!(next_due_after("not a cron", 1_767_236_370), None);
+}

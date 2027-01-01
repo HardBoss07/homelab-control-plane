@@ -231,7 +231,9 @@
           the event journal with the sanitized X-Homelab-Actor header (default
           web). Start and restart are web-only lifecycle actions; both
           materialize the stack scoped .env for the compose run and remove it
-          afterward.
+          afterward. Restart restarts containers in place and does not reload
+          rotated secrets or updated env_file values; use Start (up) or Apply
+          to recreate containers.
         </p>
         <button id="load-stacks" type="button">Refresh stacks</button>
         <div id="stacks-table" class="table-scroll">
@@ -682,6 +684,7 @@
               <option value="secret-changed">secret-changed</option>
               <option value="auth">auth</option>
               <option value="apply">apply</option>
+              <option value="wizard-commit">wizard-commit</option>
             </select>
           </div>
           <div>
@@ -794,6 +797,7 @@
     <script nonce="__CSP_NONCE__" src="/js/wizard/password.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/wizard/field-controls.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/wizard/volumes.js"></script>
+    <script nonce="__CSP_NONCE__" src="/js/wizard/form-fields.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/wizard/form.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/wizard/special.js"></script>
     <script nonce="__CSP_NONCE__" src="/js/wizard/source.js"></script>

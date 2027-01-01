@@ -1,16 +1,28 @@
 //! Structured HTTP request logging for non-2xx responses and client aborts.
 //!
 //! Logs never include request headers, bodies, query strings, or secrets.
+//! Every response carries an `x-request-id` header so HTTP clients and
+//! journald entries can be correlated.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{MatchedPath, Request};
-use axum::http::{Method, StatusCode};
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 
 static SERVER_SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+tokio::task_local! {
+    static CURRENT_REQUEST_ID: String;
+}
+
+/// Returns the request id scoped to the current request task, when present.
+pub(crate) fn current_request_id() -> Option<String> {
+    CURRENT_REQUEST_ID.try_with(Clone::clone).ok()
+}
 
 /// Marks in-flight requests as cancelled by server shutdown rather than by a
 /// disconnected client. Called by the daemon after its run loop exits.
@@ -29,15 +41,22 @@ pub async fn log_http_requests(request: Request, next: Next) -> Response {
     let started = Instant::now();
     let method = request.method().clone();
     let path = request_path(&request);
+    let request_id = next_request_id();
     let mut guard = AbortGuard {
         method: method.clone(),
         path: path.clone(),
+        request_id: request_id.clone(),
         started,
         completed: false,
     };
 
-    let response = next.run(request).await;
+    let mut response = CURRENT_REQUEST_ID
+        .scope(request_id.clone(), next.run(request))
+        .await;
     guard.completed = true;
+    if let Ok(value) = HeaderValue::from_str(&request_id) {
+        response.headers_mut().insert("x-request-id", value);
+    }
     let status = response.status();
     if !status.is_success() {
         let duration_ms = elapsed_ms(started);
@@ -49,6 +68,7 @@ pub async fn log_http_requests(request: Request, next: Next) -> Response {
                 status = status.as_u16(),
                 duration_ms,
                 error_category = %category,
+                request_id = %request_id,
                 "http request failed"
             );
         } else {
@@ -58,6 +78,7 @@ pub async fn log_http_requests(request: Request, next: Next) -> Response {
                 status = status.as_u16(),
                 duration_ms,
                 error_category = %category,
+                request_id = %request_id,
                 "http request failed"
             );
         }
@@ -65,10 +86,19 @@ pub async fn log_http_requests(request: Request, next: Next) -> Response {
     response
 }
 
+fn next_request_id() -> String {
+    let counter = REQUEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    format!("{nanos:x}-{counter:x}")
+}
+
 /// Emits one log line when the request future is dropped before completion.
 struct AbortGuard {
     method: Method,
     path: String,
+    request_id: String,
     started: Instant,
     completed: bool,
 }
@@ -95,6 +125,7 @@ impl Drop for AbortGuard {
         tracing::warn!(
             method = %self.method,
             path = %self.path,
+            request_id = %self.request_id,
             duration_ms,
             error_category = %category,
             "{message}"

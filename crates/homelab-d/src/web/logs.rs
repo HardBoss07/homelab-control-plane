@@ -1,6 +1,7 @@
 //! Redacted log snapshots and Server-Sent Events streaming.
 
 mod inventory;
+mod shape;
 mod snapshot;
 mod stream;
 
@@ -28,11 +29,11 @@ pub(super) struct LogQuery {
 }
 
 fn filter(query: &LogQuery) -> Result<LogFilter, ApiError> {
-    let severity = query
-        .level
-        .as_deref()
-        .and_then(Severity::parse)
-        .unwrap_or(Severity::Info);
+    let severity = match query.level.as_deref() {
+        Some(raw) => Severity::parse(raw)
+            .ok_or_else(|| ApiError::bad_request(format!("unknown log level '{raw}'")))?,
+        None => Severity::Info,
+    };
     let mut filter = LogFilter::new(severity);
     validate_optional_stack(query.stack.as_deref())?;
     if let Some(stack) = &query.stack {

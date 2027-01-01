@@ -28,6 +28,7 @@
     "status-totp",
     "restore-code",
     "rollback-code",
+    "password-output",
   ];
 
   const tokenLabel = document.getElementById("auth-token-label");

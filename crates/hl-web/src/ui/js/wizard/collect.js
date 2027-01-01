@@ -6,6 +6,7 @@
 (function () {
   const data = window.hlWizardData;
   const VOLUME_SPEC_PARTS = 3;
+  const VOLUME_SPEC_PARTS_WITH_UID = 4;
   const VOLUME_SPEC_PARTS_WITH_OWNER = 5;
 
   // Preset mode reads one dynamic input per secret spec. Required blanks
@@ -37,6 +38,7 @@
     const parts = line.split(/\s+/);
     if (
       parts.length !== VOLUME_SPEC_PARTS &&
+      parts.length !== VOLUME_SPEC_PARTS_WITH_UID &&
       parts.length !== VOLUME_SPEC_PARTS_WITH_OWNER
     )
       throw hl.validationError(
@@ -48,22 +50,22 @@
       container_path: parts[1],
       host_subpath: parts[2],
     };
-    if (parts.length === VOLUME_SPEC_PARTS_WITH_OWNER) {
-      const uid = Number(parts[3]);
-      const gid = Number(parts[4]);
-      if (
-        !Number.isInteger(uid) ||
-        !Number.isInteger(gid) ||
-        uid < 0 ||
-        gid < 0 ||
-        uid > 4294967295 ||
-        gid > 4294967295
-      )
+    if (parts.length >= VOLUME_SPEC_PARTS_WITH_UID) {
+      const uid = /^\d+$/.test(parts[3]) ? Number(parts[3]) : NaN;
+      if (!Number.isInteger(uid) || uid < 0 || uid > 4294967295)
         throw hl.validationError(
           "volumes",
           "volume uid and gid must be whole numbers from 0 to 4294967295",
         );
       mapping.uid = uid;
+    }
+    if (parts.length === VOLUME_SPEC_PARTS_WITH_OWNER) {
+      const gid = /^\d+$/.test(parts[4]) ? Number(parts[4]) : NaN;
+      if (!Number.isInteger(gid) || gid < 0 || gid > 4294967295)
+        throw hl.validationError(
+          "volumes",
+          "volume uid and gid must be whole numbers from 0 to 4294967295",
+        );
       mapping.gid = gid;
     }
     return mapping;
@@ -212,8 +214,10 @@
           "no typed payload for step " + state.currentStep,
         );
       const body = { step: step };
-      if (state.currentStep === "volume-mapping" && window.hlWizardVolumes)
+      if (state.currentStep === "volume-mapping" && window.hlWizardVolumes) {
         window.hlWizardVolumes.sync(fields);
+        window.hlWizardVolumes.validate(fields, hl);
+      }
       Object.assign(body, collectSpecs(fields, hl));
       if (state.currentStep === "service-selection")
         state.selectedServices = body.services.slice();
