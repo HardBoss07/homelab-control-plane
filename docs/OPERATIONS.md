@@ -371,3 +371,28 @@ Operations that are prompt-free and require no TOTP code:
 - Web per-stack snapshot listing (`GET /api/stacks/{stack}/snapshots`): read-only, no TOTP.
 
 Rule of thumb: mutating operations that are remotely reachable through `homelab-d` (backup run, admin secret set or rotate, stack update, rollback, restore, remove) and bundle export or restore all require a fresh 6-digit TOTP code. The local `hl-cli backup` and read-only listings do not.
+
+### 6.7 MariaDB UID/GID 999 Collision (F-24)
+
+MariaDB writes stack data under `/srv/homelab/data/nextcloud/var-lib-mysql` as container UID `999` and GID `999`. On `m4tt3oserver` host user `homelab` is UID `999` and GID `999` is the `systemd-journal` group, so read access to the database files is an accidental host UID/GID collision. It widens host exposure to `systemd-journal` group members and breaks as soon as either ID mapping changes. Do not rely on it.
+
+Backup rule:
+
+- Backups of container-owned data must run through the daemon, which holds ambient `CAP_DAC_READ_SEARCH` (`deploy/homelab-d.service`, see [STARTUP.md](STARTUP.md) under Backups and Bare-Metal Restore), or use an isolated database dump taken inside the container. A plain file copy as `homelab` works only by accident and is not a supported backup path.
+
+Mitigation options:
+
+- Keep backups running through the daemon (`CAP_DAC_READ_SEARCH`) or via an in-container database dump; never rely on host `homelab` file access.
+- Restrict host permissions on the MariaDB data directory or its parent directory so `systemd-journal` group members cannot traverse or read the files.
+- Move either the MariaDB container UID/GID or the host `homelab` UID/GID off the colliding `999` mapping (or isolate via user-namespace remapping) and re-run the checklist after any change.
+
+Live verification checklist on `m4tt3oserver`:
+
+```bash
+stat -c '%u:%g %U:%G %a' /srv/homelab/data/nextcloud/var-lib-mysql
+id homelab
+getent group systemd-journal
+namei -l /srv/homelab/data/nextcloud/var-lib-mysql
+```
+
+Expected results: before mitigation, `stat` showing `999:999` reproduces the collision when UID `999` matches the UID reported by `id homelab` and GID `999` matches the GID of `systemd-journal` as reported by `getent group systemd-journal`, which also lists the host accounts in that group. After mitigation, the passing state is either that the container and host IDs no longer share UID/GID `999`, or that the data directory or its parent permissions block unintended read and traverse access for `systemd-journal` group members and others, verified by re-running the checklist on `m4tt3oserver`. `namei -l` inspects path ownership, group, and mode bits along the directory chain, not group membership, and should confirm that non-owners (the `systemd-journal` group and others) lack unintended read or traverse permissions on the MariaDB path. F-24 in [FINDINGS.md](FINDINGS.md) stays open until mitigation and live verification pass on `m4tt3oserver`.
